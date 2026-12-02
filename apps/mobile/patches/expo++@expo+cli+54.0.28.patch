@@ -1,0 +1,27 @@
+diff --git a/node_modules/expo/node_modules/@expo/cli/build/src/utils/npm.js b/node_modules/expo/node_modules/@expo/cli/build/src/utils/npm.js
+index 3b13756..7eead77 100644
+--- a/node_modules/expo/node_modules/@expo/cli/build/src/utils/npm.js
++++ b/node_modules/expo/node_modules/@expo/cli/build/src/utils/npm.js
+@@ -184,12 +184,16 @@ async function extractNpmTarballAsync(stream, props) {
+     transformStream.on('data', (chunk)=>{
+         hash.update(chunk);
+     });
+-    await pipeline(stream, transformStream, (0, _tar().extract)({
+-        cwd,
+-        filter,
+-        onentry: (0, _createFileTransform.createEntryResolver)(name),
+-        strip: strip ?? 1
+-    }, fileList));
++    await Promise.all([
++        pipeline(stream, transformStream),
++        (0, _tar().extract)({
++            cwd,
++            filter,
++            input: transformStream,
++            onentry: (0, _createFileTransform.createEntryResolver)(name),
++            strip: strip ?? 1
++        }, fileList)
++    ]);
+     return hash.digest('hex');
+ }
+ 
