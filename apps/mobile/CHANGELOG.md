@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.2](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.17.1...v1.17.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump minimatch and tar overrides ([#2079](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2079)) ([484a0a0](https://github.com/Shir0o/cisa-campus-work-tracker/commit/484a0a085003ca74ef1787d873b15c4bc6ad9a20))
+
 ## [1.17.1](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.17.0...v1.17.1) (2026-11-27)
 
 
