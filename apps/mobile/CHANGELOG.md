@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.3](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.17.2...v1.17.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** bump websocket-driver and node-forge overrides ([#2093](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2093)) ([34082b0](https://github.com/Shir0o/cisa-campus-work-tracker/commit/34082b087c0537f13f4f038b19cb5b56a0e95d0d))
+
 ## [1.17.2](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.17.1...v1.17.2) (2026-12-02)
 
 
