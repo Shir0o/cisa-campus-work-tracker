@@ -648,3 +648,72 @@ describe('SignUp View', () => {
     expect(sendIt()).not.toBeDisabled();
   });
 });
+
+describe('SignUp View accessibility', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reflects toggle state on every chip group with aria-pressed', () => {
+    render(<SignUp />);
+
+    const gender = screen.getByRole('button', { name: 'Male' });
+    expect(gender).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(gender);
+    expect(gender).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(gender);
+    expect(gender).toHaveAttribute('aria-pressed', 'false');
+
+    const year = screen.getByRole('button', { name: 'Freshman' });
+    expect(year).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(year);
+    expect(year).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(year);
+    expect(year).toHaveAttribute('aria-pressed', 'false');
+
+    const faith = screen.getByRole('button', { name: 'Exploring faith' });
+    expect(faith).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(faith);
+    expect(faith).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(faith);
+    expect(faith).toHaveAttribute('aria-pressed', 'false');
+
+    const interest = screen.getByRole('button', { name: 'Bible study' });
+    expect(interest).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(interest);
+    expect(interest).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(interest);
+    expect(interest).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('labels every chip group as a named group', () => {
+    render(<SignUp />);
+
+    expect(screen.getByRole('group', { name: /^Gender/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /^Year/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: /^Where are you with faith right now\?/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /^What are you drawn to\?/ })).toBeInTheDocument();
+  });
+
+  it('gives the "Other" year input an accessible label', () => {
+    render(<SignUp />);
+
+    expect(screen.queryByLabelText('Specify your year')).not.toBeInTheDocument();
+
+    // Gender and Year each have an "Other" chip; the year one comes second in DOM order.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Other' })[1]);
+
+    const otherInput = screen.getByLabelText('Specify your year');
+    expect(otherInput).toHaveAttribute('id', 'signup-year-other');
+  });
+
+  it('declares autocomplete hints for name, phone, and email', () => {
+    render(<SignUp />);
+
+    expect(document.getElementById('signup-name')).toHaveAttribute('autocomplete', 'name');
+    expect(document.getElementById('signup-phone')).toHaveAttribute('autocomplete', 'tel');
+    expect(document.getElementById('signup-email')).toHaveAttribute('autocomplete', 'email');
+  });
+});

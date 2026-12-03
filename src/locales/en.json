@@ -2183,5 +2183,8 @@
     "reset_confirm": "Delete everything",
     "reset_done": "Vault reset. Share the new passphrase with the other Full-timers.",
     "reset_failed": "The vault could not be reset. Please try again."
+  },
+  "signup": {
+    "other_year_label": "Specify your year"
   }
 }
