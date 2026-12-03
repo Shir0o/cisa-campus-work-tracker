@@ -18,6 +18,7 @@ import { useSeason, getAutoSemesterAndSchoolYearTags, SEASON_ORDER, SEASONS, sea
 import { normalizeTagList } from '../lib/tags';
 import { YEARS } from '../lib/contactYear';
 import { useAuth } from '../components/AuthProvider';
+import { useLanguage } from '../components/LanguageProvider';
 import { visibleToOf } from '../lib/permissions';
 
 export { YEARS };
@@ -59,13 +60,13 @@ const emptyForm = {
 export type SignUpFormState = typeof emptyForm;
 
 const inputCls =
-  'w-full h-11 px-3.5 bg-surface-container rounded-xl border border-outline-variant focus:border-primary outline-none transition-colors text-sm text-on-surface placeholder:text-on-surface-variant/75';
+  'w-full h-11 px-3.5 bg-surface-container rounded-xl border border-outline-variant focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors text-base md:text-sm text-on-surface placeholder:text-on-surface-variant/75';
 const textareaCls =
-  'w-full px-3.5 py-3 bg-surface-container rounded-xl border border-outline-variant focus:border-primary outline-none transition-colors text-sm text-on-surface placeholder:text-on-surface-variant/75 resize-none';
+  'w-full px-3.5 py-3 bg-surface-container rounded-xl border border-outline-variant focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors text-base md:text-sm text-on-surface placeholder:text-on-surface-variant/75 resize-none';
 // Option pills: 44px on the phone branch (the form's own breakpoint is 720px),
 // the quieter 36px pill once the two-panel desktop layout takes over.
 const chipCls =
-  'inline-flex items-center gap-1.5 min-h-11 md:min-h-9 px-3 py-1.5 rounded-full border text-sm transition-colors cursor-pointer';
+  'inline-flex items-center gap-1.5 min-h-11 md:min-h-9 px-3 py-1.5 rounded-full border text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer';
 
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/;
 const INVALID_EMAIL_MESSAGE = 'Enter a valid email address.';
@@ -79,6 +80,7 @@ interface SignUpProps {
 export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMobileProp }: SignUpProps) {
   const navigate = useNavigate();
   const auth = useAuth();
+  const { t } = useLanguage();
   const season = useSeason();
   // The season strip writes settings/season, which the rules allow only for
   // approved managers and admins. The public sign-up page is open to anyone,
@@ -274,19 +276,21 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
           value={form.name}
           onChange={(e) => set('name', e.target.value)}
           placeholder="e.g. Naomi Park"
+          autoComplete="name"
         />
       </div>
 
       <div className="flex flex-col gap-1.5 mb-3.5">
-        <label className="text-[13px] font-medium text-on-surface-variant">
+        <span id="signup-gender-label" className="text-[13px] font-medium text-on-surface-variant">
           Gender <span className="text-error">*</span>
-        </label>
-        <div className="su-chips">
+        </span>
+        <div className="su-chips" role="group" aria-labelledby="signup-gender-label">
           {GENDERS.map((g) => (
             <button
               type="button"
               key={g}
               onClick={() => set('gender', form.gender === g ? '' : g)}
+              aria-pressed={form.gender === g}
               className={cn(
                 chipCls,
                 form.gender === g
@@ -301,15 +305,16 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
       </div>
 
       <div className="flex flex-col gap-1.5 mb-3.5">
-        <label className="text-[13px] font-medium text-on-surface-variant">
+        <span id="signup-year-label" className="text-[13px] font-medium text-on-surface-variant">
           Year <span className="text-error">*</span>
-        </label>
-        <div className="su-chips">
+        </span>
+        <div className="su-chips" role="group" aria-labelledby="signup-year-label">
           {YEARS.map((y) => (
             <button
               type="button"
               key={y}
               onClick={() => set('year', form.year === y ? '' : y)}
+              aria-pressed={form.year === y}
               className={cn(
                 chipCls,
                 form.year === y
@@ -322,7 +327,11 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
           ))}
         </div>
         {form.year === 'Other' && (
+          <label htmlFor="signup-year-other" className="sr-only">{t("signup.other_year_label")}</label>
+        )}
+        {form.year === 'Other' && (
           <input
+            id="signup-year-other"
             className={cn(inputCls, 'mt-2')}
             value={form.yearOther}
             onChange={(e) => set('yearOther', e.target.value)}
@@ -354,6 +363,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
           className={inputCls}
           type="tel"
           inputMode="tel"
+          autoComplete="tel"
           value={form.phone}
           onChange={(e) => set('phone', e.target.value)}
           placeholder="(___) ___-____"
@@ -369,6 +379,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
           className={cn(inputCls, emailError && 'border-error')}
           type="email"
           inputMode="email"
+          autoComplete="email"
           value={form.email}
           onChange={(e) => set('email', e.target.value)}
           onBlur={() => setEmailTouched(true)}
@@ -384,10 +395,10 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
       </div>
 
       <div className="flex flex-col gap-1.5 mb-3.5">
-        <label className="text-[13px] font-medium text-on-surface-variant">
+        <span id="signup-faith-label" className="text-[13px] font-medium text-on-surface-variant">
           Where are you with faith right now? (optional)
-        </label>
-        <div className="su-chips">
+        </span>
+        <div className="su-chips" role="group" aria-labelledby="signup-faith-label">
           {SPIRITUAL_BACKGROUNDS.map((s) => {
             const active = form.spiritualBackground === s.value;
             return (
@@ -395,6 +406,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                 type="button"
                 key={s.value}
                 onClick={() => set('spiritualBackground', active ? '' : s.value)}
+                aria-pressed={active}
                 className={cn(
                   chipCls,
                   active
@@ -410,10 +422,10 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
       </div>
 
       <div className="flex flex-col gap-2 mb-4">
-        <label className="text-[13px] font-medium text-on-surface-variant">
+        <span id="signup-interests-label" className="text-[13px] font-medium text-on-surface-variant">
           What are you drawn to? <span className="text-error">*</span>
-        </label>
-        <div className="su-chips">
+        </span>
+        <div className="su-chips" role="group" aria-labelledby="signup-interests-label">
           {INTERESTS.map((i) => {
             const active = form.interests.includes(i);
             return (
@@ -421,6 +433,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                 type="button"
                 key={i}
                 onClick={() => toggleInterest(i)}
+                aria-pressed={active}
                 className={cn(
                   chipCls,
                   active
@@ -428,7 +441,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                     : 'border-outline-variant text-on-surface-variant hover:border-outline hover:text-on-surface',
                 )}
               >
-                {active && <Check className="w-3.5 h-3.5" />}
+                {active && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
                 {i}
               </button>
             );
@@ -494,7 +507,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
   const successBody = (
     <div className="su-done">
       <div className="su-done-ic">
-        <CheckCircle2 className="w-8 h-8" />
+        <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
       </div>
       <h1 className="font-serif text-2xl lg:text-3xl font-medium tracking-tight text-on-surface">
         {`Thank you for signing up, ${firstName}.`}
@@ -506,14 +519,14 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
         <button
           type="button"
           onClick={handleBack}
-          className="inline-flex items-center gap-1.5 px-4 h-11 rounded-full border border-outline-variant text-sm text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-4 h-11 rounded-full border border-outline-variant text-sm text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
         >
           &larr; Back to app
         </button>
         <button
           type="button"
           onClick={resetForm}
-          className="px-5 h-11 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 transition-colors cursor-pointer"
+          className="px-5 h-11 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
         >
           Add another
         </button>
@@ -594,11 +607,11 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                 </div>
                 <button
                   type="button"
-                  className="sum-back"
+                  className="sum-back focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   onClick={handleBack}
                   aria-label="Back to app"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
@@ -624,7 +637,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                   { icon: Zap, label: '2 minutes' },
                 ].map((x) => (
                   <span key={x.label} className="sum-trust-item">
-                    <x.icon className="w-3.5 h-3.5" />
+                    <x.icon className="w-3.5 h-3.5" aria-hidden="true" />
                     {x.label}
                   </span>
                 ))}
@@ -659,24 +672,24 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
               </div>
               <button
                 type="button"
-                className="sum-bar-sec px-4 text-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+                className="sum-bar-sec px-4 text-sm text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
                 onClick={handleBack}
               >
                 Cancel
               </button>
               <button
                 type="button"
-                className="sum-bar-pri inline-flex items-center gap-2 px-5 h-12 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer"
+                className="sum-bar-pri inline-flex items-center gap-2 px-5 h-12 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors disabled:opacity-50 cursor-pointer"
                 onClick={submit}
                 disabled={loading || !isFormValid}
               >
                 {loading ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Sending…
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Sending…
                   </>
                 ) : (
                   <>
-                    Send it <ArrowRight className="w-4 h-4" />
+                    Send it <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </>
                 )}
               </button>
@@ -705,7 +718,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
             </div>
             <button
               type="button"
-              className="ml-auto text-[13px] text-on-surface-variant hover:text-on-surface transition-colors whitespace-nowrap cursor-pointer px-3 py-1.5 rounded-lg hover:bg-surface-container-high"
+              className="ml-auto text-[13px] text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors whitespace-nowrap cursor-pointer px-3 py-1.5 rounded-lg hover:bg-surface-container-high"
               onClick={handleBack}
             >
               &larr; Back to app
@@ -752,7 +765,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
             ].map((item) => (
               <div key={item.title} className="su-feat">
                 <div className="su-feat-ic">
-                  <item.icon className="w-4 h-4" />
+                  <item.icon className="w-4 h-4" aria-hidden="true" />
                 </div>
                 <div>
                   <div className="su-feat-t">{item.title}</div>
@@ -797,24 +810,24 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                 <div className="flex items-center justify-between mt-3">
                   <button
                     type="button"
-                    className="text-sm text-on-surface-variant hover:text-on-surface transition-colors px-3 py-2 cursor-pointer"
+                    className="text-sm text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors px-3 py-2 cursor-pointer"
                     onClick={handleBack}
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
-                    className="inline-flex items-center gap-2 px-5 h-11 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 h-11 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors disabled:opacity-50 cursor-pointer"
                     onClick={submit}
                     disabled={loading || !isFormValid}
                   >
                     {loading ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin" /> Sending…
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Sending…
                       </>
                     ) : (
                       <>
-                        Send it <ArrowRight className="w-4 h-4" />
+                        Send it <ArrowRight className="w-4 h-4" aria-hidden="true" />
                       </>
                     )}
                   </button>
