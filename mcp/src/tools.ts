@@ -1029,6 +1029,22 @@ const GetCoordinationDocInput = z.object({
   docId: z.string().trim().min(1).describe('The board_docs document id.'),
 });
 
+const UpdateCoordinationDocInput = z
+  .object({
+    docId: z.string().trim().min(1).describe('The board_docs document id.'),
+    expectedUpdatedAt: z
+      .string()
+      .describe('The page\'s current updatedAt from get_coordination_doc; a stale value is refused.'),
+    title: z.string().trim().min(1).max(200).optional(),
+    md: z.string().max(200000).optional().describe('The full replacement Markdown body.'),
+    summary: z.string().trim().max(500).optional(),
+    audience: z.enum(['team', 'trainees', 'everyone']).optional(),
+    updatedByName: z.string().trim().max(120).optional(),
+  })
+  .refine((input) => input.title !== undefined || input.md !== undefined || input.summary !== undefined || input.audience !== undefined, {
+    message: 'Give at least one of title, md, summary or audience.',
+  });
+
 interface BoardDocViewOptions {
   bodyChars?: number;
 }
@@ -1111,6 +1127,76 @@ const getCoordinationDoc: ToolDef = {
   },
 };
 
+/** A short plain-text summary for a page whose Markdown was replaced. */
+function markdownSummary(md: string): string {
+  return md
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[#>*_`~\-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
+
+const updateCoordinationDoc: ToolDef = {
+  name: 'update_coordination_doc',
+  title: 'Update a coordination doc',
+  description:
+    'Edit one Board page (`board_docs`) by replacing its Markdown and/or metadata. ' +
+    'Requires the page\'s current updatedAt; a stale value is refused so two writers cannot silently overwrite each other. ' +
+    'Do not use while the page is open in The Board: the live editor is a Yjs CRDT and its next save can replace this write. ' +
+    'Guest links are left untouched.',
+  inputSchema: UpdateCoordinationDocInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = UpdateCoordinationDocInput.parse(args);
+    const path = `board_docs/${input.docId}`;
+    const patch: FirestoreData = {};
+    if (input.title !== undefined) patch.title = input.title.trim();
+    if (input.md !== undefined) {
+      patch.md = input.md;
+      patch.summary = input.summary !== undefined ? input.summary : markdownSummary(input.md);
+    } else if (input.summary !== undefined) {
+      patch.summary = input.summary;
+    }
+    if (input.audience !== undefined) patch.audience = input.audience;
+    patch.updatedAt = new Date().toISOString();
+    patch.updatedBy = ctx.actor;
+    patch.updatedByName = input.updatedByName ?? ctx.actor;
+
+    const merged = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No coordination doc with id ${input.docId}.`);
+      if (current.data.deletedAt != null) {
+        throw new Error('That page is in Trash. Restore it in The Board before editing.');
+      }
+      const actualUpdatedAt = asString(serialize(current.data.updatedAt));
+      if (actualUpdatedAt !== input.expectedUpdatedAt) {
+        throw new Error(
+          `Coordination doc changed since it was read. Re-read get_coordination_doc; expected ${input.expectedUpdatedAt}, found ${actualUpdatedAt || 'none'}.`
+        );
+      }
+      tx.update(path, patch);
+      return { ...current.data, ...patch };
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'update_coordination_doc',
+      action: 'update',
+      targetType: 'board_doc',
+      targetId: input.docId,
+      summary: `Edited ${asString(merged.title, input.docId)}`,
+      changes: Object.fromEntries(
+        Object.keys(patch)
+          .filter((key) => key !== 'updatedAt')
+          .map((key) => [key, true])
+      ),
+    });
+
+    return json({ ok: true, doc: coordinationDocView({ id: input.docId, data: merged }) });
+  },
+};
+
 // ─── Registration ───────────────────────────────────────────────────────────
 
 export const TOOLS: readonly ToolDef[] = [
@@ -1129,6 +1215,7 @@ export const TOOLS: readonly ToolDef[] = [
   listCoordinationNotes,
   listCoordinationDocs,
   getCoordinationDoc,
+  updateCoordinationDoc,
 ];
 
 export function createMcpServer(backend: FirestoreBackend, actor = DEFAULT_ACTOR): McpServer {

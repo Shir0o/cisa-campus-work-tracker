@@ -412,6 +412,82 @@ describe('coordination docs', () => {
     expect(missing.isError).toBe(true);
     expect(missing.text).toContain('No coordination doc');
   });
+  it('edits a page with the expected revision and audits the write', async () => {
+    const backend = new MemoryBackend();
+    const updatedAt = '2026-11-08T19:00:00.000Z';
+    const id = await backend.addDoc('board_docs', {
+      date: '2026-11-08',
+      title: 'Sunday coordination',
+      md: '# Old body',
+      summary: 'Old summary',
+      audience: 'team',
+      updatedAt: new Date(updatedAt),
+      guestAccess: { enabled: true, key: 'sec_do_not_leak', permission: 'view' },
+    });
+
+    const res = await call(backend, 'update_coordination_doc', {
+      docId: id,
+      expectedUpdatedAt: updatedAt,
+      title: 'Sunday coordination — revised',
+      md: '# New body\n\nFollow up with Ada.',
+      updatedByName: 'Tony',
+    });
+
+    expect(res.body.ok).toBe(true);
+    expect(res.body.doc.title).toBe('Sunday coordination — revised');
+    expect(res.body.doc.md).toBe('# New body\n\nFollow up with Ada.');
+    expect(res.body.doc.summary).toBe('New body Follow up with Ada.');
+    expect(res.body.doc.updatedByName).toBe('Tony');
+    expect(JSON.stringify(res.body)).not.toContain('sec_do_not_leak');
+
+    const stored = await backend.getDoc(`board_docs/${id}`);
+    expect(stored?.data.md).toBe('# New body\n\nFollow up with Ada.');
+    expect(stored?.data.guestAccess).toMatchObject({ key: 'sec_do_not_leak' });
+
+    const log = await audits(backend);
+    expect(log[0].data).toMatchObject({
+      tool: 'update_coordination_doc',
+      targetType: 'board_doc',
+      targetId: id,
+    });
+  });
+
+  it('refuses an edit when the page changed since it was read', async () => {
+    const backend = new MemoryBackend();
+    const id = await backend.addDoc('board_docs', {
+      date: '2026-11-08',
+      title: 'Sunday coordination',
+      md: 'body',
+      updatedAt: new Date('2026-11-08T19:00:00.000Z'),
+    });
+
+    await expect(
+      tool('update_coordination_doc').run(ctxFor(backend), {
+        docId: id,
+        expectedUpdatedAt: '2026-11-08T18:00:00.000Z',
+        md: 'replacement',
+      })
+    ).rejects.toThrow('changed since it was read');
+  });
+
+  it('refuses to edit a page in Trash', async () => {
+    const backend = new MemoryBackend();
+    const id = await backend.addDoc('board_docs', {
+      date: '2026-11-08',
+      title: 'Trashed',
+      md: 'body',
+      updatedAt: new Date('2026-11-08T19:00:00.000Z'),
+      deletedAt: new Date('2026-11-09T10:00:00.000Z'),
+    });
+
+    await expect(
+      tool('update_coordination_doc').run(ctxFor(backend), {
+        docId: id,
+        expectedUpdatedAt: '2026-11-08T19:00:00.000Z',
+        md: 'replacement',
+      })
+    ).rejects.toThrow('in Trash');
+  });
 });
 
 describe('coordination notes', () => {
