@@ -27,7 +27,8 @@ reads the project and database ids from `../firebase-applet-config.json`
 | `rhythms/{id}` | A recurring gathering's name, location and standing roster |
 | `prayers/{id}` | Prayer burdens and answers (`contactId`, `burden`, `status`, `teamPrayer`, …) |
 | `stages/{id}` | The directory stage vocabulary |
-| `board_notes/{id}` | The Board's coordination notes and learnings |
+| `board_notes/{id}` | The retired Board notes archive (read-only compatibility) |
+| `board_docs/{id}` | The Board's dated Markdown coordination pages |
 | `mcp_audit_logs/{id}` | Every write made through this server (server-only) |
 
 `mcp_audit_logs` has no `firestore.rules` match, so the app can neither read nor write
@@ -49,7 +50,9 @@ it. Each entry records the actor, tool, action, target and a short change summar
 | `get_gathering` | read | One gathering with attendance and its resolved Rhythm |
 | `list_prayers` | read | Burdens/answers by person, status, team visibility or text |
 | `list_stages` | read | Stage labels in display order |
-| `list_coordination_notes` | read | The Board's records and learnings, with archived/deleted hidden |
+| `list_coordination_notes` | read | The retired Board notes archive, with archived/deleted hidden |
+| `list_coordination_docs` | read | The Board's dated pages, newest first; optional date, audience and text filters |
+| `get_coordination_doc` | read | One Board page with its full Markdown body; guest-link keys are omitted |
 
 Interaction types match the app: `chat`, `email`, `call`, `meeting`. Absent
 `teamPrayer` means the team carries a prayer, exactly as the app reads it.

@@ -124,7 +124,7 @@ function page(client: string, handle: string, error: string | null): string {
 <main>
   <h1>Connect Claude to the work tracker</h1>
   <p><strong>${esc(client)}</strong> is asking to read and update the CISA campus work tracker: people,
-     interactions, to-dos, gatherings, prayers and coordination notes.</p>
+     interactions, to-dos, gatherings, prayers, coordination docs and the legacy notes archive.</p>
   <form method="post">
     <input type="hidden" name="handle" value="${esc(handle)}">
     <label for="password">Access password</label>

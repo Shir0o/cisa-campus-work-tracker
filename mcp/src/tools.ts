@@ -1007,6 +1007,110 @@ const listCoordinationNotes: ToolDef = {
   },
 };
 
+// ─── Coordination docs (The Board) ──────────────────────────────────────────
+
+const ListCoordinationDocsInput = z.object({
+  from: z.string().regex(DATE_PATTERN).optional().describe('Earliest page date, YYYY-MM-DD.'),
+  to: z.string().regex(DATE_PATTERN).optional().describe('Latest page date, YYYY-MM-DD.'),
+  query: z.string().trim().min(1).optional().describe('Free-text filter over title, summary and body.'),
+  audience: z.enum(['team', 'trainees', 'everyone']).optional(),
+  includeDeleted: z.boolean().default(false).describe('Include pages in Trash.'),
+  limit: z.number().int().min(1).max(100).default(30),
+  bodyChars: z
+    .number()
+    .int()
+    .min(0)
+    .max(20000)
+    .default(500)
+    .describe('Truncate each page body to this many characters (0 returns the whole body).'),
+});
+
+const GetCoordinationDocInput = z.object({
+  docId: z.string().trim().min(1).describe('The board_docs document id.'),
+});
+
+interface BoardDocViewOptions {
+  bodyChars?: number;
+}
+
+/** A board_docs page without its guest-link capability key. */
+function coordinationDocView(doc: FirestoreDoc, options: BoardDocViewOptions = {}): Record<string, unknown> {
+  const data = asRecord(doc.data);
+  const { guestAccess, ...safe } = data;
+  const guest = asRecord(guestAccess);
+  const md = asString(data.md);
+  const truncated = options.bodyChars != null && options.bodyChars > 0 && md.length > options.bodyChars;
+  return {
+    ...safe,
+    id: doc.id,
+    date: dayOf(data.date),
+    title: asString(data.title),
+    summary: asString(data.summary) || null,
+    md: truncated ? `${md.slice(0, options.bodyChars)}…` : md,
+    bodyTruncated: truncated,
+    audience: asString(data.audience, 'team'),
+    pinned: data.pinned === true,
+    deleted: data.deletedAt != null,
+    guestShared: guest.enabled === true,
+    guestPermission: guest.enabled === true ? asString(guest.permission) || null : null,
+  };
+}
+
+const listCoordinationDocs: ToolDef = {
+  name: 'list_coordination_docs',
+  title: 'List coordination docs',
+  description:
+    'Read The Board\'s dated markdown pages (`board_docs`), newest first. ' +
+    'Trashed pages are hidden unless includeDeleted is true; guest-link keys are never returned. ' +
+    'Bodies are truncated by default; pass bodyChars to change it.',
+  inputSchema: ListCoordinationDocsInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = ListCoordinationDocsInput.parse(args);
+    const docs = await ctx.backend.listCollection('board_docs', { limit: MAX_SCAN });
+    let pages = docs.map((doc) => coordinationDocView(doc, { bodyChars: input.bodyChars }));
+    if (!input.includeDeleted) pages = pages.filter((page) => page.deleted !== true);
+    if (input.audience) pages = pages.filter((page) => page.audience === input.audience);
+    if (input.from) pages = pages.filter((page) => asString(page.date) >= input.from!);
+    if (input.to) pages = pages.filter((page) => asString(page.date) <= input.to!);
+    if (input.query) {
+      const terms = input.query.toLowerCase().split(/\s+/).filter(Boolean);
+      pages = pages.filter((page) => {
+        const haystack = textOf({ title: page.title, summary: page.summary, md: page.md });
+        return terms.every((term) => haystack.includes(term));
+      });
+    }
+    pages.sort((left, right) => {
+      const byDate = asString(right.date).localeCompare(asString(left.date));
+      if (byDate !== 0) return byDate;
+      return timeOf(right.updatedAt) - timeOf(left.updatedAt);
+    });
+
+    return json({
+      total: pages.length,
+      returned: Math.min(pages.length, input.limit),
+      limit: input.limit,
+      docs: pages.slice(0, input.limit),
+    });
+  },
+};
+
+const getCoordinationDoc: ToolDef = {
+  name: 'get_coordination_doc',
+  title: 'Get a coordination doc',
+  description:
+    'Read one Board page (`board_docs`) with its full markdown body. ' +
+    'Guest-link keys are never returned.',
+  inputSchema: GetCoordinationDocInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = GetCoordinationDocInput.parse(args);
+    const doc = await ctx.backend.getDoc(`board_docs/${input.docId}`);
+    if (!doc) return { text: `No coordination doc with id ${input.docId}.`, isError: true };
+    return json({ doc: coordinationDocView(doc) });
+  },
+};
+
 // ─── Registration ───────────────────────────────────────────────────────────
 
 export const TOOLS: readonly ToolDef[] = [
@@ -1023,6 +1127,8 @@ export const TOOLS: readonly ToolDef[] = [
   listPrayers,
   listStages,
   listCoordinationNotes,
+  listCoordinationDocs,
+  getCoordinationDoc,
 ];
 
 export function createMcpServer(backend: FirestoreBackend, actor = DEFAULT_ACTOR): McpServer {
@@ -1035,7 +1141,7 @@ export function createMcpServer(backend: FirestoreBackend, actor = DEFAULT_ACTOR
     {
       instructions:
         'Read and manage the CISA Campus Work Tracker: people, interactions, to-dos, gatherings, ' +
-        'prayers, directory stages and the Board\'s coordination notes. Every write is appended to ' +
+        'prayers, directory stages, the Board\'s coordination docs and its legacy coordination notes. Every write is appended to ' +
         'mcp_audit_logs. Prefer list_contacts / list_tasks before creating anything, and confirm a ' +
         'person\'s id with get_contact before updating them.',
     }
