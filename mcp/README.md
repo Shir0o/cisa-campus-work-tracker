@@ -53,9 +53,16 @@ it. Each entry records the actor, tool, action, target and a short change summar
 | `list_coordination_notes` | read | The retired Board notes archive, with archived/deleted hidden |
 | `list_coordination_docs` | read | The Board's dated pages, newest first; optional date, audience and text filters |
 | `get_coordination_doc` | read | One Board page with its full Markdown body; guest-link keys are omitted |
+| `update_coordination_doc` | write | Replaces Markdown/metadata only with the page's current `updatedAt`; stale writes and Trash pages are refused |
 
 Interaction types match the app: `chat`, `email`, `call`, `meeting`. Absent
 `teamPrayer` means the team carries a prayer, exactly as the app reads it.
+
+Coordination-doc edits are Firestore writes, not Yjs merges. Pass the exact
+`updatedAt` returned by `get_coordination_doc`; the server refuses the write if
+the page changed. Do not edit while someone has the page open in The Board — the
+live editor can save over the MCP change on its next flush.
+
 `create_contact` fills `visibleTo` from `createdById`; without an owner tie the
 person is visible only to full-timers, matching the app's contact-visibility rules.
 
