@@ -346,6 +346,74 @@ describe('stages', () => {
   });
 });
 
+describe('coordination docs', () => {
+  it('lists active pages newest first, truncates bodies, and strips guest keys', async () => {
+    const backend = new MemoryBackend();
+    const newer = await backend.addDoc('board_docs', {
+      date: '2026-11-08',
+      title: 'Sunday coordination',
+      summary: 'Follow up with Ada',
+      md: '# Sunday\nTalk to Ada about the study.',
+      audience: 'team',
+      pinned: true,
+      guestAccess: { enabled: true, key: 'sec_do_not_leak', permission: 'view' },
+      updatedAt: new Date('2026-11-08T19:00:00Z'),
+    });
+    await backend.addDoc('board_docs', {
+      date: '2026-11-01',
+      title: 'Earlier page',
+      md: 'old',
+      audience: 'everyone',
+    });
+    await backend.addDoc('board_docs', {
+      date: '2026-11-09',
+      title: 'Trashed page',
+      md: 'gone',
+      deletedAt: new Date('2026-11-09T10:00:00Z'),
+    });
+
+    const res = await call(backend, 'list_coordination_docs', { bodyChars: 10 });
+    expect(res.body.total).toBe(2);
+    expect(res.body.docs.map((doc: { title: string }) => doc.title)).toEqual([
+      'Sunday coordination',
+      'Earlier page',
+    ]);
+    expect(res.body.docs[0].id).toBe(newer);
+    expect(res.body.docs[0].md).toBe('# Sunday\nT…');
+    expect(res.body.docs[0].bodyTruncated).toBe(true);
+    expect(res.body.docs[0].guestShared).toBe(true);
+    expect(res.body.docs[0].guestPermission).toBe('view');
+    expect(res.body.docs[0].guestAccess).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain('sec_do_not_leak');
+
+    const trashed = await call(backend, 'list_coordination_docs', { includeDeleted: true });
+    expect(trashed.body.total).toBe(3);
+
+    const filtered = await call(backend, 'list_coordination_docs', { from: '2026-11-05' });
+    expect(filtered.body.docs.map((doc: { title: string }) => doc.title)).toEqual([
+      'Sunday coordination',
+    ]);
+  });
+
+  it('gets one page with its full body', async () => {
+    const backend = new MemoryBackend();
+    const id = await backend.addDoc('board_docs', {
+      date: '2026-11-08',
+      title: 'Sunday coordination',
+      md: '# Full body',
+    });
+
+    const res = await call(backend, 'get_coordination_doc', { docId: id });
+    expect(res.isError).toBeUndefined();
+    expect(res.body.doc.md).toBe('# Full body');
+    expect(res.body.doc.title).toBe('Sunday coordination');
+
+    const missing = await tool('get_coordination_doc').run(ctxFor(backend), { docId: 'missing' });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain('No coordination doc');
+  });
+});
+
 describe('coordination notes', () => {
   it('hides archived and deleted notes and truncates long bodies', async () => {
     const backend = new MemoryBackend();
