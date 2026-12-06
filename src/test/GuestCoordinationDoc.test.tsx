@@ -48,9 +48,18 @@ vi.mock('../lib/guestCollab', () => ({ connectGuestRtdb: vi.fn() }));
 vi.mock('../lib/yjsRtdbProvider', () => ({
   RtdbYjsProvider: class {
     claimSeed = vi.fn().mockResolvedValue(true);
+    claimExternalEdit = vi.fn().mockResolvedValue(true);
     destroy = vi.fn();
     constructor(args: any, docId: string, ydoc: any, opts: any) {
-      h.provider = { args, docId, ydoc, opts, claimSeed: this.claimSeed, destroy: this.destroy };
+      h.provider = {
+        args,
+        docId,
+        ydoc,
+        opts,
+        claimSeed: this.claimSeed,
+        claimExternalEdit: this.claimExternalEdit,
+        destroy: this.destroy,
+      };
     }
   },
 }));
@@ -184,6 +193,40 @@ describe('GuestCoordinationDoc', () => {
     });
     expect(h.provider.claimSeed).toHaveBeenCalled();
     expect(h.editor.commands.setContent).toHaveBeenCalledWith('# Agenda');
+  });
+
+  it('rewrites the live doc from an outside (MCP) edit it claims', async () => {
+    localStorage.setItem('cisa_guest_name', 'Ana');
+    const payload = editPayload('collab-token');
+    stubFetch({ ...payload, doc: { ...payload.doc, md: '# Agenda v2', externalEditAt: 't-1' } });
+    (connectGuestRtdb as any).mockResolvedValue({ __db: true });
+    render(<GuestCoordinationDoc />);
+    await screen.findByTestId('editor-content');
+    await waitFor(() => expect(h.provider).toBeTruthy());
+    h.provider.claimSeed.mockResolvedValue(false);
+    h.editor.isEmpty = false;
+
+    await act(async () => {
+      await h.provider.opts.onSynced(false);
+    });
+    expect(h.provider.claimExternalEdit).toHaveBeenCalledWith('t-1');
+    expect(h.editor.commands.setContent).toHaveBeenCalledWith('# Agenda v2');
+  });
+
+  it('does not seed over an outside edit another editor is applying', async () => {
+    localStorage.setItem('cisa_guest_name', 'Ana');
+    const payload = editPayload('collab-token');
+    stubFetch({ ...payload, doc: { ...payload.doc, externalEditAt: 't-1' } });
+    (connectGuestRtdb as any).mockResolvedValue({ __db: true });
+    render(<GuestCoordinationDoc />);
+    await screen.findByTestId('editor-content');
+    await waitFor(() => expect(h.provider).toBeTruthy());
+    h.provider.claimExternalEdit.mockResolvedValue(false);
+
+    await act(async () => {
+      await h.provider.opts.onSynced(false);
+    });
+    expect(h.editor.commands.setContent).not.toHaveBeenCalled();
   });
 
   it('seeds locally when the live session is degraded or cannot connect', async () => {

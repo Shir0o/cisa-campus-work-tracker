@@ -443,6 +443,8 @@ describe('coordination docs', () => {
     const stored = await backend.getDoc(`board_docs/${id}`);
     expect(stored?.data.md).toBe('# New body\n\nFollow up with Ada.');
     expect(stored?.data.guestAccess).toMatchObject({ key: 'sec_do_not_leak' });
+    // The live editor rewrites its Yjs copy from `md` when it sees this token.
+    expect(stored?.data.externalEditAt).toBe(stored?.data.updatedAt);
 
     const log = await audits(backend);
     expect(log[0].data).toMatchObject({
@@ -450,6 +452,27 @@ describe('coordination docs', () => {
       targetType: 'board_doc',
       targetId: id,
     });
+  });
+
+  it('marks only Markdown edits for the live editor to apply', async () => {
+    const backend = new MemoryBackend();
+    const updatedAt = '2026-11-08T19:00:00.000Z';
+    const id = await backend.addDoc('board_docs', {
+      date: '2026-11-08',
+      title: 'Sunday coordination',
+      md: 'body',
+      updatedAt: new Date(updatedAt),
+    });
+
+    await call(backend, 'update_coordination_doc', {
+      docId: id,
+      expectedUpdatedAt: updatedAt,
+      title: 'Renamed',
+    });
+
+    const stored = await backend.getDoc(`board_docs/${id}`);
+    expect(stored?.data.title).toBe('Renamed');
+    expect(stored?.data.externalEditAt).toBeUndefined();
   });
 
   it('refuses an edit when the page changed since it was read', async () => {

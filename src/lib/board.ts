@@ -98,6 +98,9 @@ export interface BoardDoc {
   updatedAt?: unknown;
   updatedBy?: string;
   updatedByName?: string;
+  // Set by the MCP connector when it replaces `md` from outside the live editor;
+  // the editor that claims it rewrites the Yjs doc from `md` (see RtdbYjsProvider).
+  externalEditAt?: string;
   deletedAt?: unknown; // soft-delete marker — set means the page is in Trash
   pinned?: boolean; // pinned pages sort first in the Pages list
   pinnedOrder?: number; // order position among pinned pages when reordered

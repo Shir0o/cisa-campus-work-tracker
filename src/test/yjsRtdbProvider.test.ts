@@ -25,7 +25,7 @@ vi.mock('firebase/database', () => ({
   runTransaction: vi.fn(),
 }));
 
-import { get, set, ref, push } from 'firebase/database';
+import { get, set, ref, push, runTransaction } from 'firebase/database';
 import { RtdbYjsProvider } from '../lib/yjsRtdbProvider';
 
 const DOC_ID = 'doc-1';
@@ -441,5 +441,48 @@ describe('RtdbYjsProvider log compaction (#1374)', () => {
     source.destroy();
     externalDoc.destroy();
     doc.destroy();
+  });
+});
+
+// An MCP write replaces only the Firestore Markdown; the Yjs log keeps the old text
+// and the next editor save would put it back. Each such write carries a token, and
+// exactly one editor may claim it and rewrite the live doc from the new Markdown.
+describe('RtdbYjsProvider external edits', () => {
+  // A stand-in RTDB node: the transaction runs against `stored` like the server would.
+  let stored: unknown;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stored = null;
+    vi.mocked(get).mockResolvedValue(emptySnap as never);
+    vi.mocked(runTransaction).mockImplementation((async (r: { path: string }, update: (cur: unknown) => unknown) => {
+      expect(r.path).toBe(`board_docs_rtdb/${DOC_ID}/externalEdit`);
+      const next = update(stored);
+      if (next === undefined) return { committed: false, snapshot: { val: () => stored } };
+      stored = next;
+      return { committed: true, snapshot: { val: () => stored } };
+    }) as never);
+  });
+
+  it('lets the first editor claim a new edit and no one claim it twice', async () => {
+    const doc = new Y.Doc();
+    const a = new RtdbYjsProvider({} as never, DOC_ID, doc);
+    const b = new RtdbYjsProvider({} as never, DOC_ID, new Y.Doc());
+
+    expect(await a.claimExternalEdit('2026-12-06T01:40:35.000Z')).toBe(true);
+    expect(await b.claimExternalEdit('2026-12-06T01:40:35.000Z')).toBe(false);
+    expect(await a.claimExternalEdit('2026-12-06T01:40:35.000Z')).toBe(false);
+    // A later write is a new claim.
+    expect(await b.claimExternalEdit('2026-12-06T02:00:00.000Z')).toBe(true);
+
+    a.destroy();
+    b.destroy();
+    doc.destroy();
+  });
+
+  it('claims nothing when the transaction fails', async () => {
+    vi.mocked(runTransaction).mockRejectedValue(new Error('permission denied') as never);
+    const p = new RtdbYjsProvider({} as never, DOC_ID, new Y.Doc());
+    expect(await p.claimExternalEdit('t1')).toBe(false);
+    p.destroy();
   });
 });
