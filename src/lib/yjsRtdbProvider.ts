@@ -9,6 +9,8 @@
 //   updates/{pushId}      → base64 Yjs update (append-only log)
 //   awareness/{clientId}  → base64 awareness update (ephemeral; onDisconnect-removed)
 //   seeded                → bool flag guarding first-time content seeding
+//   externalEdit          → token of the last outside Markdown write (MCP) applied
+//                           to the live doc, so exactly one editor applies each one
 //
 // Updates are idempotent in Yjs, so replaying the log (even with overlap) is
 // safe. Compaction of the log occurs lazily on open when entries exceed
@@ -77,6 +79,7 @@ export class RtdbYjsProvider {
   private awarenessRef: DatabaseReference;
   private myAwarenessRef: DatabaseReference;
   private seededRef: DatabaseReference;
+  private externalEditRef: DatabaseReference;
 
   private unsubs: Unsubscribe[] = [];
   private appliedKeys = new Set<string>();
@@ -97,6 +100,7 @@ export class RtdbYjsProvider {
     this.awarenessRef = ref(database, `${base}/${docId}/awareness`);
     this.myAwarenessRef = ref(database, `${base}/${docId}/awareness/${this.awareness.clientID}`);
     this.seededRef = ref(database, `${base}/${docId}/seeded`);
+    this.externalEditRef = ref(database, `${base}/${docId}/externalEdit`);
 
     this.doc.on('update', this.handleDocUpdate);
     this.awareness.on('update', this.handleAwarenessUpdate);
@@ -234,6 +238,20 @@ export class RtdbYjsProvider {
     try {
       const res = await runTransaction(this.seededRef, (cur) => (cur ? undefined : true));
       return !!res.committed && res.snapshot.val() === true && !this.seenAnyUpdate();
+    } catch {
+      return false;
+    }
+  }
+
+  // A write from outside the live editor (the MCP connector) changes only the
+  // Firestore Markdown; the Yjs log still holds the old text, and the editor would
+  // save that back over it. Each such write carries a token (`externalEditAt`).
+  // Whoever claims a token first rewrites the live doc from the new Markdown, and
+  // every peer gets that rewrite through Yjs — so it is applied exactly once.
+  async claimExternalEdit(token: string): Promise<boolean> {
+    try {
+      const res = await runTransaction(this.externalEditRef, (cur) => (cur === token ? undefined : token));
+      return !!res.committed && res.snapshot.val() === token;
     } catch {
       return false;
     }

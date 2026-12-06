@@ -26,7 +26,7 @@ import { useLanguage } from '../components/LanguageProvider';
 import { BOARD_AUDIENCE, longDateOf, type Audience, type GuestPermission } from '../lib/board';
 
 interface GuestDocPayload {
-  doc: { id: string; title: string; date: string; audience: Audience; md: string };
+  doc: { id: string; title: string; date: string; audience: Audience; md: string; externalEditAt?: string };
   permission: GuestPermission;
   collabToken?: string;
 }
@@ -308,7 +308,11 @@ function GuestEditor({
             if (didSeed.current) return;
             didSeed.current = true;
             const mine = await provider?.claimSeed();
-            if (mine) seed();
+            // An outside (MCP) edit replaced `md` but not the live doc: whoever
+            // claims it rewrites the live doc once; nobody seeds over that rewrite.
+            const token = doc.externalEditAt;
+            if (token && (await provider?.claimExternalEdit(token))) editor.commands.setContent(doc.md);
+            else if (mine && !token) seed();
           },
         });
       })
@@ -319,7 +323,7 @@ function GuestEditor({
       destroyed = true;
       provider?.destroy();
     };
-  }, [editor, collabToken, docId, ydoc, awareness, doc.md, revoked]);
+  }, [editor, collabToken, docId, ydoc, awareness, doc.md, doc.externalEditAt, revoked]);
 
   // A live edit session outlives the request that started it, and RTDB rules
   // cannot see a Firestore revocation. Re-check the key on focus and on a slow

@@ -2121,6 +2121,10 @@ export function DocEditor({
   const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const didSeed = useRef(false);
   const edRef = useRef<Editor | null>(null);
+  const providerRef = useRef<RtdbYjsProvider | null>(null);
+  // The latest snapshot of this page, for callbacks created on mount.
+  const latestDoc = useRef(d);
+  latestDoc.current = d;
 
   const scheduleSave = (md: string) => {
     setSaveState('saving');
@@ -2326,7 +2330,8 @@ export function DocEditor({
   useEffect(() => {
     if (!editor) return;
     const seedFromMd = () => {
-      if (editor.isEmpty && d.md) editor.commands.setContent(bodyMarkdownForDisplay(d.md, d.title));
+      const cur = latestDoc.current;
+      if (editor.isEmpty && cur.md) editor.commands.setContent(bodyMarkdownForDisplay(cur.md, cur.title));
     };
     if (!rtdb) {
       seedFromMd();
@@ -2347,13 +2352,32 @@ export function DocEditor({
         if (didSeed.current) return;
         didSeed.current = true;
         const mine = await provider.claimSeed();
-        if (mine) seedFromMd();
+        // A pending outside edit already sits in `md`. Seed only if no one else is
+        // applying it, or two whole-doc inserts would merge into a doubled page.
+        const token = latestDoc.current.externalEditAt;
+        if (mine && (!token || (await provider.claimExternalEdit(token)))) seedFromMd();
       },
     });
+    providerRef.current = provider;
     return () => {
+      providerRef.current = null;
       provider.destroy();
     };
   }, [editor]);
+
+  // An outside edit (the MCP connector) replaced `md` but not the live Yjs doc.
+  // Rewrite the live doc from the new Markdown once — on open, or as it lands
+  // while the page is open — so the next save can't put the old text back.
+  useEffect(() => {
+    const token = d.externalEditAt;
+    const provider = providerRef.current;
+    if (!editor || !live || !token || !provider) return;
+    void provider.claimExternalEdit(token).then((mine) => {
+      if (!mine || editor.isDestroyed) return;
+      const cur = latestDoc.current;
+      editor.commands.setContent(bodyMarkdownForDisplay(cur.md, cur.title));
+    });
+  }, [editor, live, d.externalEditAt]);
 
   // tear down the Y.Doc when leaving the page
   useEffect(() => () => ydoc.destroy(), [ydoc]);

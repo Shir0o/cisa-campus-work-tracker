@@ -813,6 +813,8 @@ ${JSON.stringify(contactsList)}`;
         date: typeof data.date === "string" ? data.date : "",
         audience: data.audience === "trainees" || data.audience === "everyone" ? data.audience : "team",
         md: typeof data.md === "string" ? data.md : "",
+        // Lets the guest editor apply a connector edit the live doc hasn't seen.
+        ...(typeof data.externalEditAt === "string" ? { externalEditAt: data.externalEditAt } : {}),
       };
       let collabToken: string | undefined;
       if (permission === "edit") {

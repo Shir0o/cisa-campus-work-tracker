@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   chain: null as any,
   tr: null as any,
   navigate: vi.fn(),
+  provider: null as any,
 }));
 
 // The one checklist line the fake document contains, at node position 4.
@@ -184,7 +185,13 @@ vi.mock('../lib/yjsRtdbProvider', () => {
   class RtdbYjsProvider {
     destroy = vi.fn();
     claimSeed = vi.fn().mockResolvedValue(false);
+    claimExternalEdit = vi.fn().mockResolvedValue(false);
     awareness = { setLocalStateField: vi.fn(), on: vi.fn(), off: vi.fn(), getStates: () => new Map() };
+    opts: { onSynced?: (degraded: boolean) => Promise<void> | void };
+    constructor(_db: unknown, _id: string, _doc: unknown, opts: RtdbYjsProvider['opts'] = {}) {
+      this.opts = opts;
+      h.provider = this;
+    }
   }
   return { RtdbYjsProvider };
 });
@@ -274,6 +281,7 @@ describe('CoordinationNotes — live editor behavior', () => {
     h.editor = null;
     h.chain = null;
     h.tr = null;
+    h.provider = null;
     tasksFixture = [];
     docsFixture = baseDocsFixture;
     h.navigate.mockClear();
@@ -313,6 +321,71 @@ describe('CoordinationNotes — live editor behavior', () => {
       await waitFor(() => expect(h.config).not.toBeNull());
 
       expect(caretConfig).toMatchObject({ user: { uid: 'u-admin', name: 'Tony Wang' } });
+    });
+  });
+
+  // ── an MCP edit replaces the live doc, not the other way round ──────────────
+  // The connector writes only Firestore `md`; the Yjs log still has the old page,
+  // and saving it would put the old text back. The editor that claims the edit's
+  // token rewrites the live doc from `md`; every other editor leaves it alone.
+  describe('outside (MCP) edits', () => {
+    const editedDocs = [
+      {
+        id: `doc-${today}`,
+        data: () => ({
+          title: `${today} — Today`,
+          date: today,
+          md: '# Standup\n\nPrices: January $550',
+          createdBy: 'u-admin',
+          updatedAt: 'mock-ts',
+          externalEditAt: '2026-12-06T01:40:35.000Z',
+        }),
+      },
+    ];
+    const setContentCalls = () => h.editor.commands.setContent.mock.calls.map(([md]: [string]) => md);
+
+    it('rewrites the live doc from md when this editor claims the edit', async () => {
+      docsFixture = editedDocs;
+      render(<CoordinationNotes />);
+      await waitFor(() => expect(h.provider).not.toBeNull());
+      h.provider.claimExternalEdit.mockResolvedValue(true);
+      h.editor.isEmpty = false; // the live log already holds the old page
+
+      await act(async () => {
+        await h.provider.opts.onSynced?.(false);
+      });
+
+      await waitFor(() =>
+        expect(h.provider.claimExternalEdit).toHaveBeenCalledWith('2026-12-06T01:40:35.000Z'),
+      );
+      await waitFor(() => expect(setContentCalls().some((md: string) => md.includes('January $550'))).toBe(true));
+    });
+
+    it('leaves the live doc alone when another editor already applied it', async () => {
+      docsFixture = editedDocs;
+      render(<CoordinationNotes />);
+      await waitFor(() => expect(h.provider).not.toBeNull());
+
+      await act(async () => {
+        await h.provider.opts.onSynced?.(false);
+      });
+
+      await waitFor(() => expect(h.provider.claimExternalEdit).toHaveBeenCalled());
+      expect(h.editor.commands.setContent).not.toHaveBeenCalled();
+    });
+
+    it('does not seed a fresh log over an edit someone else is applying', async () => {
+      docsFixture = editedDocs;
+      render(<CoordinationNotes />);
+      await waitFor(() => expect(h.provider).not.toBeNull());
+      h.provider.claimSeed.mockResolvedValue(true);
+
+      await act(async () => {
+        await h.provider.opts.onSynced?.(false);
+      });
+
+      await waitFor(() => expect(h.provider.claimExternalEdit).toHaveBeenCalled());
+      expect(h.editor.commands.setContent).not.toHaveBeenCalled();
     });
   });
 

@@ -1144,7 +1144,7 @@ const updateCoordinationDoc: ToolDef = {
   description:
     'Edit one Board page (`board_docs`) by replacing its Markdown and/or metadata. ' +
     'Requires the page\'s current updatedAt; a stale value is refused so two writers cannot silently overwrite each other. ' +
-    'Do not use while the page is open in The Board: the live editor is a Yjs CRDT and its next save can replace this write. ' +
+    'A new `md` is applied to the live editor the next time the page is open in The Board (or at once, if it already is), replacing anything typed there since it was read. ' +
     'Guest links are left untouched.',
   inputSchema: UpdateCoordinationDocInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -1161,6 +1161,9 @@ const updateCoordinationDoc: ToolDef = {
     }
     if (input.audience !== undefined) patch.audience = input.audience;
     patch.updatedAt = new Date().toISOString();
+    // The live editor keeps its own Yjs copy and would save it back over this
+    // Markdown. This token tells it to rewrite that copy from `md` (once).
+    if (patch.md !== undefined) patch.externalEditAt = patch.updatedAt;
     patch.updatedBy = ctx.actor;
     patch.updatedByName = input.updatedByName ?? ctx.actor;
 
@@ -1188,7 +1191,7 @@ const updateCoordinationDoc: ToolDef = {
       summary: `Edited ${asString(merged.title, input.docId)}`,
       changes: Object.fromEntries(
         Object.keys(patch)
-          .filter((key) => key !== 'updatedAt')
+          .filter((key) => key !== 'updatedAt' && key !== 'externalEditAt')
           .map((key) => [key, true])
       ),
     });
