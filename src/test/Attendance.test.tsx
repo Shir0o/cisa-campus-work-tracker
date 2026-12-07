@@ -151,9 +151,6 @@ describe('Attendance', () => {
     (useLayout as any).mockReturnValue({
       setSelectedContact: mockSetSelectedContact,
     });
-
-    global.URL.createObjectURL = vi.fn(() => 'mock-url');
-    global.URL.revokeObjectURL = vi.fn();
   });
 
   it('shows only the contacts the signed-in role may see', async () => {
@@ -296,17 +293,15 @@ describe('Attendance', () => {
     expect(mockBatch.update).toHaveBeenCalled();
   });
 
-  it('allows exporting to CSV', async () => {
+  it('does not offer a CSV export', async () => {
     render(<Attendance />);
 
     await waitFor(() => {
-      expect(screen.getByText('Export')).toBeInTheDocument();
+      expect(screen.getByText('Friday Gathering 1')).toBeInTheDocument();
     });
 
-    const exportBtn = screen.getByText('Export');
-    fireEvent.click(exportBtn);
-
-    expect(global.URL.createObjectURL).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /export/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Export')).not.toBeInTheDocument();
   });
 
   it('allows deleting an event', async () => {
