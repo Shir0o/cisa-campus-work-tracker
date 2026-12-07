@@ -2000,6 +2000,17 @@ const UpdateCoordinationDocInput = z
     message: 'Give at least one of title, md, summary or audience.',
   });
 
+const CreateCoordinationDocInput = z.object({
+  title: z.string().trim().min(1).max(200),
+  date: z.string().regex(DATE_PATTERN).optional().describe('Page date, YYYY-MM-DD. Defaults to today (UTC).'),
+  // The Board's own rules cap a page body at 100,000 characters.
+  md: z.string().max(100000).default('').describe('The Markdown body.'),
+  summary: z.string().trim().max(500).optional().describe('Defaults to the start of the body.'),
+  audience: z.enum(['team', 'trainees', 'everyone']).default('team'),
+  facilitatorId: z.string().trim().max(128).optional().describe('Firebase uid of the teammate who leads the page.'),
+  createdByName: z.string().trim().max(120).optional(),
+});
+
 interface BoardDocViewOptions {
   bodyChars?: number;
 }
@@ -2155,6 +2166,53 @@ const updateCoordinationDoc: ToolDef = {
   },
 };
 
+const createCoordinationDoc: ToolDef = {
+  name: 'create_coordination_doc',
+  title: 'Create a coordination doc',
+  description:
+    'Add a new dated page to The Board (`board_docs`), in the same shape the app gives a new page. ' +
+    'It starts private to the team unless an audience is given, has no guest link, and writes an mcp_audit_logs entry. ' +
+    'Check list_coordination_docs first so a page is not added twice.',
+  inputSchema: CreateCoordinationDocInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = CreateCoordinationDocInput.parse(args);
+    const name = input.createdByName ?? ctx.actor;
+    const now = ctx.backend.serverTimestamp();
+    const payload: FirestoreData = {
+      date: input.date ?? todayDay(),
+      title: input.title.trim(),
+      md: input.md,
+      summary: input.summary !== undefined ? input.summary : markdownSummary(input.md),
+      audience: input.audience,
+      facilitatorId: input.facilitatorId ?? ctx.actor,
+      createdAt: now,
+      createdBy: ctx.actor,
+      createdByName: name,
+      updatedAt: now,
+      updatedBy: ctx.actor,
+      updatedByName: name,
+    };
+
+    const id = await ctx.backend.addDoc('board_docs', payload);
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'create_coordination_doc',
+      action: 'create',
+      targetType: 'board_doc',
+      targetId: id,
+      summary: `Created ${payload.title}`,
+      changes: { date: payload.date, audience: payload.audience },
+    });
+
+    const created = await ctx.backend.getDoc(`board_docs/${id}`);
+    return json({
+      ok: true,
+      docId: id,
+      doc: coordinationDocView(created ?? { id, data: payload }),
+    });
+  },
+};
+
 // ─── Registration ───────────────────────────────────────────────────────────
 
 export const TOOLS: readonly ToolDef[] = [
@@ -2185,6 +2243,7 @@ export const TOOLS: readonly ToolDef[] = [
   listCoordinationNotes,
   listCoordinationDocs,
   getCoordinationDoc,
+  createCoordinationDoc,
   updateCoordinationDoc,
 ];
 

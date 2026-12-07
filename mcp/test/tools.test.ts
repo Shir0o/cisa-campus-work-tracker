@@ -493,6 +493,70 @@ describe('coordination docs', () => {
     ).rejects.toThrow('changed since it was read');
   });
 
+  it('creates a team page in the app\'s shape and audits the write', async () => {
+    const backend = new MemoryBackend();
+
+    const res = await call(backend, 'create_coordination_doc', {
+      title: 'Reports - Campus Work',
+      date: '2026-12-07',
+      md: '# Spring 26 Report\n\nGeneral overview.',
+      createdByName: 'Tony',
+    });
+
+    expect(res.body.ok).toBe(true);
+    const id = res.body.docId;
+    expect(res.body.doc).toMatchObject({
+      id,
+      title: 'Reports - Campus Work',
+      date: '2026-12-07',
+      md: '# Spring 26 Report\n\nGeneral overview.',
+      summary: 'Spring 26 Report General overview.',
+      audience: 'team',
+      deleted: false,
+      guestShared: false,
+    });
+
+    const stored = await backend.getDoc(`board_docs/${id}`);
+    expect(stored?.data).toMatchObject({
+      createdBy: 'test',
+      createdByName: 'Tony',
+      updatedBy: 'test',
+      updatedByName: 'Tony',
+    });
+    expect(stored?.data.createdAt).toBeDefined();
+    expect(stored?.data.updatedAt).toBeDefined();
+    expect(stored?.data.guestAccess).toBeUndefined();
+
+    // It reads back and edits like any other page.
+    const read = await call(backend, 'get_coordination_doc', { docId: id });
+    const edited = await call(backend, 'update_coordination_doc', {
+      docId: id,
+      expectedUpdatedAt: read.body.doc.updatedAt,
+      title: 'Renamed',
+    });
+    expect(edited.body.ok).toBe(true);
+
+    const log = await audits(backend);
+    expect(log.map((entry) => entry.data)).toContainEqual(
+      expect.objectContaining({
+        tool: 'create_coordination_doc',
+        action: 'create',
+        targetType: 'board_doc',
+        targetId: id,
+      })
+    );
+  });
+
+  it('refuses a page body larger than the app can save', async () => {
+    const backend = new MemoryBackend();
+    await expect(
+      tool('create_coordination_doc').run(ctxFor(backend), {
+        title: 'Too big',
+        md: 'x'.repeat(100001),
+      })
+    ).rejects.toThrow();
+  });
+
   it('refuses to edit a page in Trash', async () => {
     const backend = new MemoryBackend();
     const id = await backend.addDoc('board_docs', {
