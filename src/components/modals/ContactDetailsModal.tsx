@@ -36,6 +36,7 @@ import { UndoSnackbar } from "../UndoSnackbar";
 import { cancelInteractionRemoval } from "../../lib/interactionRemoval";
 import { contactKind, kindLabelKey, type ContactKind } from "../../lib/contactKind";
 import AboutSheet from "../contact/AboutSheet";
+import StageSuggestionBanner from "../contact/StageSuggestionBanner";
 import { emptyComposer, type ComposerValue } from "../../lib/contactComposer";
 import { announceInteraction, useContactStory, type UseContactStoryResult } from "../../hooks/useContactStory";
 import { logInteraction } from "../../lib/logInteraction";
@@ -849,6 +850,14 @@ export default function ContactDetailsModal({
               <CombinedFromBanner
                 combinedFrom={currentContact.combinedFrom}
                 isFullTimer={isAdmin && !isImpersonating}
+              />
+            )}
+
+            {!isEditing && canMoveStage && currentContact.stageSuggestion && (
+              <StageSuggestionBanner
+                contact={currentContact}
+                stages={sortedStages}
+                onAccept={(stage) => moveStage(stage)}
               />
             )}
 

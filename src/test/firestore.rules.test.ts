@@ -1448,6 +1448,36 @@ describeRules('Firestore Security Rules', () => {
     });
   });
 
+  describe('Stage suggestions (stage auto-move, Dec 2026)', () => {
+    const seed = async (contactId: string, contact: Record<string, unknown>) => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const fs = context.firestore();
+        await setDoc(doc(fs, 'users', 'manager1'), { role: 'manager', approved: true });
+        await setDoc(doc(fs, 'contacts', contactId), { name: 'Test', ...contact });
+      });
+    };
+
+    it('lets a tied teammate dismiss a suggestion and remember the step', async () => {
+      await seed('c_suggest', {
+        createdBy: 'manager2',
+        visibleTo: ['manager2', 'manager1'],
+        stage: 'Regular',
+        stageSuggestion: { stage: 'Church Mtg', reason: 'Notes mention "Lord\'s Day"', at: '2026-12-07T00:00:00.000Z' },
+      });
+      const ref = doc(getFirestore({ uid: 'manager1' }), 'contacts', 'c_suggest');
+      await assertSucceeds(updateDoc(ref, {
+        stageSuggestion: deleteField(),
+        stageSuggestionDismissed: arrayUnion('Church Mtg'),
+      }));
+    });
+
+    it('refuses a teammate who cannot see the person', async () => {
+      await seed('c_suggest_untied', { createdBy: 'manager2', visibleTo: ['manager2'] });
+      const ref = doc(getFirestore({ uid: 'manager1' }), 'contacts', 'c_suggest_untied');
+      await assertFails(updateDoc(ref, { stageSuggestionDismissed: arrayUnion('Church Mtg') }));
+    });
+  });
+
   // A History entry is data about its target contact (targetName, a stage
   // change in description), so it is visible exactly when the contact is: a
   // Trainee reads only entries about people in their `visibleTo`.

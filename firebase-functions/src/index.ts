@@ -10,7 +10,7 @@ import {
   type Transaction,
   type QueryDocumentSnapshot,
 } from "firebase-admin/firestore";
-import { onDocumentCreated } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineSecret } from "firebase-functions/params";
 import webpush from "web-push";
@@ -29,6 +29,7 @@ import {
   runAskReminders,
   runWeeklyReminders,
 } from "./reminders";
+import { attendanceChangedIds, firestoreStageDeps, runStageAuto } from "./stageAuto";
 
 initializeApp();
 
@@ -258,3 +259,50 @@ function scheduledWeeklyRemindersFor(database: string) {
 
 export const scheduledWeeklyRemindersProd = scheduledWeeklyRemindersFor("prod");
 export const scheduledWeeklyRemindersQa = scheduledWeeklyRemindersFor("qa-db");
+
+// Stage auto-move (Dec 2026): a person moves forward through First Contact,
+// Second Contact, Regular and Bible Study (2+) on their own, and gets a Group
+// or Church meeting suggestion from their notes. The rule lives in @cisa/core;
+// these triggers only decide whose step to recompute.
+async function recomputeStages(database: string, ids: string[]): Promise<void> {
+  const deps = firestoreStageDeps(getFirestore(database));
+  for (const id of ids) {
+    const result = await runStageAuto(id, deps);
+    if (result.wrote) console.log(`[StageAuto] ${database} contact ${id}`, result);
+  }
+}
+
+/** An interaction logged, edited or removed. */
+function stageOnInteractionFor(database: string) {
+  return onDocumentWritten(
+    { document: "contacts/{contactId}/interactions/{interactionId}", database, region: "us-east1" },
+    async (event) => recomputeStages(database, [event.params.contactId]),
+  );
+}
+
+/** A gathering's attendance changed: recompute everyone marked or unmarked. */
+function stageOnAttendanceFor(database: string) {
+  return onDocumentWritten({ document: "events/{eventId}", database, region: "us-east1" }, async (event) => {
+    const ids = attendanceChangedIds(event.data?.before?.data(), event.data?.after?.data());
+    if (ids.length > 0) await recomputeStages(database, ids);
+  });
+}
+
+/** A person added, or their notes changed. The automation itself never writes
+ *  `notes`, so its own writes do not fire this again. */
+function stageOnContactFor(database: string) {
+  return onDocumentWritten({ document: "contacts/{contactId}", database, region: "us-east1" }, async (event) => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    if (!after) return;
+    if (before && before.notes === after.notes) return;
+    await recomputeStages(database, [event.params.contactId]);
+  });
+}
+
+export const stageOnInteractionProd = stageOnInteractionFor("prod");
+export const stageOnInteractionQa = stageOnInteractionFor("qa-db");
+export const stageOnAttendanceProd = stageOnAttendanceFor("prod");
+export const stageOnAttendanceQa = stageOnAttendanceFor("qa-db");
+export const stageOnContactProd = stageOnContactFor("prod");
+export const stageOnContactQa = stageOnContactFor("qa-db");

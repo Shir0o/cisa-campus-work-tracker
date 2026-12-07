@@ -105,6 +105,14 @@ export interface Contact {
    *  that can read the contact sees the "Combined from …" banner. Cleared when
    *  the combine is undone (a later combine's undo restores the earlier one). */
   combinedFrom?: CombinedFrom;
+  /** Stage auto-move (Dec 2026): the step the automation last set. Written
+   *  only by the Cloud Function. */
+  stageAuto?: { stage: string; at: string };
+  /** A Group or Church meeting step the person's notes point to, waiting for
+   *  a teammate to accept or dismiss it. Written by the Cloud Function. */
+  stageSuggestion?: { stage: string; reason: string; at: string };
+  /** Steps a teammate dismissed as suggestions, so they are not suggested again. */
+  stageSuggestionDismissed?: string[];
   /** Set when the team took this person off "On our hearts". Absent/null means
    *  they belong on it. Written by a Student or above; see CONTEXT.md. */
   prayerListRemoved?: { at: string; by: string; byName?: string | null } | null;
