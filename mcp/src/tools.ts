@@ -1727,7 +1727,7 @@ const setGatheringAttendance: ToolDef = {
       for (const id of lists.present) {
         if (before.present.includes(id)) continue;
         const data = contacts.get(id)!;
-        const lastReached = [data.lastContactedDate, data.reachedAt]
+        const lastReached = [data.lastContactedDate, data.reachedAt, data.lastSeen]
           .map((value) => dayOf(value))
           .filter((value) => DATE_PATTERN.test(value))
           .sort()
@@ -1773,6 +1773,75 @@ const setGatheringAttendance: ToolDef = {
   },
 };
 
+// Rhythm cadence dates in UTC, mirroring generateOccurrenceDates in
+// src/lib/rhythms.ts, so a gathering added past a term end can bring the
+// weeks in between with it (the app's term extension only adds weeks after
+// the stored term end, so a skipped week would never come back).
+function utcDay(value: string): Date {
+  const [y, m, d] = value.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function ymd(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function nthWeekdayUtc(year: number, month: number, weekday: number, nth: number): Date {
+  const first = new Date(Date.UTC(year, month, 1));
+  const day = 1 + ((weekday - first.getUTCDay() + 7) % 7) + (nth - 1) * 7;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  if (day <= last) return new Date(Date.UTC(year, month, day));
+  const out = new Date(Date.UTC(year, month, last));
+  while (out.getUTCDay() !== weekday) out.setUTCDate(out.getUTCDate() - 1);
+  return out;
+}
+
+/** Cadence dates strictly after `after` and strictly before `before`. */
+function cadenceDatesBetween(cadence: unknown, anchorDate: string, after: string, before: string): string[] {
+  const c = (cadence && typeof cadence === 'object' ? cadence : {}) as {
+    type?: unknown;
+    days?: unknown;
+    monthlyType?: unknown;
+  };
+  const days = Array.isArray(c.days) ? c.days.filter((d): d is number => typeof d === 'number') : [];
+  const from = utcDay(after);
+  from.setUTCDate(from.getUTCDate() + 1);
+  const to = utcDay(before);
+  to.setUTCDate(to.getUTCDate() - 1);
+  if (to < from) return [];
+  const anchor = utcDay(DATE_PATTERN.test(anchorDate) ? anchorDate : after);
+  const out: string[] = [];
+
+  if (c.type !== 'monthly') {
+    const weekdays = days.length > 0 ? days : [anchor.getUTCDay()];
+    for (let cur = new Date(from), i = 0; cur <= to && i < 10_000; cur.setUTCDate(cur.getUTCDate() + 1), i++) {
+      if (weekdays.includes(cur.getUTCDay())) out.push(ymd(cur));
+    }
+    return out;
+  }
+
+  const anchorWeekday = anchor.getUTCDay();
+  const anchorNth = Math.ceil(anchor.getUTCDate() / 7);
+  const anchorDom = anchor.getUTCDate();
+  let year = from.getUTCFullYear();
+  let month = from.getUTCMonth();
+  for (let i = 0; i < 1000; i++) {
+    const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const occ =
+      c.monthlyType === 'relative-day'
+        ? nthWeekdayUtc(year, month, anchorWeekday, anchorNth)
+        : new Date(Date.UTC(year, month, Math.min(anchorDom, last)));
+    if (occ > to) break;
+    if (occ >= from) out.push(ymd(occ));
+    month += 1;
+    if (month > 11) {
+      month = 0;
+      year += 1;
+    }
+  }
+  return out;
+}
+
 const CreateGatheringInput = z.object({
   date: z.string().regex(DATE_PATTERN).describe('The day it met (YYYY-MM-DD).'),
   rhythmId: z
@@ -1791,8 +1860,10 @@ const createGathering: ToolDef = {
   title: 'Add a gathering',
   description:
     'Add one gathering: an occasion of a Rhythm (for a week it has no occasion yet) or a one-off, in the ' +
-    'app\'s shape. A Rhythm occasion is refused when that Rhythm already has one that day, and a date ' +
-    'past the Rhythm\'s term end moves the term end to it. Mark who came with set_gathering_attendance. ' +
+    'app\'s shape. A Rhythm occasion is refused when that Rhythm already has one that day. A date past ' +
+    'the Rhythm\'s term end moves the term end to it and also adds the Rhythm\'s weeks in between that ' +
+    'have no occasion yet (listed in weeksFilled), so the Rhythm has no gap. Mark who came with ' +
+    'set_gathering_attendance. ' +
     'Writes an mcp_audit_logs entry.',
   inputSchema: CreateGatheringInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -1801,6 +1872,7 @@ const createGathering: ToolDef = {
     const doc: FirestoreData = { date: input.date, createdAt: new Date().toISOString() };
     if (input.location) doc.location = input.location;
     let termEndMovedTo: string | null = null;
+    const gapDocs: FirestoreData[] = [];
 
     if (input.rhythmId) {
       const rhythm = await ctx.backend.getDoc(`rhythms/${input.rhythmId}`);
@@ -1814,7 +1886,18 @@ const createGathering: ToolDef = {
       doc.rhythmId = input.rhythmId;
       doc.order = occasions.reduce((max, event) => Math.max(max, Number(event.data.order ?? 0)), -1) + 1;
       const termEnd = dayOf(rhythm.data.termEnd);
-      if (termEnd && input.date > termEnd) termEndMovedTo = input.date;
+      if (termEnd && input.date > termEnd) {
+        termEndMovedTo = input.date;
+        const taken = new Set(occasions.map((event) => dayOf(event.data.date)));
+        const anchor = dayOf(rhythm.data.termStart) || termEnd;
+        let order = Number(doc.order);
+        for (const date of cadenceDatesBetween(rhythm.data.cadence, anchor, termEnd, input.date)) {
+          if (taken.has(date)) continue;
+          gapDocs.push({ name: doc.name, date, order, rhythmId: input.rhythmId, createdAt: doc.createdAt });
+          order += 1;
+        }
+        doc.order = order;
+      }
     } else {
       if (!input.name) throw new Error('A one-off needs a name.');
       doc.name = input.name;
@@ -1822,6 +1905,10 @@ const createGathering: ToolDef = {
       if (input.roster?.length) doc.roster = [...new Set(input.roster)];
     }
 
+    const weeksFilled: Array<{ gatheringId: string; date: string }> = [];
+    for (const gap of gapDocs) {
+      weeksFilled.push({ gatheringId: await ctx.backend.addDoc('events', gap), date: asString(gap.date) });
+    }
     const gatheringId = await ctx.backend.addDoc('events', doc);
     if (termEndMovedTo) {
       await ctx.backend.runTransaction(async (tx) => {
@@ -1834,11 +1921,19 @@ const createGathering: ToolDef = {
       action: 'create',
       targetType: 'gathering',
       targetId: gatheringId,
-      summary: `Added "${asString(doc.name)}" on ${input.date}`,
-      changes: { ...doc, termEndMovedTo },
+      summary:
+        `Added "${asString(doc.name)}" on ${input.date}` +
+        (weeksFilled.length ? ` and the ${weeksFilled.length} week(s) before it` : ''),
+      changes: { ...doc, termEndMovedTo, weeksFilled },
     });
 
-    return json({ ok: true, gatheringId, gathering: normalizeGathering({ id: gatheringId, data: doc }), termEndMovedTo });
+    return json({
+      ok: true,
+      gatheringId,
+      gathering: normalizeGathering({ id: gatheringId, data: doc }),
+      termEndMovedTo,
+      weeksFilled,
+    });
   },
 };
 

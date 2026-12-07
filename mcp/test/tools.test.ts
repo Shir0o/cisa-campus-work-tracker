@@ -1034,11 +1034,44 @@ describe('gathering writes', () => {
     expect((await audits(backend)).map((entry) => entry.data.tool)).toEqual(['create_gathering']);
   });
 
+  it('fills the Rhythm weeks between the old term end and a later date', async () => {
+    const { backend, rhythmId } = await seed();
+    const res = await call(backend, 'create_gathering', { rhythmId, date: '2026-11-18' });
+    expect(res.body.termEndMovedTo).toBe('2026-11-18');
+    expect(res.body.weeksFilled.map((w: { date: string }) => w.date)).toEqual(['2026-11-04', '2026-11-11']);
+    const occasions = (await backend.listCollection('events', { limit: 100 }))
+      .filter((e) => e.data.rhythmId === rhythmId)
+      .map((e) => [e.data.date, e.data.order]);
+    expect(occasions).toEqual(
+      expect.arrayContaining([
+        ['2026-11-04', 10],
+        ['2026-11-11', 11],
+        ['2026-11-18', 12],
+      ]),
+    );
+    expect((await backend.getDoc(`rhythms/${rhythmId}`))?.data.termEnd).toBe('2026-11-18');
+    expect((await audits(backend)).length).toBe(1);
+  });
+
+  it('adds no weeks before a date inside the term', async () => {
+    const { backend, rhythmId } = await seed();
+    const res = await call(backend, 'create_gathering', { rhythmId, date: '2026-10-21' });
+    expect(res.body).toMatchObject({ termEndMovedTo: null, weeksFilled: [] });
+  });
+
   it('needs a name for a one-off', async () => {
     const { backend } = await seed();
     await expect(call(backend, 'create_gathering', { date: '2026-11-04' })).rejects.toThrow(/name/);
     const res = await call(backend, 'create_gathering', { date: '2026-11-04', name: 'Dinner', roster: ['x', 'x'] });
     expect((await backend.getDoc(`events/${res.body.gatheringId}`))?.data.roster).toEqual(['x']);
+  });
+
+  it('never moves a newer last seen back when only lastSeen is newer', async () => {
+    const { backend, occasionId } = await seed();
+    const cy = await backend.addDoc('contacts', { name: 'Cy', lastContactedDate: '2026-03-04', lastSeen: '2026-11-15' });
+    const res = await call(backend, 'set_gathering_attendance', { gatheringId: occasionId, present: [cy], byName: 'Tony' });
+    expect(res.body.lastSeenStamped).toEqual([]);
+    expect((await backend.getDoc(`contacts/${cy}`))?.data).toMatchObject({ lastSeen: '2026-11-15', lastContactedDate: '2026-03-04' });
   });
 
   it('marks only the people passed and never moves a newer reach back', async () => {
