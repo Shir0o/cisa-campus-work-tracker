@@ -247,10 +247,14 @@ export class RestStore implements FirestoreBackend {
       orderBy?: string;
       direction?: 'asc' | 'desc';
       limit?: number;
+      /** Query every collection named like the last path segment, under any parent. */
+      allDescendants?: boolean;
     }
   ): Promise<FirestoreDoc[]> {
     const { parent, collectionId } = splitCollectionPath(collectionPath);
-    const structuredQuery: Record<string, unknown> = { from: [{ collectionId }] };
+    const structuredQuery: Record<string, unknown> = {
+      from: [options.allDescendants ? { collectionId, allDescendants: true } : { collectionId }],
+    };
     if (options.where) {
       structuredQuery.where = {
         fieldFilter: {
@@ -290,6 +294,9 @@ export class RestStore implements FirestoreBackend {
       .map((row) => ({
         id: docIdOf(row.document.name),
         data: decodeFields(row.document.fields ?? {}),
+        path: row.document.name.startsWith(`${this.root}/`)
+          ? row.document.name.slice(this.root.length + 1)
+          : row.document.name,
       }));
   }
 
@@ -368,6 +375,10 @@ export class RestStore implements FirestoreBackend {
     });
   }
 
+  listCollectionGroup(collectionId: string, options: { limit?: number } = {}): Promise<FirestoreDoc[]> {
+    return this.runQuery(collectionId, { limit: options.limit, allDescendants: true });
+  }
+
   async addDoc(collectionPath: string, data: FirestoreData): Promise<string> {
     const id = crypto.randomUUID();
     const writes = this.buildWrites(`${collectionPath}/${id}`, data, false, true);
@@ -390,6 +401,9 @@ export class RestStore implements FirestoreBackend {
         },
         set: (path, data) => {
           writes.push(...this.buildWrites(path, data, false));
+        },
+        delete: (path) => {
+          writes.push({ delete: `${this.root}/${path}` });
         },
       };
 

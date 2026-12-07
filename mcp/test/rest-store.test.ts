@@ -288,4 +288,76 @@ describe('RestStore requests', () => {
     });
     vi.unstubAllGlobals();
   });
+
+  it('queries a collection group from the database root and returns each path', async () => {
+    let queryBody: Record<string, unknown> | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === TOKEN_URL) return jsonResponse({ access_token: 'token', expires_in: 3600 });
+        if (url.endsWith(':runQuery')) {
+          queryBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return jsonResponse([
+            {
+              document: {
+                name: 'projects/sac-campus-hub/databases/prod/documents/contacts/c1/interactions/i1',
+                fields: { type: { stringValue: 'meeting' } },
+              },
+            },
+          ]);
+        }
+        return new Response('unexpected', { status: 500 });
+      })
+    );
+
+    const store = new RestStore({
+      projectId: 'sac-campus-hub',
+      databaseId: 'prod',
+      serviceAccount: serviceAccount('sa-group@example.iam.gserviceaccount.com'),
+    });
+    const rows = await store.listCollectionGroup('interactions', { limit: 10 });
+
+    expect(rows).toEqual([
+      { id: 'i1', data: { type: 'meeting' }, path: 'contacts/c1/interactions/i1' },
+    ]);
+    expect(queryBody?.parent).toBe('projects/sac-campus-hub/databases/prod/documents');
+    expect(queryBody?.structuredQuery).toMatchObject({
+      from: [{ collectionId: 'interactions', allDescendants: true }],
+      limit: 10,
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('commits a transaction delete as a delete write', async () => {
+    let commitBody: { writes: Record<string, unknown>[]; transaction?: string } | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === TOKEN_URL) return jsonResponse({ access_token: 'token', expires_in: 3600 });
+        if (url.endsWith(':beginTransaction')) return jsonResponse({ transaction: 'tx-1' });
+        if (url.endsWith(':commit')) {
+          commitBody = JSON.parse(String(init?.body));
+          return jsonResponse({});
+        }
+        return new Response('unexpected', { status: 500 });
+      })
+    );
+
+    const store = new RestStore({
+      projectId: 'sac-campus-hub',
+      databaseId: 'prod',
+      serviceAccount: serviceAccount('sa-delete@example.iam.gserviceaccount.com'),
+    });
+    await store.runTransaction(async (tx) => {
+      tx.delete('tasks/t1');
+    });
+
+    expect(commitBody).toEqual({
+      transaction: 'tx-1',
+      writes: [{ delete: 'projects/sac-campus-hub/databases/prod/documents/tasks/t1' }],
+    });
+    vi.unstubAllGlobals();
+  });
 });
