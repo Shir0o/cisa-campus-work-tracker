@@ -252,6 +252,20 @@ describe('buildGatheringViewModel — expected count & present count', () => {
     expect(row.chips[0].expectedCount).toBe(1);
   });
 
+  it('expectedCount counts a walk-in marked present who is not on the roster', () => {
+    const rhythm = baseRhythm({ id: 'r1', roster: ['c1', 'c2'] });
+    const past = baseEvent({
+      id: 'past',
+      date: '2026-09-02',
+      rhythmId: 'r1',
+      roster: ['c1', 'c2'],
+      attendance: { present: ['c1', 'c3', 'c4'], absent: ['c2'] },
+    });
+    const m = build({ events: [past], rhythms: [rhythm] });
+    const row = m.rhythms.find((r) => r.id === 'r1')!;
+    expect(row.chips[0]).toMatchObject({ presentCount: 3, expectedCount: 4 });
+  });
+
   it('presentCount for a chip comes from the Gathering attendance record', () => {
     const rhythm = baseRhythm({ id: 'r1' });
     const ev = baseEvent({ id: 'ev', date: '2026-09-09', rhythmId: 'r1', attendance: { present: ['c1', 'c2'], absent: ['c3'] } });

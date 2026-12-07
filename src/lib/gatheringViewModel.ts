@@ -154,6 +154,14 @@ const chipState = (e: Gathering, mondayMs: number, sundayMs: number, nowMs: numb
 
 const presentCountFor = (e: Gathering): number => presentCount(e);
 
+/** Who was expected: the roster plus anyone marked present who isn't on it,
+ *  so a walk-in never reads as "8 of 6 came". */
+const expectedCountFor = (e: Gathering, roster: string[]): number => {
+  const ids = new Set(roster);
+  for (const id of e.attendance?.present ?? []) ids.add(id);
+  return ids.size;
+};
+
 /** Pick the default selected chip: current-week first, then most-recent past,
  *  then earliest future. */
 const defaultSelectedChipId = (chips: Chip[], nowMs: number): string | undefined => {
@@ -230,7 +238,7 @@ export function buildGatheringViewModel(input: {
       subtitle: location ?? (rhythm ? cadenceText(rhythm) : undefined),
       date: e.date,
       presentCount: presentCountFor(e),
-      expectedCount: resolveRoster(e, rhythm, nowDate).length,
+      expectedCount: expectedCountFor(e, resolveRoster(e, rhythm, nowDate)),
       cancelled: Boolean(e.cancelled),
     };
   };
@@ -270,7 +278,7 @@ export function buildGatheringViewModel(input: {
         state,
         faint: state === 'ahead',
         presentCount: presentCountFor(e),
-        expectedCount: resolved.length,
+        expectedCount: expectedCountFor(e, resolved),
       };
     });
     const selectedChipId = defaultSelectedChipId(chips, nowMs);
