@@ -59,15 +59,19 @@ import {
   DEFAULT_ATTENDANCE_TAB,
   freezeReviewToBoard,
   importReviewNotes,
+  importReviewSections,
   loadReviewData,
   readSheetTab,
   requestSheetsToken,
   saveReviewList,
   saveReviewNote,
+  saveReviewSection,
   saveReviewSettings,
+  SECTION_NOTES_MAX,
   sheetIdOf,
   subscribeReviewList,
   subscribeReviewNotes,
+  subscribeReviewSections,
   subscribeReviewSettings,
 } from '../lib/data/semesterReview';
 
@@ -127,6 +131,20 @@ describe('subscriptions', () => {
     expect(cb).toHaveBeenLastCalledWith({ attendanceSheet: '', attendanceTab: 'Logs' });
   });
 
+  it('keeps only the doc\'s sections', () => {
+    const cb = vi.fn();
+    subscribeReviewSections(db, 'fall-2026', cb);
+    expect(fs.snapshots[0].target).toEqual({ path: 'semester_reviews/fall-2026/sections' });
+    fs.snapshots[0].next(
+      snap([
+        { id: 'campus', data: { notes: 'More singing' } },
+        { id: 'report', data: {} },
+        { id: 'students', data: { notes: 'not a section' } },
+      ]),
+    );
+    expect(cb).toHaveBeenCalledWith({ campus: 'More singing', report: '' });
+  });
+
   it('sends errors to the handler, or logs them', () => {
     const onError = vi.fn();
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -136,9 +154,11 @@ describe('subscriptions', () => {
     subscribeReviewList(db, 't', vi.fn());
     subscribeReviewSettings(db, vi.fn(), onError);
     subscribeReviewSettings(db, vi.fn());
+    subscribeReviewSections(db, 't', vi.fn(), onError);
+    subscribeReviewSections(db, 't', vi.fn());
     for (const s of fs.snapshots) s.error(new Error('denied'));
-    expect(onError).toHaveBeenCalledTimes(3);
-    expect(log).toHaveBeenCalledTimes(3);
+    expect(onError).toHaveBeenCalledTimes(4);
+    expect(log).toHaveBeenCalledTimes(4);
     log.mockRestore();
   });
 });
@@ -173,6 +193,29 @@ describe('writes', () => {
     expect((fs.batches[0][0].data.burden as string).length).toBe(4000);
     await importReviewNotes(db, 't', entries.slice(0, 1), { uid: 'u1' });
     expect(fs.batches[2][0].data).not.toHaveProperty('updatedByName');
+  });
+
+  it('saves a section\'s notes with who wrote them, cut to the limit', async () => {
+    await saveReviewSection(db, 't', 'misc', 'Hall keys', by);
+    expect(fs.set[0]).toEqual({
+      path: 'semester_reviews/t/sections/misc',
+      data: { notes: 'Hall keys', updatedAt: 'ts', updatedBy: 'u1', updatedByName: 'Pat' },
+    });
+    await saveReviewSection(db, 't', 'misc', 'x'.repeat(SECTION_NOTES_MAX + 5), { uid: 'u1' });
+    expect((fs.set[1].data.notes as string).length).toBe(SECTION_NOTES_MAX);
+    expect(fs.set[1].data).not.toHaveProperty('updatedByName');
+  });
+
+  it('imports sections in one batch, skipping blanks and anything that isn\'t a section', async () => {
+    await importReviewSections(db, 't', { campus: 'Singing', report: '  ', ...({ students: 'x' } as object) }, by);
+    expect(fs.batches[0]).toEqual([
+      {
+        path: 'semester_reviews/t/sections/campus',
+        data: { notes: 'Singing', updatedAt: 'ts', updatedBy: 'u1', updatedByName: 'Pat' },
+      },
+    ]);
+    await importReviewSections(db, 't', { misc: 'Keys' }, { uid: 'u1' });
+    expect(fs.batches[1][0].data).not.toHaveProperty('updatedByName');
   });
 
   it('saves the hand-made list without repeats', async () => {

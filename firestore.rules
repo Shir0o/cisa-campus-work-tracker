@@ -1185,6 +1185,26 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // The doc's other sections (Coordination, Campus, Trainees, Church life,
+    // Community saints, Miscellaneous, Report): one notes doc per section per
+    // term, Full-timers only like the rest of the review.
+    match /semester_reviews/{termId}/sections/{sectionKey} {
+      function isValidReviewSection(data) {
+        return data.keys().hasOnly(['notes', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+               data.keys().hasAll(['notes', 'updatedAt', 'updatedBy']) &&
+               data.notes is string && data.notes.size() <= 20000 &&
+               data.updatedAt == request.time &&
+               data.updatedBy == request.auth.uid &&
+               (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
+      }
+
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(termId) && isAdmin() &&
+                              sectionKey in ['coordination', 'campus', 'trainees', 'churchLife', 'community', 'misc', 'report'] &&
+                              isValidReviewSection(incoming());
+      allow delete: if isAdmin();
+    }
+
     // 14. The Board — dated Markdown pages (one running doc per gathering)
     match /board_docs/{docId} {
       function isValidBoardDoc(data) {
