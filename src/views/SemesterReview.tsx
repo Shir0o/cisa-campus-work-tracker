@@ -597,7 +597,7 @@ function WeeklyChart({ review, onShow }: { review: Review; onShow: (detail: Revi
   const { t, language } = useLanguage();
   const weekOf = (weekStart: string) => {
     const end = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
-    return review.contacts.filter((c) => c.day >= weekStart && c.day <= end);
+    return review.contacts.filter((c) => c.day >= weekStart).filter((c) => end >= c.day);
   };
   const totals = review.weeks.map((w) => KIND_ORDER.reduce((sum, k) => sum + w[k], 0));
   const max = Math.max(1, ...totals);
@@ -666,7 +666,7 @@ function BibleStudyChart({ review, onShow }: { review: Review; onShow: (detail: 
   const { t, language } = useLanguage();
   const meetingsOf = (weekStart: string) => {
     const end = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
-    return bibleStudy.list.filter((m) => m.date >= weekStart && m.date <= end);
+    return bibleStudy.list.filter((m) => m.date >= weekStart).filter((m) => end >= m.date);
   };
   const { bibleStudy } = review;
   const max = Math.max(1, ...bibleStudy.weeks.map((w) => w.present));

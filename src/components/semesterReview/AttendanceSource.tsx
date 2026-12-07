@@ -24,7 +24,7 @@ export default function AttendanceSource({
   settings: ReviewSettings | null;
   state: SheetState;
   onRead: () => void;
-  onSave: (settings: ReviewSettings) => Promise<void>;
+  onSave(settings: ReviewSettings): Promise<void>;
 }) {
   const { t, language } = useLanguage();
   const [editing, setEditing] = useState(false);

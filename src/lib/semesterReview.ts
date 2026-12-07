@@ -357,7 +357,7 @@ function termStats(
     const last = all[all.length - 1];
     if (last && daysBetween(last, end) > QUIET_DAYS) people.quiet.push(ref);
 
-    const met = [...(inPersonDays.get(person.id) ?? [])].filter((d) => d >= start && d <= end);
+    const met = [...(inPersonDays.get(person.id) ?? [])].filter((d) => d >= start).filter((d) => end >= d);
     if (met.length >= IN_PERSON_REGULAR_DAYS) people.meetsInPerson.push(ref);
   }
   for (const list of Object.values(people)) list.sort((a, b) => a.name.localeCompare(b.name));

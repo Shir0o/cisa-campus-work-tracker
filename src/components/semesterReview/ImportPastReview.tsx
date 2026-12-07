@@ -29,7 +29,7 @@ export default function ImportPastReview({
   terms: Term[];
   contacts: Contact[];
   /** The notes a term already has, so nobody's are overwritten. */
-  notesFor: (termKey: string) => Record<string, ReviewNote> | null;
+  notesFor(termKey: string): Record<string, ReviewNote> | null;
   by: { uid: string; name: string | null } | null;
 }) {
   const { t } = useLanguage();
