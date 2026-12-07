@@ -68,7 +68,9 @@ export default function SemesterReview() {
   const { user, effectiveUserName } = useAuth();
   const { t } = useLanguage();
   const today = todayISO();
-  const terms = useMemo(() => recentTerms(today, 4), [today]);
+  // The semester now and the one before, so it rolls forward on its own: Spring
+  // and Fall '26 this year, Spring '27 and Fall '26 from January.
+  const terms = useMemo(() => recentTerms(today, 2), [today]);
   const [term, setTerm] = useState<Term>(terms[0]);
   const [data, setData] = useState<ReviewData | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -117,7 +119,10 @@ export default function SemesterReview() {
   const nameByUid = useMemo(() => {
     const map: Record<string, string> = {};
     for (const u of users) if (u.displayName) map[u.uid] = u.displayName;
-    for (const i of data?.interactions ?? []) if (i.userId && i.userName) map[i.userId] ??= i.userName;
+    for (const i of data?.interactions ?? []) {
+      if (i.userId && i.userName) map[i.userId] ??= i.userName;
+      if (i.reachedById && i.reachedByName) map[i.reachedById] ??= i.reachedByName;
+    }
     return map;
   }, [users, data]);
 

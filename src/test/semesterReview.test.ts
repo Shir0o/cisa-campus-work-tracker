@@ -162,6 +162,9 @@ describe('buildSemesterReview — charts', () => {
       touch('b', '2026-09-03', 'email'),
       touch('a', '2026-09-09', 'call'),
       touch('a', '2026-09-10', 'interaction'),
+      touch('a', '2026-09-11', 'text'),
+      touch('a', '2026-09-11', 'phone'),
+      touch('b', '2026-09-12', 'appointment'),
       touch('a', '2026-07-30', 'meeting'),
     ];
     const { weeks } = buildSemesterReview(input({ contacts, interactions, asOf: '2026-09-13' }));
@@ -172,9 +175,15 @@ describe('buildSemesterReview — charts', () => {
       calls: 0,
       other: 0,
     });
-    expect(weeks.find((w) => w.weekStart === '2026-09-07')).toMatchObject({ calls: 1, other: 1 });
+    expect(weeks.find((w) => w.weekStart === '2026-09-07')).toEqual({
+      weekStart: '2026-09-07',
+      inPerson: 1,
+      messages: 1,
+      calls: 2,
+      other: 1,
+    });
     expect(weeks[0].weekStart).toBe('2026-07-27');
-    expect(weeks.reduce((sum, w) => sum + w.inPerson, 0)).toBe(1);
+    expect(weeks.reduce((sum, w) => sum + w.inPerson, 0)).toBe(2);
   });
 
   it('counts Bible study only, by week, from occasions whose attendance was taken', () => {
@@ -213,10 +222,40 @@ describe('buildSemesterReview — students by who serves them', () => {
     ]);
   });
 
-  it('falls back to who logged the person when nobody holds them', () => {
+  it('puts an unclaimed student with whoever logged the most contact with them, not who added them', () => {
+    const contacts = [
+      contact('s1', { tags: ['Fall 2026'], isStudent: true, createdBy: 'u-tony', createdByName: 'Tony', founders: ['u-tony'] }),
+    ];
+    const interactions = [
+      touch('s1', '2026-09-01', 'meeting', 'u-kevin'),
+      touch('s1', '2026-09-08', 'chat', 'u-kevin'),
+      touch('s1', '2026-09-15', 'meeting', 'u-leo'),
+    ];
+    const { groups } = buildSemesterReview(input({ contacts, interactions }));
+    expect(groups.map((g) => g.label)).toEqual(['Kevin']);
+  });
+
+  it('lets a claim overrule who logged the most', () => {
+    const contacts = [contact('s1', { tags: ['Fall 2026'], isStudent: true, carers: ['u-di'] })];
+    const interactions = [touch('s1', '2026-09-01', 'meeting', 'u-kevin'), touch('s1', '2026-09-08', 'chat', 'u-kevin')];
+    const { groups } = buildSemesterReview(input({ contacts, interactions }));
+    expect(groups.map((g) => g.label)).toEqual(['Diana']);
+  });
+
+  it('counts the named reacher over the logger, and breaks a tie by the latest contact', () => {
+    const contacts = [contact('s1', { tags: ['Fall 2026'], isStudent: true })];
+    const interactions = [
+      touch('s1', '2026-09-01', 'meeting', 'u-kevin'),
+      { ...touch('s1', '2026-09-20', 'meeting', 'u-kevin'), reachedById: 'u-leo' } as Interaction,
+    ];
+    const { groups } = buildSemesterReview(input({ contacts, interactions }));
+    expect(groups.map((g) => g.label)).toEqual(['Leonora']);
+  });
+
+  it('leaves a student no one has claimed or contacted under no one yet', () => {
     const contacts = [contact('s1', { tags: ['Fall 2026'], isStudent: true, createdBy: 'u-tony', createdByName: 'Tony' })];
     const { groups } = buildSemesterReview(input({ contacts }));
-    expect(groups[0].label).toBe('Tony');
+    expect(groups.map((g) => g.label)).toEqual([null]);
   });
 
   it('gives each student their contacts, last contact, quiet days and Bible study per weekly study', () => {
