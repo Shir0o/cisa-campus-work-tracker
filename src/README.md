@@ -24,7 +24,6 @@ Website version of CISA Campus Work Tracker: primary Single Page Application (SP
 - [lib](./lib/README.md): Client-side domain helpers, Firebase initialization, crypto credential vault, permissions, and markdown parsing.
 - [scripts](./scripts/README.md): Build-time asset compilation utilities compiling markdown help documentation and what-new release logs into client JSON.
 - [server](./server/README.md): Node.js server-side business engines for contact deduplication, tag combination, feedback synchronization, and test account purging.
-- [services](./services/README.md): Client services integrating with external platforms including Google Sheets API and realtime chat providers.
 - [views](./views/README.md): Full-page router views covering contact directory, The Journey board, prayers, gatherings, coordination notes, and credential vault.
 
 ## Invariants

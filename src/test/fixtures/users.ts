@@ -16,7 +16,6 @@ export interface TestUser {
   loading: boolean;
   logOut: ReturnType<typeof vi.fn>;
   signIn: ReturnType<typeof vi.fn>;
-  authorizeSheets: ReturnType<typeof vi.fn>;
 }
 
 import { vi } from 'vitest';
@@ -27,7 +26,6 @@ const base = {
   loading: false,
   logOut: vi.fn(),
   signIn: vi.fn(),
-  authorizeSheets: vi.fn(),
 };
 
 export const TEST_USERS = {

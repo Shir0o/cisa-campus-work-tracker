@@ -39,7 +39,6 @@ export interface AuthContextType {
   setOwnerViewRole: (role: AppRole | null) => void;
   impersonateTarget: ImpersonateTarget | null;
   setImpersonateTarget: (target: ImpersonateTarget | null) => void;
-  authorizeSheets: () => Promise<string | null>;
   signIn: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   pendingMfa: PendingMfaChallenge | null;
@@ -73,7 +72,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
   const [isApproved, setIsApproved] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [pendingMfa, setPendingMfa] = useState<PendingMfaChallenge | null>(null);
 
   const isOwner = canSimulateRole(actualRole as AppRole, user?.email);
@@ -289,22 +287,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const authorizeSheets = async () => {
-    try {
-      const provider = new GoogleAuthProvider();
-      provider.addScope('https://www.googleapis.com/auth/spreadsheets.readonly');
-      
-      const result = await signInWithPopup(auth, provider);
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      const token = credential?.accessToken || null;
-      setAccessToken(token);
-      return token;
-    } catch (error) {
-      console.error('Failed to authorize sheets:', error);
-      return null;
-    }
-  };
-
   const signIn = async () => {
     const provider = new GoogleAuthProvider();
     try {
@@ -367,7 +349,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Before signOut: the device doc is only deletable by its signed-in owner.
     if (user) await unregisterWebPush(user.uid);
     await signOut(auth);
-    setAccessToken(null);
     setImpersonateTargetState(null);
     setOwnerViewRoleState(null);
     Impersonation.set(null);
@@ -395,7 +376,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setOwnerViewRole,
         impersonateTarget,
         setImpersonateTarget,
-        authorizeSheets,
         signIn,
         signInWithEmail,
         pendingMfa,

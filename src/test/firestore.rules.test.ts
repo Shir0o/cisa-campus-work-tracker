@@ -2693,7 +2693,7 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026'), list('manager1')));
     });
 
-    it('SR6: only a Full-timer reads or sets where attendance comes from', async () => {
+    it('SR6: the old attendance-sheet setting is read by Full-timers only and written by no one', async () => {
       await seedRoles();
       const settings = (uid: string) => ({
         attendanceSheet: 'https://docs.google.com/spreadsheets/d/abc/edit',
@@ -2701,10 +2701,12 @@ describeRules('Firestore Security Rules', () => {
         updatedAt: serverTimestamp(),
         updatedBy: uid,
       });
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'settings', 'semester_review'), { attendanceSheet: 'abc', attendanceTab: 'Clean Logs' });
+      });
       const admin = getFirestore({ uid: 'admin1' });
-      await assertSucceeds(setDoc(doc(admin, 'settings', 'semester_review'), settings('admin1')));
       await assertSucceeds(getDoc(doc(admin, 'settings', 'semester_review')));
-      await assertFails(setDoc(doc(admin, 'settings', 'semester_review'), { ...settings('admin1'), extra: 1 }));
+      await assertFails(setDoc(doc(admin, 'settings', 'semester_review'), settings('admin1')));
       const trainee = getFirestore({ uid: 'manager1' });
       await assertFails(getDoc(doc(trainee, 'settings', 'semester_review')));
       await assertFails(setDoc(doc(trainee, 'settings', 'semester_review'), settings('manager1')));

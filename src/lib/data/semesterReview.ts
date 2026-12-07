@@ -18,12 +18,6 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
-import {
-  GoogleAuthProvider,
-  reauthenticateWithPopup,
-  type Auth,
-  type AuthError,
-} from 'firebase/auth';
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../../types';
 import type { ReviewNote } from '../semesterReview';
 import { isSectionKey, type SectionKey } from '../semesterReviewSections';
@@ -197,86 +191,6 @@ export async function saveReviewList(
     updatedBy: by.uid,
     ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
   });
-}
-
-export interface ReviewSettings {
-  /** The Attendance sheet's link or id. */
-  attendanceSheet: string;
-  /** The tab with one row per person per meeting. */
-  attendanceTab: string;
-}
-
-export const DEFAULT_ATTENDANCE_TAB = 'Clean Logs';
-
-export function subscribeReviewSettings(
-  database: Firestore,
-  cb: (settings: ReviewSettings) => void,
-  onError?: (e: unknown) => void,
-): () => void {
-  return onSnapshot(
-    doc(database, 'settings', 'semester_review'),
-    (snap) => {
-      const data = snap.data() ?? {};
-      cb({
-        attendanceSheet: typeof data.attendanceSheet === 'string' ? data.attendanceSheet : '',
-        attendanceTab:
-          typeof data.attendanceTab === 'string' && data.attendanceTab ? data.attendanceTab : DEFAULT_ATTENDANCE_TAB,
-      });
-    },
-    (e) => (onError ? onError(e) : console.error('semester review settings subscription error', e)),
-  );
-}
-
-export async function saveReviewSettings(
-  database: Firestore,
-  settings: ReviewSettings,
-  by: { uid: string },
-): Promise<void> {
-  await setDoc(doc(database, 'settings', 'semester_review'), {
-    attendanceSheet: settings.attendanceSheet.trim().slice(0, 512),
-    attendanceTab: (settings.attendanceTab.trim() || DEFAULT_ATTENDANCE_TAB).slice(0, 100),
-    updatedAt: serverTimestamp(),
-    updatedBy: by.uid,
-  });
-}
-
-/** The sheet id in a Google Sheets link, or the value itself. */
-export function sheetIdOf(value: string): string {
-  const match = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.exec(value);
-  return match ? match[1] : value.trim();
-}
-
-/** A read-only Google token for the signed-in person's sheets. Google is
- *  asked again in a popup; a second-factor step after Google does not hold
- *  the token back, since the sheet needs only Google's answer. */
-export async function requestSheetsToken(auth: Auth): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Not signed in.');
-  const provider = new GoogleAuthProvider();
-  provider.addScope('https://www.googleapis.com/auth/spreadsheets.readonly');
-  try {
-    const result = await reauthenticateWithPopup(user, provider);
-    const token = GoogleAuthProvider.credentialFromResult(result)?.accessToken;
-    if (token) return token;
-  } catch (error) {
-    const token = GoogleAuthProvider.credentialFromError(error as AuthError)?.accessToken;
-    if (token) return token;
-    throw error;
-  }
-  throw new Error('Google gave no access to the sheet.');
-}
-
-/** One tab's values, unformatted so dates come as serial numbers. */
-export async function readSheetTab(sheet: string, tab: string, token: string): Promise<string[][]> {
-  const range = encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A:D`);
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetIdOf(sheet))}/values/${range}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`;
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body?.error?.message || `The sheet could not be read (${response.status}).`);
-  }
-  const data = await response.json();
-  return ((data.values ?? []) as unknown[][]).map((row) => row.map((cell) => String(cell ?? '')));
 }
 
 /** The team's notes on the doc's other sections for one term, keyed by

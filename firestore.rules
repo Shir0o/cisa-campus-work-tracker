@@ -852,25 +852,15 @@ service cloud.firestore {
                data.tags is list && data.tags.size() <= 200;
       }
 
-      // Where the semester review reads attendance from (the team's
-      // Attendance sheet): a link or id and a tab name, Full-timers only.
-      function isValidSemesterReviewSettings(data) {
-        return data.keys().hasOnly(['attendanceSheet', 'attendanceTab', 'updatedAt', 'updatedBy']) &&
-               data.attendanceSheet is string && data.attendanceSheet.size() <= 512 &&
-               data.attendanceTab is string && data.attendanceTab.size() <= 100 &&
-               data.updatedAt == request.time &&
-               data.updatedBy == request.auth.uid;
-      }
-
       allow create, update: if docId == 'integrations' && isAdmin() && isValidIntegrationsSettings(incoming());
-      allow create, update: if docId == 'semester_review' && isAdmin() && isValidSemesterReviewSettings(incoming());
       allow create, update: if docId == 'reminder_schedule' && isAdmin() && isValidReminderSchedule(incoming());
 
       // Standard tags are readable by approved users, not the public.
       // Only the season (the public sign-up form reads it) stays readable
       // without signing in. Everything else, pairings, walking pairs, goals and
       // reminder times included, needs an approved member (Nov 2026);
-      // integrations stays Full-timer only.
+      // integrations stays Full-timer only, as does semester_review, the old
+      // Attendance sheet link the review no longer reads (Dec 2026).
       allow read: if docId == 'season';
       allow read: if docId != 'integrations' && docId != 'semester_review' && isApprovedUser();
       allow read: if isAdmin();
