@@ -1635,6 +1635,292 @@ const getGathering: ToolDef = {
   },
 };
 
+// Gathering writes mirror the app's own: an occasion lives in `events`, a
+// Rhythm's occasion carries `rhythmId` and takes its name from the Rhythm, and
+// attendance is the occasion's `attendance: { present, absent }` (#958).
+
+/** An occasion's attendance, or, for an occasion marked before #958 and not
+ *  yet moved, the marks still kept on each person (`contact.attendance`). */
+async function currentAttendance(
+  backend: FirestoreBackend,
+  gatheringId: string,
+  data: FirestoreData
+): Promise<{ present: string[]; absent: string[] }> {
+  const stored = data.attendance as { present?: unknown; absent?: unknown } | undefined;
+  if (stored !== undefined && stored !== null) {
+    return { present: asStringArray(stored.present), absent: asStringArray(stored.absent) };
+  }
+  const present: string[] = [];
+  const absent: string[] = [];
+  for (const contact of await backend.listCollection('contacts', { limit: MAX_SCAN })) {
+    const legacy = asRecord(contact.data.attendance)[gatheringId];
+    if (legacy === undefined || legacy === null || legacy === false) continue;
+    if (legacy === 'absent') absent.push(contact.id);
+    else present.push(contact.id);
+  }
+  return { present, absent };
+}
+
+const ContactIds = z.array(z.string().trim().min(1)).max(200).default([]);
+
+const SetGatheringAttendanceInput = z.object({
+  gatheringId: z.string().trim().min(1).describe('Firestore document id from the events collection.'),
+  present: ContactIds.describe('People (contact ids) to mark present.'),
+  absent: ContactIds.describe('People (contact ids) to mark absent.'),
+  clear: ContactIds.describe('People (contact ids) whose mark to remove.'),
+  byId: z.string().trim().max(128).optional().describe('Firebase uid of the teammate who took attendance.'),
+  byName: z.string().trim().max(128).optional().describe('Display name for the teammate.'),
+});
+
+const setGatheringAttendance: ToolDef = {
+  name: 'set_gathering_attendance',
+  title: 'Mark attendance at a gathering',
+  description:
+    'Mark people present or absent at one gathering, or remove their mark, as the app\'s attendance ' +
+    'taps do. Only the people you pass change; everyone else keeps their mark. A person marked ' +
+    'present whose last reach is older than the gathering gets lastSeen / reachedAt stamped to that ' +
+    'day, so marking an old week never moves anyone back. Cancelled gatherings are refused. Writes an ' +
+    'mcp_audit_logs entry.',
+  inputSchema: SetGatheringAttendanceInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = SetGatheringAttendanceInput.parse(args);
+    const lists = { present: [...new Set(input.present)], absent: [...new Set(input.absent)], clear: [...new Set(input.clear)] };
+    const all = [...lists.present, ...lists.absent, ...lists.clear];
+    if (all.length === 0) throw new Error('Pass at least one person in present, absent or clear.');
+    const twice = all.filter((id, index) => all.indexOf(id) !== index);
+    if (twice.length) throw new Error(`Each person may appear in only one list: ${[...new Set(twice)].join(', ')}.`);
+
+    const path = `events/${input.gatheringId}`;
+    const gathering = await ctx.backend.getDoc(path);
+    if (!gathering) throw new Error(`No gathering with id "${input.gatheringId}".`);
+    if (gathering.data.cancelled === true) {
+      throw new Error('That gathering was called off. Undo the cancellation with update_gathering first.');
+    }
+    const day = dayOf(gathering.data.date);
+    // Read outside the transaction only for an occasion still on the old marks.
+    const legacy = await currentAttendance(ctx.backend, input.gatheringId, gathering.data);
+
+    const authorName = input.byName?.trim() || ctx.actor;
+    const authorId = input.byId?.trim() || null;
+
+    const result = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No gathering with id "${input.gatheringId}".`);
+      const stored = current.data.attendance as { present?: unknown; absent?: unknown } | undefined;
+      const before = stored
+        ? { present: asStringArray(stored.present), absent: asStringArray(stored.absent) }
+        : legacy;
+      const contacts = new Map<string, FirestoreData>();
+      for (const id of [...lists.present, ...lists.absent]) {
+        const contact = await tx.get(`contacts/${id}`);
+        if (!contact) throw new Error(`No contact with id "${id}".`);
+        contacts.set(id, contact.data);
+      }
+
+      const changed = new Set(all);
+      const present = before.present.filter((id) => !changed.has(id)).concat(lists.present);
+      const absent = before.absent.filter((id) => !changed.has(id)).concat(lists.absent);
+      tx.update(path, { attendance: { present, absent } });
+
+      const stamped: string[] = [];
+      for (const id of lists.present) {
+        if (before.present.includes(id)) continue;
+        const data = contacts.get(id)!;
+        const lastReached = [data.lastContactedDate, data.reachedAt]
+          .map((value) => dayOf(value))
+          .filter((value) => DATE_PATTERN.test(value))
+          .sort()
+          .pop();
+        if (lastReached && lastReached >= day) continue;
+        tx.update(`contacts/${id}`, {
+          lastSeen: day,
+          lastContactedDate: day,
+          lastContactedBy: authorName,
+          lastContactedById: authorId,
+          hasNewActivity: true,
+          reachedAt: day,
+          updatedAt: new Date().toISOString(),
+          updatedBy: authorId,
+          updatedByName: authorName,
+        });
+        stamped.push(id);
+      }
+      return { before, present, absent, stamped };
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'set_gathering_attendance',
+      action: 'update',
+      targetType: 'gathering',
+      targetId: input.gatheringId,
+      summary: `Attendance on ${day}: ${lists.present.length} present, ${lists.absent.length} absent, ${lists.clear.length} cleared`,
+      changes: { before: result.before, after: { present: result.present, absent: result.absent }, stamped: result.stamped },
+    });
+
+    return json({
+      ok: true,
+      gatheringId: input.gatheringId,
+      date: day,
+      attendance: {
+        present: result.present,
+        absent: result.absent,
+        presentCount: result.present.length,
+        absentCount: result.absent.length,
+      },
+      lastSeenStamped: result.stamped,
+    });
+  },
+};
+
+const CreateGatheringInput = z.object({
+  date: z.string().regex(DATE_PATTERN).describe('The day it met (YYYY-MM-DD).'),
+  rhythmId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe('Make this an occasion of a Rhythm, named from the Rhythm. Omit for a one-off.'),
+  name: z.string().trim().min(1).max(128).optional().describe('A one-off\'s name. Required without rhythmId.'),
+  location: z.string().trim().max(128).optional(),
+  roster: z.array(z.string().trim().min(1)).max(200).optional().describe('A one-off\'s expected people (contact ids).'),
+});
+
+const createGathering: ToolDef = {
+  name: 'create_gathering',
+  title: 'Add a gathering',
+  description:
+    'Add one gathering: an occasion of a Rhythm (for a week it has no occasion yet) or a one-off, in the ' +
+    'app\'s shape. A Rhythm occasion is refused when that Rhythm already has one that day, and a date ' +
+    'past the Rhythm\'s term end moves the term end to it. Mark who came with set_gathering_attendance. ' +
+    'Writes an mcp_audit_logs entry.',
+  inputSchema: CreateGatheringInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = CreateGatheringInput.parse(args);
+    const doc: FirestoreData = { date: input.date, createdAt: new Date().toISOString() };
+    if (input.location) doc.location = input.location;
+    let termEndMovedTo: string | null = null;
+
+    if (input.rhythmId) {
+      const rhythm = await ctx.backend.getDoc(`rhythms/${input.rhythmId}`);
+      if (!rhythm) throw new Error(`No Rhythm with id "${input.rhythmId}".`);
+      const occasions = (await ctx.backend.listCollection('events', { limit: MAX_SCAN })).filter(
+        (event) => asString(event.data.rhythmId) === input.rhythmId
+      );
+      const same = occasions.find((event) => dayOf(event.data.date) === input.date);
+      if (same) throw new Error(`That Rhythm already has an occasion on ${input.date}: "${same.id}".`);
+      doc.name = asString(rhythm.data.name) || input.name || 'Gathering';
+      doc.rhythmId = input.rhythmId;
+      doc.order = occasions.reduce((max, event) => Math.max(max, Number(event.data.order ?? 0)), -1) + 1;
+      const termEnd = dayOf(rhythm.data.termEnd);
+      if (termEnd && input.date > termEnd) termEndMovedTo = input.date;
+    } else {
+      if (!input.name) throw new Error('A one-off needs a name.');
+      doc.name = input.name;
+      doc.order = (await ctx.backend.listCollection('events', { limit: MAX_SCAN })).length;
+      if (input.roster?.length) doc.roster = [...new Set(input.roster)];
+    }
+
+    const gatheringId = await ctx.backend.addDoc('events', doc);
+    if (termEndMovedTo) {
+      await ctx.backend.runTransaction(async (tx) => {
+        tx.update(`rhythms/${input.rhythmId}`, { termEnd: termEndMovedTo });
+      });
+    }
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'create_gathering',
+      action: 'create',
+      targetType: 'gathering',
+      targetId: gatheringId,
+      summary: `Added "${asString(doc.name)}" on ${input.date}`,
+      changes: { ...doc, termEndMovedTo },
+    });
+
+    return json({ ok: true, gatheringId, gathering: normalizeGathering({ id: gatheringId, data: doc }), termEndMovedTo });
+  },
+};
+
+const UpdateGatheringInput = z.object({
+  gatheringId: z.string().trim().min(1),
+  date: z.string().regex(DATE_PATTERN).optional(),
+  name: z.string().trim().min(1).max(128).optional().describe('A one-off\'s name; a Rhythm occasion shows the Rhythm\'s.'),
+  location: z.string().trim().max(128).nullable().optional().describe('null falls back to the Rhythm\'s location.'),
+  cancelled: z.boolean().optional().describe('true calls the week off; false undoes it.'),
+});
+
+const updateGathering: ToolDef = {
+  name: 'update_gathering',
+  title: 'Update a gathering',
+  description:
+    'Change a gathering\'s date, name or location, or call it off / undo that. Only the fields you pass ' +
+    'change. Attendance is set with set_gathering_attendance. Writes an mcp_audit_logs entry.',
+  inputSchema: UpdateGatheringInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = UpdateGatheringInput.parse(args);
+    const patch: FirestoreData = {};
+    if (input.date !== undefined) patch.date = input.date;
+    if (input.name !== undefined) patch.name = input.name;
+    if (input.location !== undefined) patch.location = input.location || null;
+    if (input.cancelled !== undefined) patch.cancelled = input.cancelled;
+
+    const path = `events/${input.gatheringId}`;
+    const merged = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No gathering with id "${input.gatheringId}".`);
+      if (Object.keys(patch).length > 0) tx.update(path, patch);
+      return { ...current.data, ...patch };
+    });
+
+    const changed = Object.keys(patch);
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'update_gathering',
+      action: 'update',
+      targetType: 'gathering',
+      targetId: input.gatheringId,
+      summary: changed.length ? `Updated ${changed.join(', ')}` : 'No fields changed',
+      changes: patch,
+    });
+
+    return json({ ok: true, gatheringId: input.gatheringId, gathering: normalizeGathering({ id: input.gatheringId, data: merged }) });
+  },
+};
+
+const DeleteGatheringInput = z.object({ gatheringId: z.string().trim().min(1) });
+
+const deleteGathering: ToolDef = {
+  name: 'delete_gathering',
+  title: 'Delete a gathering',
+  description:
+    'Delete one gathering and its attendance, as the app\'s remove does. To skip a Rhythm week, prefer ' +
+    'update_gathering with cancelled true. The full record is kept in the mcp_audit_logs entry.',
+  inputSchema: DeleteGatheringInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = DeleteGatheringInput.parse(args);
+    const path = `events/${input.gatheringId}`;
+    const before = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No gathering with id "${input.gatheringId}".`);
+      tx.delete(path);
+      return current.data;
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'delete_gathering',
+      action: 'delete',
+      targetType: 'gathering',
+      targetId: input.gatheringId,
+      summary: `Deleted "${asString(before.name)}" on ${dayOf(before.date)}`,
+      changes: { before },
+    });
+
+    return json({ ok: true, deleted: input.gatheringId });
+  },
+};
+
 // ─── Prayers ────────────────────────────────────────────────────────────────
 
 const ListPrayersInput = z.object({
@@ -2234,6 +2520,10 @@ export const TOOLS: readonly ToolDef[] = [
   deleteTask,
   listGatherings,
   getGathering,
+  createGathering,
+  updateGathering,
+  setGatheringAttendance,
+  deleteGathering,
   listPrayers,
   getPrayer,
   createPrayer,

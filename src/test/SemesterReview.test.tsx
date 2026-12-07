@@ -82,14 +82,7 @@ vi.mock('../lib/data/semesterReview', () => ({
     cb({ added: [], removed: [] });
     return () => {};
   }),
-  subscribeReviewSettings: vi.fn((_db, cb) => {
-    cb({ attendanceSheet: '', attendanceTab: 'Clean Logs' });
-    return () => {};
-  }),
   saveReviewList: (...args: unknown[]) => saveReviewList(...args),
-  saveReviewSettings: vi.fn(),
-  readSheetTab: vi.fn(),
-  requestSheetsToken: vi.fn(),
   importReviewNotes: (...args: unknown[]) => importReviewNotes(...args),
   saveReviewNote: (...args: unknown[]) => saveReviewNote(...args),
   freezeReviewToBoard: (...args: unknown[]) => freezeReviewToBoard(...args),

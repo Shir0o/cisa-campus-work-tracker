@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Printer, Snowflake, X } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
 import PageContainer from '../components/layout/PageContainer';
@@ -29,28 +29,22 @@ import {
 import {
   freezeReviewToBoard,
   loadReviewData,
-  readSheetTab,
-  requestSheetsToken,
   saveReviewList,
   saveReviewNote,
-  saveReviewSettings,
   subscribeReviewList,
   subscribeReviewNotes,
-  subscribeReviewSettings,
   type ReviewData,
   type ReviewList,
-  type ReviewSettings,
 } from '../lib/data/semesterReview';
-import { normalizeName, sheetBibleStudies } from '../lib/semesterReviewSources';
+import { normalizeName } from '../lib/semesterReviewSources';
 import ReviewDetail, { KIND_KEY, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
-import AttendanceSource, { type SheetState } from '../components/semesterReview/AttendanceSource';
 import ImportPastReview from '../components/semesterReview/ImportPastReview';
-import type { Gathering } from '../types';
 
 // Semester review (Full-timers only): how the semester went with the
 // students, from the tracker's own record, with a burden and a "how it went"
 // per student, frozen to the Board when the team is done. Attendance here is
-// Bible study only, by the team's rule, read from the team's Attendance sheet.
+// Bible study only, by the team's rule, read from the tracker's own
+// gatherings (marked in the app or through the connector).
 //
 // The flow it serves, every semester: each Full-timer fills in their own
 // students beforehand, reading last semester's burden beside them; then the
@@ -93,16 +87,11 @@ export default function SemesterReview() {
   const [filter, setFilter] = useState<string | null | 'all'>('all');
   const [freezeState, setFreezeState] = useState<'idle' | 'confirm' | 'working' | { docId: string }>('idle');
   const [detail, setDetail] = useState<ReviewDetailContent | null>(null);
-  const [settings, setSettings] = useState<ReviewSettings | null>(null);
-  const [sheetState, setSheetState] = useState<SheetState>({ status: 'idle' });
-  const [sheetStudies, setSheetStudies] = useState<Gathering[] | null>(null);
   const [listFor, setListFor] = useState<{ termId: string; list: ReviewList } | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
   const users = useTeamUsers(true);
   const by = user ? { uid: user.uid, name: effectiveUserName } : null;
-
-  useEffect(() => subscribeReviewSettings(db, setSettings, () => setSettings(null)), []);
 
   useEffect(() => {
     let live = true;
@@ -189,12 +178,9 @@ export default function SemesterReview() {
 
   const { review, before } = useMemo(() => {
     if (!data) return { review: null, before: null };
-    // The sheet stands in for the tracker's gatherings once it has been read;
-    // only Bible study is counted from either.
-    const gatherings = sheetStudies ?? data.gatherings;
+    // Only Bible study is counted from the gatherings.
     const input = {
       ...data,
-      gatherings,
       term,
       asOf: today,
       nameByUid,
@@ -202,21 +188,7 @@ export default function SemesterReview() {
       manual: list,
     };
     return { review: buildSemesterReview(input), before: semesterStats(input, previousTerm(term)) };
-  }, [data, sheetStudies, term, today, nameByUid, fullTimers, list]);
-
-  const readSheet = async () => {
-    if (!settings?.attendanceSheet || !data) return;
-    setSheetState({ status: 'reading' });
-    try {
-      const token = await requestSheetsToken(auth);
-      const rows = await readSheetTab(settings.attendanceSheet, settings.attendanceTab, token);
-      const read = sheetBibleStudies(rows, data.contacts);
-      setSheetStudies(read.gatherings);
-      setSheetState({ status: 'read', at: new Date(), unmatched: read.unmatched });
-    } catch (e) {
-      setSheetState({ status: 'failed', reason: e instanceof Error ? e.message : String(e) });
-    }
-  };
+  }, [data, term, today, nameByUid, fullTimers, list]);
 
   const changeList = async (next: ReviewList) => {
     if (!by) return;
@@ -340,20 +312,6 @@ export default function SemesterReview() {
           </Link>
         </p>
       )}
-
-      <AttendanceSource
-        settings={settings}
-        state={sheetState}
-        onRead={readSheet}
-        onSave={async (next) => {
-          if (!user) return;
-          try {
-            await saveReviewSettings(db, next, { uid: user.uid });
-          } catch (e) {
-            handleFirestoreError(e, OperationType.WRITE, 'settings/semester_review');
-          }
-        }}
-      />
 
       {loadFailed && <DataLoadError label={t('semester_review.load_label')} onRetry={retry} />}
       {!loadFailed && !review && (

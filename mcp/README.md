@@ -56,6 +56,10 @@ it. Each entry records the actor, tool, action, target and a short change summar
 | `delete_task` | write | Delete a to-do; before-image in the audit |
 | `list_gatherings` | read | Gatherings in a date range, by Rhythm or person; cancelled excluded by default |
 | `get_gathering` | read | One gathering with attendance and its resolved Rhythm |
+| `create_gathering` | write | Add a Rhythm occasion for a missing week (moves the term end when later) or a one-off; audits |
+| `update_gathering` | write | Change date, name or location, or call the week off / undo; audits |
+| `set_gathering_attendance` | write | Mark people present or absent, or clear their mark; others keep theirs; stamps `lastSeen` only forward; audits |
+| `delete_gathering` | write | Delete a gathering; before-image in the audit |
 | `list_prayers` | read | Burdens/answers by person, status, team visibility or text |
 | `get_prayer` | read | One burden with the person's name |
 | `create_prayer` | write | Add a burden; `teamPrayer: true` also flags the person, as the app does; audits |
