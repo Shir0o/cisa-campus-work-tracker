@@ -27,10 +27,12 @@ export default function KindChip({
   contact,
   className,
   showAll,
+  trailing,
 }: {
   contact: Pick<Contact, 'inChurchLife' | 'isStudent'>;
   className?: string;
   showAll?: boolean;
+  trailing?: React.ReactNode;
 }) {
   const { t } = useLanguage();
   const kind = contactKind(contact);
@@ -45,6 +47,7 @@ export default function KindChip({
       )}
     >
       {t(LABEL_KEY[kind])}
+      {trailing}
     </span>
   );
 }

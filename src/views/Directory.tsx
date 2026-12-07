@@ -40,6 +40,7 @@ import { Contact, Gathering, Stage } from '../types';
 import { Skeleton } from '../components/ui/Skeleton';
 import { DataLoadError } from '../components/ui/DataLoadError';
 import Select from '../components/ui/Select';
+import MenuSelect from '../components/ui/MenuSelect';
 import PageContainer from '../components/layout/PageContainer';
 import TagGenderModal from '../components/modals/TagGenderModal';
 import QuickAddModal from '../components/modals/QuickAddModal';
@@ -919,29 +920,20 @@ export default function Directory() {
         {/* The order (#1783). On a phone it takes its own full-width row under
             the search, so the chosen order is readable rather than squeezed;
             from sm it sits between the search and Filters. */}
-        <label
+        <MenuSelect
           data-testid="directory-sort"
-          className="order-3 flex h-11 min-h-[44px] w-full min-w-0 items-center gap-2 rounded-sm border border-outline-variant bg-surface pl-3 pr-1.5 text-sm transition-colors focus-within:border-primary focus-within:ring-1 focus-within:ring-primary sm:order-2 sm:w-auto"
-        >
-          <ArrowUpDown className="w-4 h-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-          <span className="shrink-0 text-on-surface-variant">{t('directory.sort')}</span>
-          <span className="relative min-w-0 flex-1">
-            <select
-              aria-label={t('directory.sort_by')}
-              value={sort}
-              onChange={(e) => setSort(e.target.value as DirectorySort)}
-              className="h-11 w-full min-w-0 cursor-pointer appearance-none bg-transparent pl-0 pr-7 text-sm font-medium text-on-surface outline-none"
-            >
-              {DIRECTORY_SORTS.map((option) => (
-                <option key={option} value={option}>{t(SORT_LABELS[option].labelKey)}</option>
-              ))}
-            </select>
-            <ChevronDown
-              aria-hidden="true"
-              className="pointer-events-none absolute right-1 top-1/2 w-4 h-4 -translate-y-1/2 text-on-surface-variant"
-            />
-          </span>
-        </label>
+          className="order-3 w-full sm:order-2 sm:w-auto"
+          buttonClassName="h-11 min-h-[44px] rounded-sm border-outline-variant bg-surface pl-3 pr-1.5 text-sm"
+          ariaLabel={t('directory.sort_by')}
+          value={sort}
+          onChange={(next) => setSort(next as DirectorySort)}
+          leading={<ArrowUpDown className="w-4 h-4 shrink-0 text-on-surface-variant" aria-hidden="true" />}
+          prefix={t('directory.sort')}
+          options={DIRECTORY_SORTS.map((option) => ({
+            value: option,
+            label: t(SORT_LABELS[option].labelKey),
+          }))}
+        />
 
         <div className="relative order-2 sm:order-3">
           <button
@@ -986,21 +978,22 @@ export default function Directory() {
                   <div className="space-y-4">
                     <div className="space-y-1.5">
                       <label className="text-xs font-medium text-on-surface-variant px-1">{t('directory.stage')}</label>
-                      <Select
+                      <MenuSelect
+                        className="w-full"
                         value={activeStageFilter}
-                        onChange={(e) => setFilterStage(e.target.value)}
-                        className="h-11 sm:h-10 text-sm"
-                      >
-                        {filterStages.map(s => (
-                          <option key={s} value={s}>
-                            {s === 'All'
+                        onChange={setFilterStage}
+                        ariaLabel={t('directory.stage')}
+                        buttonClassName="h-11 sm:h-10 text-sm"
+                        options={filterStages.map((s) => ({
+                          value: s,
+                          label:
+                            s === 'All'
                               ? t('directory.all_stages')
                               : s === NOT_YET_PLACED
                                 ? t('directory.not_yet_placed')
-                                : s}
-                          </option>
-                        ))}
-                      </Select>
+                                : s,
+                        }))}
+                      />
                     </div>
 
                     <div className="space-y-1.5">

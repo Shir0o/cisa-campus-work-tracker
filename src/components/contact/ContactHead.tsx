@@ -60,10 +60,19 @@ function KindControl({
         aria-expanded={open}
         aria-label={t('modals.contactDetails.change_kind')}
         title={t('modals.contactDetails.change_kind')}
-        className="inline-flex items-center gap-1 rounded-full min-h-11 -my-3 px-1 hover:opacity-80 transition-opacity"
+        className="inline-flex items-center rounded-full min-h-11 -my-3 p-0 hover:opacity-80 transition-opacity"
       >
-        <KindChip contact={contact} showAll />
-        <ChevronDown className="w-3 h-3 text-on-surface-variant" />
+        <KindChip
+          contact={contact}
+          showAll
+          trailing={
+            <ChevronDown
+              aria-hidden="true"
+              data-testid="kind-chip-chevron"
+              className="w-3 h-3 ml-1 text-current"
+            />
+          }
+        />
       </button>
       {open && (
         <div role="menu" className="cd-menu">

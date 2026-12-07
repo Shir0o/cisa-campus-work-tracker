@@ -5,8 +5,14 @@ import Directory from '../views/Directory';
 import { useAuth } from '../components/AuthProvider';
 import { useLayout } from '../App';
 import { logActivity, handleFirestoreError } from '../lib/firebase';
-import { DEFAULT_DIRECTORY_FILTERS, NOT_YET_PLACED, writeDirectoryFilters, __resetDirectoryFilters } from '../lib/directoryFilters';
+import { DEFAULT_DIRECTORY_FILTERS, writeDirectoryFilters, __resetDirectoryFilters } from '../lib/directoryFilters';
 import React from 'react';
+
+function chooseStageFilter(label: string) {
+  fireEvent.click(screen.getByText('Filters'));
+  fireEvent.click(screen.getByRole('combobox', { name: 'Stage' }));
+  fireEvent.click(screen.getByRole('option', { name: label }));
+}
 
 // Mock writeBatch operations
 const mockUpdate = vi.fn();
@@ -223,11 +229,7 @@ describe('Directory', () => {
       expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
     });
 
-    const filtersButton = screen.getByText('Filters');
-    fireEvent.click(filtersButton);
-
-    const stageSelect = screen.getByText('Stage').parentElement?.querySelector('select') as HTMLSelectElement;
-    fireEvent.change(stageSelect, { target: { value: 'Regular' } });
+    chooseStageFilter('Regular');
 
     expect(screen.queryByText('Alice Johnson')).not.toBeInTheDocument();
     expect(screen.getByText('Bob Smith')).toBeInTheDocument();
@@ -379,9 +381,7 @@ describe('Directory', () => {
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Placed Person')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByText('Filters'));
-    const stageSelect = screen.getByText('Stage').parentElement?.querySelector('select') as HTMLSelectElement;
-    fireEvent.change(stageSelect, { target: { value: NOT_YET_PLACED } });
+    chooseStageFilter('Not yet placed');
 
     expect(screen.getByText('Blank Step')).toBeInTheDocument();
     expect(screen.getByText('No Step')).toBeInTheDocument();
@@ -944,9 +944,7 @@ describe('Directory', () => {
     const searchInput = screen.getByPlaceholderText(/Find someone by name/i);
     fireEvent.change(searchInput, { target: { value: 'Bob' } });
 
-    fireEvent.click(screen.getByText('Filters'));
-    const stageSelect = screen.getByText('Stage').parentElement?.querySelector('select') as HTMLSelectElement;
-    fireEvent.change(stageSelect, { target: { value: 'Regular' } });
+    chooseStageFilter('Regular');
     expect(screen.getByText('Bob Smith')).toBeInTheDocument();
     expect(screen.queryByText('Alice Johnson')).not.toBeInTheDocument();
 
@@ -1825,7 +1823,17 @@ describe('Directory — the order of the list (#1783)', () => {
       .getAllByRole('button', { name: /^Open .*'s page$/ })
       .map((b) => (b.getAttribute('aria-label') || '').replace(/^Open /, '').replace(/'s page$/, ''));
 
-  const sortSelect = () => screen.getByRole('combobox', { name: 'Sort by' }) as HTMLSelectElement;
+  const sortSelect = () => screen.getByRole('combobox', { name: 'Sort by' });
+  const SORT_LABELS: Record<string, string> = {
+    recent: 'Recently connected',
+    longest: 'Longest since connected',
+    added: 'Recently added',
+    name: 'Name',
+  };
+  const chooseSort = (value: string) => {
+    fireEvent.click(sortSelect());
+    fireEvent.click(screen.getByRole('option', { name: SORT_LABELS[value] }));
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1846,7 +1854,7 @@ describe('Directory — the order of the list (#1783)', () => {
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
 
-    expect(sortSelect()).toHaveValue('name');
+    expect(sortSelect()).toHaveTextContent('Name');
     expect(namesInOrder()).toEqual(['Ada Lovelace', 'Bo Chen', 'Cy Park', 'Dee Ruiz']);
     expect(screen.queryByTestId('directory-order-note')).not.toBeInTheDocument();
   });
@@ -1855,7 +1863,7 @@ describe('Directory — the order of the list (#1783)', () => {
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
 
-    fireEvent.change(sortSelect(), { target: { value: 'longest' } });
+    chooseSort('longest');
 
     expect(namesInOrder()).toEqual(['Bo Chen', 'Dee Ruiz', 'Ada Lovelace', 'Cy Park']);
     // Never reached reads as "not reached yet" on Bo's card, not as "connected today".
@@ -1866,7 +1874,7 @@ describe('Directory — the order of the list (#1783)', () => {
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
 
-    fireEvent.change(sortSelect(), { target: { value: 'recent' } });
+    chooseSort('recent');
 
     expect(namesInOrder()).toEqual(['Cy Park', 'Ada Lovelace', 'Dee Ruiz', 'Bo Chen']);
   });
@@ -1875,7 +1883,7 @@ describe('Directory — the order of the list (#1783)', () => {
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
 
-    fireEvent.change(sortSelect(), { target: { value: 'added' } });
+    chooseSort('added');
 
     expect(namesInOrder()).toEqual(['Bo Chen', 'Cy Park', 'Ada Lovelace', 'Dee Ruiz']);
   });
@@ -1884,16 +1892,16 @@ describe('Directory — the order of the list (#1783)', () => {
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
 
-    fireEvent.change(sortSelect(), { target: { value: 'longest' } });
+    chooseSort('longest');
     expect(screen.getByTestId('directory-order-note')).toHaveTextContent('Longest since you last connected first.');
 
-    fireEvent.change(sortSelect(), { target: { value: 'added' } });
+    chooseSort('added');
     expect(screen.getByTestId('directory-order-note')).toHaveTextContent('Newest first.');
 
-    fireEvent.change(sortSelect(), { target: { value: 'recent' } });
+    chooseSort('recent');
     expect(screen.getByTestId('directory-order-note')).toHaveTextContent('Most recently connected first.');
 
-    fireEvent.change(sortSelect(), { target: { value: 'name' } });
+    chooseSort('name');
     expect(screen.queryByTestId('directory-order-note')).not.toBeInTheDocument();
   });
 
@@ -1920,7 +1928,7 @@ describe('Directory — the order of the list (#1783)', () => {
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Julia Bell')).toBeInTheDocument());
 
-    fireEvent.change(sortSelect(), { target: { value: 'added' } });
+    chooseSort('added');
     fireEvent.change(screen.getByPlaceholderText(/Find someone by name/i), { target: { value: 'julia' } });
 
     // Newest-first would put Tied Person on top; the name match still leads.
@@ -1931,14 +1939,14 @@ describe('Directory — the order of the list (#1783)', () => {
     const { unmount } = render(<Directory />);
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
 
-    fireEvent.change(sortSelect(), { target: { value: 'longest' } });
+    chooseSort('longest');
     expect(namesInOrder()[0]).toBe('Bo Chen');
 
     unmount();
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
 
-    expect(sortSelect()).toHaveValue('longest');
+    expect(sortSelect()).toHaveTextContent('Longest since connected');
     expect(namesInOrder()).toEqual(['Bo Chen', 'Dee Ruiz', 'Ada Lovelace', 'Cy Park']);
   });
 });
