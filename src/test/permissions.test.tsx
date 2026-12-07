@@ -122,7 +122,7 @@ describe('canAccessRoute()', () => {
     // '/bible-study/present' is any signed-in user's: the code anyone in the
     // room may hold up. Only '/bible-study' — the archive — stays admin.
     manager:  ['/', '/directory', '/feedback', '/settings', '/bible-study/present'],
-    admin:    ['/attendance', '/prayer', '/settings', '/feedback', '/', '/directory', '/history', '/coordination', '/answered', '/bible-study', '/bible-study/present', '/around', '/ask', 'https://shared-calendar-6u6.pages.dev/'],
+    admin:    ['/attendance', '/prayer', '/settings', '/feedback', '/', '/directory', '/history', '/semester-review', '/coordination', '/answered', '/bible-study', '/bible-study/present', '/around', '/ask', 'https://shared-calendar-6u6.pages.dev/'],
   };
 
   for (const [role, allowed] of Object.entries(matrix)) {
@@ -294,6 +294,7 @@ describe('TopNav primary tabs per role', () => {
       'Gatherings',
       'Looking back',
       'My Day',
+      'Semester review',
       'To ask',
       'Your reports',
     ]);
@@ -639,6 +640,24 @@ describe('Around the team as its own destination (#943)', () => {
   });
 });
 
+// ── Semester review ─────────────────────────────────────────────────────────
+// It reads every person and the whole interaction log and freezes into the
+// Board, so it is Full-timers only, filed under People after Looking back.
+
+describe('Semester review', () => {
+  it('is reachable by a Full-timer and refused to everyone else', () => {
+    expect(canAccessRoute('admin', '/semester-review')).toBe(true);
+    expect(canAccessRoute('manager', '/semester-review')).toBe(false);
+    expect(canAccessRoute(null, '/semester-review')).toBe(false);
+  });
+
+  it('is in no Trainee navigation', () => {
+    expect(NAV_ITEMS.find((i) => i.href === '/semester-review')?.minRole).toBe('admin');
+    const trainee = [...primaryNavFor('manager'), ...moreNavFor('manager')].map((i) => i.href);
+    expect(trainee).not.toContain('/semester-review');
+  });
+});
+
 // ── Outreach is cut ─────────────────────────────────────────────────────────
 // The monthly park outing log is gone (cut-or-keep §2): no nav entry and no
 // seeing/logging predicates.
@@ -691,7 +710,7 @@ describe('groupedNavFor() — rail destination groups (#662)', () => {
   const expectedByRole: Record<string, Array<{ label: string; hrefs: string[] }>> = {
     admin: [
       { label: 'Today', hrefs: ['/', '/coordination', '/ask', '/around', '/feedback'] },
-      { label: 'People', hrefs: ['/directory', '/history'] },
+      { label: 'People', hrefs: ['/directory', '/history', '/semester-review'] },
       { label: 'Gatherings', hrefs: ['/attendance', '/bible-study'] },
       { label: 'Prayer', hrefs: ['/prayer', '/answered'] },
     ],

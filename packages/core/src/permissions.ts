@@ -51,6 +51,9 @@ export const ROUTE_MIN_ROLE: Record<string, AppRole> = {
   // the allowlist path below and is not on it, so this entry is not what stops
   // them; it must not claim otherwise (#1825).
   '/history': 'admin',
+  // Semester review reads every person and the whole interaction log, and
+  // freezes into the Board, so it is Full-timers only like both of those.
+  '/semester-review': 'admin',
   // Gatherings carries the whole contact database — the missed list, the
   // rosters, the walk-in picker, and a door into every person's detail page.
   // A Trainee takes the allowlist path below and is not on it (#1834).

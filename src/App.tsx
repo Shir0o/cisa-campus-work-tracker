@@ -53,6 +53,7 @@ const Attendance = lazyWithRetry(() => import("./views/Attendance"));
 const Directory = lazyWithRetry(() => import("./views/Directory"));
 const CombineContacts = lazyWithRetry(() => import("./views/CombineContacts"));
 const History = lazyWithRetry(() => import("./views/History"));
+const SemesterReview = lazyWithRetry(() => import("./views/SemesterReview"));
 const PrayerList = lazyWithRetry(() => import("./views/PrayerList"));
 const AnsweredList = lazyWithRetry(() => import("./views/AnsweredList"));
 const Settings = lazyWithRetry(() => import("./views/Settings"));
@@ -976,6 +977,19 @@ export default function App() {
                       <RoleGuard minRole="manager">
                         <DashboardLayout>
                           <History />
+                        </DashboardLayout>
+                      </RoleGuard>
+                    </ProtectedRoute>
+                  }
+                />
+
+                <Route
+                  path="/semester-review"
+                  element={
+                    <ProtectedRoute>
+                      <RoleGuard minRole="admin">
+                        <DashboardLayout>
+                          <SemesterReview />
                         </DashboardLayout>
                       </RoleGuard>
                     </ProtectedRoute>

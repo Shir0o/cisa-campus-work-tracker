@@ -2586,6 +2586,54 @@ describeRules('Firestore Security Rules', () => {
     });
   });
 
+  describe('Semester review notes', () => {
+    const seedRoles = async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'users', 'admin1'), { role: 'admin', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'manager1'), { role: 'manager', approved: true });
+      });
+    };
+    const note = (uid: string) => ({
+      burden: 'Read John with him weekly',
+      howItWent: 'Came to Bible study six times',
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+      updatedByName: 'Tony',
+    });
+
+    it('SR1: a Full-timer writes and reads a student\'s note for a term', async () => {
+      await seedRoles();
+      const db = getFirestore({ uid: 'admin1' });
+      const ref = doc(db, 'semester_reviews', 'fall-2026', 'notes', 'c1');
+      await assertSucceeds(setDoc(ref, note('admin1')));
+      await assertSucceeds(getDoc(ref));
+      await assertSucceeds(getDocs(collection(db, 'semester_reviews', 'fall-2026', 'notes')));
+    });
+
+    it('SR2: a note must carry its writer and the server time, and nothing else', async () => {
+      await seedRoles();
+      const db = getFirestore({ uid: 'admin1' });
+      const ref = doc(db, 'semester_reviews', 'fall-2026', 'notes', 'c2');
+      await assertFails(setDoc(ref, { ...note('admin1'), updatedBy: 'someone-else' }));
+      await assertFails(setDoc(ref, { ...note('admin1'), updatedAt: '2026-12-07' }));
+      await assertFails(setDoc(ref, { ...note('admin1'), extra: true }));
+      await assertFails(setDoc(ref, { ...note('admin1'), burden: 'x'.repeat(4001) }));
+    });
+
+    it('SR3: a Trainee reads and writes no note', async () => {
+      await seedRoles();
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'semester_reviews', 'fall-2026', 'notes', 'c3'), {
+          burden: 'b', howItWent: 'h', updatedAt: '2026-12-07', updatedBy: 'admin1',
+        });
+      });
+      const db = getFirestore({ uid: 'manager1' });
+      await assertFails(getDoc(doc(db, 'semester_reviews', 'fall-2026', 'notes', 'c3')));
+      await assertFails(getDocs(collection(db, 'semester_reviews', 'fall-2026', 'notes')));
+      await assertFails(setDoc(doc(db, 'semester_reviews', 'fall-2026', 'notes', 'c4'), note('manager1')));
+    });
+  });
+
   describe('Tasks (team to-dos)', () => {
     const validTask = {
       title: 'Confirm the Friday setlist with Beatriz',
