@@ -23,6 +23,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const STEADY_MAX_GAP_DAYS = 21;
 const QUIET_DAYS = 30;
+const IN_PERSON_REGULAR_DAYS = 3;
 
 const SEASON_TAG: Record<TermSeason, string> = { spring: 'Spring', fall: 'Fall' };
 
@@ -135,7 +136,32 @@ export interface ReviewInput {
   rhythms: Pick<Rhythm, 'id' | 'name'>[];
   stages: Stage[];
   nameByUid: Record<string, string | undefined>;
+  /** The Full-timers' uids. When given, only a Full-timer's claim or contact
+   *  decides who serves a student, and a student served only by someone else
+   *  (a Trainee) is left off the list; the numbers still count everyone. */
+  fullTimers?: ReadonlySet<string>;
+  /** Students a Full-timer added to or took off this term's list by hand. */
+  manual?: { added: string[]; removed: string[] };
 }
+
+/** A person as the review names them: a tracker id, or a sheet-only name. */
+export interface PersonRef {
+  id: string;
+  name: string;
+}
+
+/** One logged contact, for the detail behind a chart or a number. */
+export interface ContactItem {
+  id: string;
+  contactId: string;
+  name: string;
+  day: string;
+  type: string;
+  kind: ContactKind;
+  by: string;
+}
+
+export type StatKey = 'cohort' | 'reached' | 'followedUp' | 'steady' | 'quiet' | 'meetsInPerson';
 
 export interface ReviewStats {
   cohort: number;
@@ -144,6 +170,9 @@ export interface ReviewStats {
   followUpMedianDays: number | null;
   steady: number;
   quiet: number;
+  /** Met in person on three or more days this term: the reports' "consistent
+   *  appointments". */
+  meetsInPerson: number;
 }
 
 export interface WeekLoad {
@@ -158,6 +187,22 @@ export interface BibleStudyWeek {
   weekStart: string;
   present: number;
   meetings: number;
+}
+
+export interface BibleStudyMeeting {
+  date: string;
+  present: PersonRef[];
+}
+
+/** The counts the team's report to the church gives, for the students on
+ *  this term's list. */
+export interface ReportCounts {
+  students: number;
+  brothers: number;
+  sisters: number;
+  inChurchLife: number;
+  newer: number;
+  inPersonContacts: number;
 }
 
 export interface StudentBibleStudy {
@@ -177,6 +222,8 @@ export interface StudentRow {
   /** Days since the last contact, when over 30. */
   quietDays: number | null;
   bibleStudy: StudentBibleStudy[];
+  /** Put on this term's list by hand. */
+  addedByHand: boolean;
 }
 
 export interface ServingGroup {
@@ -190,10 +237,26 @@ export interface SemesterReview {
   term: Term;
   window: { start: string; end: string };
   stats: ReviewStats;
-  stageCounts: { label: string | null; count: number }[];
+  /** Who each number counts, for its detail. */
+  statPeople: Record<StatKey, PersonRef[]>;
+  stageCounts: { label: string | null; count: number; people: PersonRef[] }[];
   weeks: WeekLoad[];
-  bibleStudy: { meetings: number; attendees: number; averagePerMeeting: number | null; weeks: BibleStudyWeek[] };
+  /** Every contact the whole team logged this term, oldest first. */
+  contacts: ContactItem[];
+  bibleStudy: {
+    meetings: number;
+    attendees: number;
+    averagePerMeeting: number | null;
+    weeks: BibleStudyWeek[];
+    list: BibleStudyMeeting[];
+  };
   groups: ServingGroup[];
+  report: ReportCounts;
+  /** Students left off because only someone other than a Full-timer serves
+   *  them; a Full-timer can add any of them back by hand. */
+  servedByOthers: PersonRef[];
+  /** Students taken off this term's list by hand, so they can be put back. */
+  removed: PersonRef[];
 }
 
 /** Who reached the person: the named reacher when a Full-timer logged it on
@@ -228,57 +291,103 @@ function servingLabel(
   contact: Contact,
   reachers: Map<string, { count: number; last: string }> | undefined,
   nameByUid: Record<string, string | undefined>,
-): string | null {
+  fullTimers?: ReadonlySet<string>,
+): { label: string | null; others: boolean } {
+  const counts = (uid: string) => !fullTimers || fullTimers.has(uid);
+  const allCarers = contact.carers ?? [];
   const carers = [
-    ...new Set((contact.carers ?? []).map((uid) => nameByUid[uid]?.trim()).filter((n): n is string => Boolean(n))),
+    ...new Set(allCarers.filter(counts).map((uid) => nameByUid[uid]?.trim()).filter((n): n is string => Boolean(n))),
   ].sort();
-  if (carers.length) return carers.join(' & ');
-  const ranked = [...(reachers ?? new Map()).entries()]
+  if (carers.length) return { label: carers.join(' & '), others: false };
+  const all = [...(reachers ?? new Map()).entries()];
+  const ranked = all
+    .filter(([uid]) => counts(uid))
     .map(([uid, entry]) => ({ name: nameByUid[uid]?.trim() ?? '', ...entry }))
     .filter((r) => r.name)
     .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last) || a.name.localeCompare(b.name));
-  return ranked[0]?.name ?? null;
+  if (ranked[0]) return { label: ranked[0].name, others: false };
+  // Someone else claims or has reached them, but no Full-timer has.
+  const touched = [...allCarers, ...all.map(([uid]) => uid)];
+  const others = Boolean(fullTimers) && touched.length > 0 && !touched.some((uid) => fullTimers!.has(uid));
+  return { label: null, others };
 }
 
 /** The numbers at the top, for one term. Split out so the page can compare
  *  the term before without building its rows. */
-function termStats(input: ReviewInput, daysByContact: Map<string, string[]>, start: string, end: string, tag: string) {
+function termStats(
+  input: ReviewInput,
+  daysByContact: Map<string, string[]>,
+  start: string,
+  end: string,
+  tag: string,
+  inPersonDays: Map<string, Set<string>>,
+) {
   const cohort = input.contacts.filter((c) => (c.tags ?? []).includes(tag));
-  let reached = 0;
-  let steady = 0;
-  let quiet = 0;
+  const people: Record<StatKey, PersonRef[]> = {
+    cohort: [],
+    reached: [],
+    followedUp: [],
+    steady: [],
+    quiet: [],
+    meetsInPerson: [],
+  };
   const followUps: number[] = [];
   for (const person of cohort) {
+    const ref = { id: person.id, name: person.name };
+    people.cohort.push(ref);
     const all = (daysByContact.get(person.id) ?? []).filter((d) => d <= end);
     const inWindow = all.filter((d) => d >= start);
-    if (inWindow.length) reached++;
+    if (inWindow.length) people.reached.push(ref);
 
     const first = all[0];
     if (first && first >= start) {
       const next = all.find((d) => d > first);
-      if (next) followUps.push(daysBetween(first, next));
+      if (next) {
+        followUps.push(daysBetween(first, next));
+        people.followedUp.push(ref);
+      }
     }
 
     if (inWindow.length >= 2) {
       let gap = daysBetween(inWindow[inWindow.length - 1], end);
       for (let i = 1; i < inWindow.length; i++) gap = Math.max(gap, daysBetween(inWindow[i - 1], inWindow[i]));
-      if (gap <= STEADY_MAX_GAP_DAYS) steady++;
+      if (gap <= STEADY_MAX_GAP_DAYS) people.steady.push(ref);
     }
 
     const last = all[all.length - 1];
-    if (last && daysBetween(last, end) > QUIET_DAYS) quiet++;
+    if (last && daysBetween(last, end) > QUIET_DAYS) people.quiet.push(ref);
+
+    const met = [...(inPersonDays.get(person.id) ?? [])].filter((d) => d >= start && d <= end);
+    if (met.length >= IN_PERSON_REGULAR_DAYS) people.meetsInPerson.push(ref);
   }
+  for (const list of Object.values(people)) list.sort((a, b) => a.name.localeCompare(b.name));
   return {
     cohort,
+    people,
     stats: {
       cohort: cohort.length,
-      reached,
+      reached: people.reached.length,
       followedUp: followUps.length,
       followUpMedianDays: median(followUps),
-      steady,
-      quiet,
+      steady: people.steady.length,
+      quiet: people.quiet.length,
+      meetsInPerson: people.meetsInPerson.length,
     } satisfies ReviewStats,
   };
+}
+
+/** Per person, the days they were met in person. */
+function inPersonDaysOf(input: ReviewInput, asOf: string): Map<string, Set<string>> {
+  const days = new Map<string, Set<string>>();
+  for (const row of input.interactions) {
+    const day = dayOf(row.dateTime);
+    if (!row.contactId || !day || day > asOf) continue;
+    if ((KIND_BY_TYPE[row.type ?? ''] ?? 'other') !== 'inPerson') continue;
+    const set = days.get(row.contactId) ?? new Set<string>();
+    set.add(day);
+    days.set(row.contactId, set);
+  }
+  return days;
 }
 
 function contactDays(input: ReviewInput, asOf: string): Map<string, string[]> {
@@ -303,7 +412,14 @@ function measuredEnd(term: Term, asOf: string): string {
 /** The numbers at the top for any term, e.g. the one before, to compare. */
 export function semesterStats(input: ReviewInput, term: Term): ReviewStats {
   const days = contactDays(input, input.asOf);
-  return termStats(input, days, termWindow(term).start, measuredEnd(term, input.asOf), termTag(term)).stats;
+  return termStats(
+    input,
+    days,
+    termWindow(term).start,
+    measuredEnd(term, input.asOf),
+    termTag(term),
+    inPersonDaysOf(input, input.asOf),
+  ).stats;
 }
 
 export function buildSemesterReview(input: ReviewInput): SemesterReview {
@@ -312,22 +428,34 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   const end = measuredEnd(term, asOf);
   const tag = termTag(term);
   const daysByContact = contactDays(input, asOf);
-  const { cohort, stats } = termStats(input, daysByContact, start, end, tag);
+  const { cohort, stats, people: statPeople } = termStats(
+    input,
+    daysByContact,
+    start,
+    end,
+    tag,
+    inPersonDaysOf(input, asOf),
+  );
+  const personName = new Map(input.contacts.map((c) => [c.id, c.name]));
 
   // ── Steps ──
-  const byStage = new Map<string, number>();
-  let noStage = 0;
+  const byStage = new Map<string, PersonRef[]>();
+  const noStage: PersonRef[] = [];
   for (const person of cohort) {
     const stage = person.stage?.trim();
-    if (stage) byStage.set(stage, (byStage.get(stage) ?? 0) + 1);
-    else noStage++;
+    const ref = { id: person.id, name: person.name };
+    if (stage) byStage.set(stage, [...(byStage.get(stage) ?? []), ref]);
+    else noStage.push(ref);
   }
   const ordered = [...input.stages].sort((a, b) => a.order - b.order).map((s) => s.label);
-  const stageCounts: { label: string | null; count: number }[] = ordered
+  const byName = (a: PersonRef, b: PersonRef) => a.name.localeCompare(b.name);
+  const stageCounts: SemesterReview['stageCounts'] = ordered
     .filter((label) => byStage.has(label))
-    .map((label) => ({ label, count: byStage.get(label)! }));
-  for (const [label, count] of byStage) if (!ordered.includes(label)) stageCounts.push({ label, count });
-  if (noStage) stageCounts.push({ label: null, count: noStage });
+    .map((label) => ({ label, count: byStage.get(label)!.length, people: byStage.get(label)!.sort(byName) }));
+  for (const [label, people] of byStage) {
+    if (!ordered.includes(label)) stageCounts.push({ label, count: people.length, people: people.sort(byName) });
+  }
+  if (noStage.length) stageCounts.push({ label: null, count: noStage.length, people: noStage.sort(byName) });
 
   // ── Contacts by week and kind, the whole team's ──
   const weeks: WeekLoad[] = [];
@@ -337,12 +465,25 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
     weeks.push(entry);
     weekIndex.set(week, entry);
   }
+  const contactItems: ContactItem[] = [];
   for (const row of input.interactions) {
     const day = dayOf(row.dateTime);
     if (!day || day < start || day > end) continue;
+    const kind = KIND_BY_TYPE[row.type ?? ''] ?? 'other';
     const entry = weekIndex.get(weekStartOf(day));
-    if (entry) entry[KIND_BY_TYPE[row.type ?? ''] ?? 'other']++;
+    if (entry) entry[kind]++;
+    const reacher = reacherOf(row);
+    contactItems.push({
+      id: row.id,
+      contactId: row.contactId ?? '',
+      name: personName.get(row.contactId ?? '') ?? '',
+      day,
+      type: row.type ?? '',
+      kind,
+      by: (row.reachedById ? row.reachedByName : row.userName) || input.nameByUid[reacher] || '',
+    });
   }
+  contactItems.sort((a, b) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name));
 
   // ── Bible study ──
   const studies = input.gatherings
@@ -380,13 +521,29 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   // ── Students, by who serves them ──
   const reachersByContact = contactsByReacher(input, end);
   const groupMap = new Map<string | null, StudentRow[]>();
+  const added = new Set(input.manual?.added ?? []);
+  const removedIds = new Set(input.manual?.removed ?? []);
+  const removed: PersonRef[] = [];
+  const servedByOthers: PersonRef[] = [];
+  const listed: Contact[] = [];
   for (const person of input.contacts) {
-    if (person.isStudent !== true) continue;
+    const byHand = added.has(person.id);
+    if (person.isStudent !== true && !byHand) continue;
     const all = (daysByContact.get(person.id) ?? []).filter((d) => d <= end);
     const inWindow = all.filter((d) => d >= start);
     const went = presentAt.get(person.id);
     const tagged = (person.tags ?? []).includes(tag);
-    if (!tagged && !inWindow.length && !went) continue;
+    if (!byHand && !tagged && !inWindow.length && !went) continue;
+    if (removedIds.has(person.id)) {
+      removed.push({ id: person.id, name: person.name });
+      continue;
+    }
+    const serving = servingLabel(person, reachersByContact.get(person.id), input.nameByUid, input.fullTimers);
+    if (serving.others && !byHand) {
+      servedByOthers.push({ id: person.id, name: person.name });
+      continue;
+    }
+    listed.push(person);
 
     let steady = false;
     if (inWindow.length >= 2) {
@@ -405,7 +562,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       bibleStudy.sort((a, b) => a.weekday - b.weekday);
     }
 
-    const label = servingLabel(person, reachersByContact.get(person.id), input.nameByUid);
+    const label = serving.label;
     const rows = groupMap.get(label) ?? [];
     rows.push({
       id: person.id,
@@ -416,6 +573,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       steady,
       quietDays: since !== null && since > QUIET_DAYS ? since : null,
       bibleStudy,
+      addedByHand: byHand,
     });
     groupMap.set(label, rows);
   }
@@ -430,25 +588,46 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       return b.rows.length - a.rows.length || a.label.localeCompare(b.label);
     });
 
+  const nameOf = (id: string) => personName.get(id) ?? (id.startsWith('sheet:') ? id.slice(6) : '');
+  const byNameRef = (a: PersonRef, b: PersonRef) => a.name.localeCompare(b.name);
+  const gender = (c: Contact) => (c.gender ?? '').trim().toLowerCase();
   return {
     term,
     window: { start, end },
     stats,
+    statPeople,
     stageCounts,
     weeks,
+    contacts: contactItems,
     bibleStudy: {
       meetings: studies.length,
       attendees: attendees.size,
       averagePerMeeting: studies.length ? Math.round((presentTotal / studies.length) * 10) / 10 : null,
       weeks: [...bsWeeks.values()],
+      list: studies.map((g) => ({
+        date: g.date,
+        present: (g.attendance?.present ?? []).map((id) => ({ id, name: nameOf(id) })).sort(byNameRef),
+      })),
     },
     groups,
+    report: {
+      students: listed.length,
+      brothers: listed.filter((c) => ['m', 'male', 'brother'].includes(gender(c))).length,
+      sisters: listed.filter((c) => ['f', 'female', 'sister'].includes(gender(c))).length,
+      inChurchLife: listed.filter((c) => c.inChurchLife === true).length,
+      newer: listed.filter((c) => c.inChurchLife !== true).length,
+      inPersonContacts: contactItems.filter((c) => c.kind === 'inPerson').length,
+    },
+    servedByOthers: servedByOthers.sort(byNameRef),
+    removed: removed.sort(byNameRef),
   };
 }
 
 export interface ReviewNote {
   burden: string;
   howItWent: string;
+  /** What the team said when they went over this student together. */
+  teamNotes?: string;
 }
 
 /** The Board page a review freezes into: the numbers, then each student under
@@ -468,6 +647,7 @@ export function reviewMarkdown(
     `- ${t('semester_review.stat_followed_up')}: ${stats.followedUp}`,
     `- ${t('semester_review.stat_steady')}: ${stats.steady}`,
     `- ${t('semester_review.stat_quiet')}: ${stats.quiet}`,
+    `- ${t('semester_review.stat_meets_in_person')}: ${stats.meetsInPerson}`,
     `- ${t('semester_review.bible_study')}: ${review.bibleStudy.meetings} · ${review.bibleStudy.attendees}`,
     '',
   ];
@@ -478,9 +658,13 @@ export function reviewMarkdown(
       const facts = [row.stage, `${t('semester_review.contacts')}: ${row.contacts}`];
       for (const bs of row.bibleStudy) facts.push(`${t('semester_review.bible_study')}: ${bs.attended}/${bs.of}`);
       lines.push(`**${row.name}** · ${facts.filter(Boolean).join(' · ')}`, '');
-      if (note?.burden.trim()) lines.push(`- ${t('semester_review.burden')}: ${note.burden.trim()}`);
-      if (note?.howItWent.trim()) lines.push(`- ${t('semester_review.how_it_went')}: ${note.howItWent.trim()}`);
-      if (note?.burden.trim() || note?.howItWent.trim()) lines.push('');
+      const said = [
+        [t('semester_review.burden'), note?.burden],
+        [t('semester_review.how_it_went'), note?.howItWent],
+        [t('semester_review.team_notes'), note?.teamNotes],
+      ].filter(([, text]) => text?.trim());
+      for (const [label, text] of said) lines.push(`- ${label}: ${text!.trim()}`);
+      if (said.length) lines.push('');
     }
   }
   return `${lines.join('\n').trimEnd()}\n`;

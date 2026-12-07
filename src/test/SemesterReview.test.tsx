@@ -7,6 +7,7 @@ import { termTag, termForDay, termWindow, termLabel, previousTerm } from '../lib
 
 vi.mock('../lib/firebase', () => ({
   db: {},
+  auth: {},
   handleFirestoreError: vi.fn(),
   OperationType: { LIST: 'list', CREATE: 'create' },
 }));
@@ -16,10 +17,30 @@ vi.mock('../components/AuthProvider', () => ({
 }));
 
 vi.mock('../lib/announcements', () => ({
-  useTeamUsers: () => [{ uid: 'u-kevin', displayName: 'Kevin' }],
+  useTeamUsers: () => [
+    { uid: 'u-kevin', displayName: 'Kevin', role: 'admin', approved: true },
+    { uid: 'u-tony', displayName: 'Tony', role: 'admin', approved: true },
+    { uid: 'u-trainee', displayName: 'Trina', role: 'manager', approved: true },
+  ],
+}));
+
+vi.mock('../lib/data/board', () => ({ boardDocsQuery: vi.fn(() => ({})) }));
+vi.mock('firebase/firestore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('firebase/firestore')>()),
+  getDocs: vi.fn(async () => ({ docs: boardPages.map((p) => ({ id: p.id, data: () => p })) })),
 }));
 
 const saveReviewNote = vi.fn().mockResolvedValue(undefined);
+const saveReviewList = vi.fn().mockResolvedValue(undefined);
+const importReviewNotes = vi.fn().mockResolvedValue(undefined);
+const boardPages = [
+  {
+    id: 'old-review',
+    date: '2026-06-16',
+    title: 'Team review - College students',
+    md: '## Kevin\n\n**Ola P**\n\n- Transferring\n- **Burden**: come to Bible study\n',
+  },
+];
 const freezeReviewToBoard = vi.fn().mockResolvedValue('page-1');
 let notesCallback: ((notes: Record<string, { burden: string; howItWent: string }>) => void) | null = null;
 
@@ -31,18 +52,45 @@ vi.mock('../lib/data/semesterReview', () => ({
     return {
       contacts: [
         { id: 's1', name: 'Sam Rivera', stage: 'Regular', tags: [tag], isStudent: true, carers: ['u-kevin'] },
+        { id: 's2', name: 'Tia Moss', stage: 'Regular', tags: [tag], isStudent: true },
+        { id: 's3', name: 'Ola Penn', stage: 'Regular', tags: [tag], isStudent: true },
+        { id: 'p4', name: 'Uma Reyes', stage: '', tags: [], isStudent: false },
       ],
-      interactions: [{ id: 'i1', contactId: 's1', dateTime: `${day}T10:00:00`, type: 'meeting', userId: 'u-kevin' }],
+      interactions: [
+        { id: 'i1', contactId: 's1', dateTime: `${day}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
+        { id: 'i2', contactId: 's2', dateTime: `${day}T11:00:00`, type: 'call', userId: 'u-trainee' },
+      ],
       gatherings: [],
       rhythms: [],
       stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
     };
   }),
-  subscribeReviewNotes: vi.fn((_db, _termId, cb) => {
-    notesCallback = cb;
-    cb({ s1: { burden: 'Read John', howItWent: '' } });
+  subscribeReviewNotes: vi.fn((_db, termKey: string, cb) => {
+    const now = termForDay(todayISO());
+    const last = previousTerm(now);
+    if (termKey === `${now.season}-${now.year}`) {
+      notesCallback = cb;
+      cb({ s1: { burden: 'Read John', howItWent: '', teamNotes: '' } });
+    } else if (termKey === `${last.season}-${last.year}`) {
+      cb({ s1: { burden: 'Come to Bible study', howItWent: '', teamNotes: '' } });
+    } else {
+      cb({});
+    }
     return () => {};
   }),
+  subscribeReviewList: vi.fn((_db, _termId, cb) => {
+    cb({ added: [], removed: [] });
+    return () => {};
+  }),
+  subscribeReviewSettings: vi.fn((_db, cb) => {
+    cb({ attendanceSheet: '', attendanceTab: 'Clean Logs' });
+    return () => {};
+  }),
+  saveReviewList: (...args: unknown[]) => saveReviewList(...args),
+  saveReviewSettings: vi.fn(),
+  readSheetTab: vi.fn(),
+  requestSheetsToken: vi.fn(),
+  importReviewNotes: (...args: unknown[]) => importReviewNotes(...args),
   saveReviewNote: (...args: unknown[]) => saveReviewNote(...args),
   freezeReviewToBoard: (...args: unknown[]) => freezeReviewToBoard(...args),
 }));
@@ -58,6 +106,7 @@ function renderPage() {
 describe('Semester review page', () => {
   beforeEach(() => {
     saveReviewNote.mockClear();
+    saveReviewList.mockClear();
     freezeReviewToBoard.mockClear();
     notesCallback = null;
   });
@@ -65,7 +114,8 @@ describe('Semester review page', () => {
   it('shows the numbers and each student under who serves them, with the saved burden', async () => {
     renderPage();
     expect(await screen.findByText('Sam Rivera')).toBeInTheDocument();
-    expect(within(screen.getByTestId('semester-stat-reached')).getByText('1')).toBeInTheDocument();
+    // Everyone reached counts, the Trainee's student too.
+    expect(within(screen.getByTestId('semester-stat-reached')).getByText('2')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kevin' })).toBeInTheDocument();
     expect(screen.getByDisplayValue('Read John')).toBeInTheDocument();
   });
@@ -82,13 +132,15 @@ describe('Semester review page', () => {
 
   it('saves an edited note when the box loses focus', async () => {
     renderPage();
-    const box = await screen.findByPlaceholderText("How last semester's burden went");
+    await screen.findByText('Sam Rivera');
+    const sam = screen.getAllByTestId('semester-student').find((el) => el.textContent?.includes('Sam Rivera'))!;
+    const box = within(sam).getByPlaceholderText("How last semester's burden went");
     fireEvent.change(box, { target: { value: 'Came every week' } });
     fireEvent.blur(box);
     await waitFor(() => expect(saveReviewNote).toHaveBeenCalledTimes(1));
     const [, , contactId, note, by] = saveReviewNote.mock.calls[0];
     expect(contactId).toBe('s1');
-    expect(note).toEqual({ burden: 'Read John', howItWent: 'Came every week' });
+    expect(note).toEqual({ burden: 'Read John', howItWent: 'Came every week', teamNotes: '' });
     expect(by).toEqual({ uid: 'u-tony', name: 'Tony' });
     expect(notesCallback).not.toBeNull();
   });
@@ -107,5 +159,61 @@ describe('Semester review page', () => {
       'href',
       '/coordination?focusDoc=page-1',
     );
+  });
+
+  it('lists only Full-timers\' students, with no one yet as its own group, and shows last semester\'s burden', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    expect(screen.getByText('Ola Penn')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Not helped by anyone yet' })).toBeInTheDocument();
+    // Reached only by a Trainee: off the list, but offered to add.
+    expect(screen.getAllByTestId('semester-student').map((el) => el.textContent)).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('Tia Moss')]),
+    );
+    expect(screen.getByText(/Served only by Trainees or others \(1\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Trina' })).not.toBeInTheDocument();
+    expect(screen.getByText('Come to Bible study')).toBeInTheDocument();
+  });
+
+  it('adds and takes off students by hand', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    fireEvent.click(screen.getByRole('button', { name: /Add a student/ }));
+    fireEvent.change(screen.getByLabelText('Search people by name'), { target: { value: 'uma' } });
+    fireEvent.click(within(screen.getByTestId('semester-add-student')).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(1));
+    expect(saveReviewList.mock.calls[0][2]).toEqual({ added: ['p4'], removed: [] });
+
+    const sam = screen.getAllByTestId('semester-student').find((el) => el.textContent?.includes('Sam Rivera'))!;
+    fireEvent.click(within(sam).getByRole('button', { name: /Take off the list/ }));
+    await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(2));
+    expect(saveReviewList.mock.calls[1][2]).toEqual({ added: [], removed: ['s1'] });
+  });
+
+  it('brings burdens in from a past review page into last semester', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    const panel = screen.getByTestId('import-past-review');
+    const pageSelect = await within(panel).findByRole('combobox', { name: 'Board page' });
+    await within(panel).findByRole('option', { name: /Team review - College students/ });
+    fireEvent.change(pageSelect, { target: { value: 'old-review' } });
+    expect(within(panel).getByRole('combobox', { name: 'Who this is: Ola P' })).toHaveValue('s3');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Bring in 1' }));
+    await waitFor(() => expect(importReviewNotes).toHaveBeenCalledTimes(1));
+    const [, termKey, entries] = importReviewNotes.mock.calls[0];
+    const last = previousTerm(termForDay(todayISO()));
+    expect(termKey).toBe(`${last.season}-${last.year}`);
+    expect(entries).toEqual([
+      { contactId: 's3', note: { burden: 'come to Bible study', howItWent: '- Transferring', teamNotes: '' } },
+    ]);
+  });
+
+  it('shows who a number counts and the contacts behind a week', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    fireEvent.click(screen.getByTestId('semester-stat-reached'));
+    const detail = await screen.findByTestId('semester-detail');
+    expect(within(detail).getByText('Sam Rivera')).toBeInTheDocument();
+    expect(within(detail).getByText('Tia Moss')).toBeInTheDocument();
   });
 });

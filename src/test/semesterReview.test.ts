@@ -147,10 +147,10 @@ describe('buildSemesterReview — charts', () => {
       contact('d', { tags: ['Fall 2026'], stage: '' }),
     ];
     const { stageCounts } = buildSemesterReview(input({ contacts }));
-    expect(stageCounts).toEqual([
-      { label: 'First Contact', count: 2 },
-      { label: 'Regular', count: 1 },
-      { label: null, count: 1 },
+    expect(stageCounts.map(({ label, count, people }) => ({ label, count, ids: people.map((p) => p.id) }))).toEqual([
+      { label: 'First Contact', count: 2, ids: ['b', 'c'] },
+      { label: 'Regular', count: 1, ids: ['a'] },
+      { label: null, count: 1, ids: ['d'] },
     ]);
   });
 
@@ -293,5 +293,110 @@ describe('reviewMarkdown', () => {
     expect(md).toContain('**Sam**');
     expect(md).toContain('Read John together');
     expect(md).toContain('Came twice');
+  });
+});
+
+describe('buildSemesterReview — the walkthrough list', () => {
+  const FULL_TIMERS = new Set(['u-kevin', 'u-tony']);
+
+  it('serves a student by Full-timers only, and leaves off one only a Trainee has reached', () => {
+    const contacts = [
+      contact('a', { isStudent: true, tags: ['Fall 2026'], carers: ['u-trainee'] }),
+      contact('b', { isStudent: true, tags: ['Fall 2026'] }),
+      contact('c', { isStudent: true, tags: ['Fall 2026'] }),
+    ];
+    const interactions = [
+      touch('a', '2026-09-01', 'meeting', 'u-trainee'),
+      touch('a', '2026-09-02', 'meeting', 'u-tony'),
+      touch('b', '2026-09-01', 'call', 'u-trainee'),
+    ];
+    const review = buildSemesterReview(
+      input({ contacts, interactions, fullTimers: FULL_TIMERS, nameByUid: { 'u-tony': 'Tony', 'u-trainee': 'Trina' } }),
+    );
+    expect(review.groups.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([
+      ['Tony', ['a']],
+      [null, ['c']],
+    ]);
+    expect(review.servedByOthers.map((p) => p.id)).toEqual(['b']);
+    // The numbers still count the Trainee's student.
+    expect(review.stats.reached).toBe(2);
+  });
+
+  it('adds anyone by hand and takes a student off by hand', () => {
+    const contacts = [
+      contact('a', { isStudent: true, tags: ['Fall 2026'] }),
+      contact('b', { isStudent: false }),
+      contact('c', { isStudent: true, tags: ['Fall 2026'], carers: ['u-trainee'] }),
+    ];
+    const review = buildSemesterReview(
+      input({ contacts, fullTimers: FULL_TIMERS, manual: { added: ['b', 'c'], removed: ['a'] } }),
+    );
+    const rows = review.groups.flatMap((g) => g.rows);
+    expect(rows.map((r) => [r.id, r.addedByHand])).toEqual([
+      ['b', true],
+      ['c', true],
+    ]);
+    expect(review.removed.map((p) => p.id)).toEqual(['a']);
+    expect(review.servedByOthers).toEqual([]);
+  });
+
+  it('counts regular in-person meetings and names who each number counts', () => {
+    const contacts = [
+      contact('a', { name: 'Ada', tags: ['Fall 2026'] }),
+      contact('b', { name: 'Ben', tags: ['Fall 2026'] }),
+    ];
+    const interactions = [
+      touch('a', '2026-09-01', 'meeting'),
+      touch('a', '2026-09-08', 'appointment'),
+      touch('a', '2026-09-15', 'meet'),
+      touch('b', '2026-09-01', 'meeting'),
+      touch('b', '2026-09-08', 'chat'),
+      touch('b', '2026-09-15', 'call'),
+    ];
+    const review = buildSemesterReview(input({ contacts, interactions }));
+    expect(review.stats.meetsInPerson).toBe(1);
+    expect(review.statPeople.meetsInPerson).toEqual([{ id: 'a', name: 'Ada' }]);
+    expect(review.statPeople.reached.map((p) => p.name)).toEqual(['Ada', 'Ben']);
+    expect(review.report.inPersonContacts).toBe(4);
+  });
+
+  it('keeps every contact behind the weekly chart, with who it was and who reached them', () => {
+    const contacts = [contact('a', { name: 'Ada' })];
+    const interactions = [
+      { ...touch('a', '2026-09-02', 'call', 'u-tony'), reachedById: 'u-kevin', reachedByName: 'Kevin' } as Interaction,
+      touch('a', '2025-09-02', 'call'),
+    ];
+    const review = buildSemesterReview(input({ contacts, interactions }));
+    expect(review.contacts).toEqual([
+      expect.objectContaining({ contactId: 'a', name: 'Ada', day: '2026-09-02', kind: 'calls', type: 'call', by: 'Kevin' }),
+    ]);
+  });
+
+  it('counts brothers and sisters, and in the church life or newer, for the report', () => {
+    const contacts = [
+      contact('a', { isStudent: true, tags: ['Fall 2026'], gender: 'M', inChurchLife: true }),
+      contact('b', { isStudent: true, tags: ['Fall 2026'], gender: 'F' }),
+      contact('c', { isStudent: true, tags: ['Fall 2026'], gender: 'F' }),
+    ];
+    const { report } = buildSemesterReview(input({ contacts }));
+    expect(report).toEqual(
+      expect.objectContaining({ students: 3, brothers: 1, sisters: 2, inChurchLife: 1, newer: 2 }),
+    );
+  });
+
+  it('lists who came to each Bible study', () => {
+    const contacts = [contact('a', { name: 'Ada', isStudent: true })];
+    const gatherings = [gathering('g1', '2026-09-02', ['a', 'sheet:Zed Q'])];
+    const { bibleStudy } = buildSemesterReview(input({ contacts, gatherings }));
+    expect(bibleStudy.list).toEqual([
+      { date: '2026-09-02', present: [{ id: 'a', name: 'Ada' }, { id: 'sheet:Zed Q', name: 'Zed Q' }] },
+    ]);
+  });
+
+  it('writes the team notes into the frozen page', () => {
+    const contacts = [contact('a', { name: 'Ada', isStudent: true, tags: ['Fall 2026'] })];
+    const review = buildSemesterReview(input({ contacts }));
+    const md = reviewMarkdown(review, { a: { burden: '', howItWent: '', teamNotes: 'Ask about transfer' } }, (k) => k);
+    expect(md).toContain('- semester_review.team_notes: Ask about transfer');
   });
 });

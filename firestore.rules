@@ -848,7 +848,18 @@ service cloud.firestore {
                data.tags is list && data.tags.size() <= 200;
       }
 
+      // Where the semester review reads attendance from (the team's
+      // Attendance sheet): a link or id and a tab name, Full-timers only.
+      function isValidSemesterReviewSettings(data) {
+        return data.keys().hasOnly(['attendanceSheet', 'attendanceTab', 'updatedAt', 'updatedBy']) &&
+               data.attendanceSheet is string && data.attendanceSheet.size() <= 512 &&
+               data.attendanceTab is string && data.attendanceTab.size() <= 100 &&
+               data.updatedAt == request.time &&
+               data.updatedBy == request.auth.uid;
+      }
+
       allow create, update: if docId == 'integrations' && isAdmin() && isValidIntegrationsSettings(incoming());
+      allow create, update: if docId == 'semester_review' && isAdmin() && isValidSemesterReviewSettings(incoming());
       allow create, update: if docId == 'reminder_schedule' && isAdmin() && isValidReminderSchedule(incoming());
 
       // Standard tags are readable by approved users, not the public.
@@ -857,7 +868,7 @@ service cloud.firestore {
       // reminder times included, needs an approved member (Nov 2026);
       // integrations stays Full-timer only.
       allow read: if docId == 'season';
-      allow read: if docId != 'integrations' && isApprovedUser();
+      allow read: if docId != 'integrations' && docId != 'semester_review' && isApprovedUser();
       allow read: if isAdmin();
       allow read: if docId == 'standard_tags' && isApprovedUser();
       allow create, update: if docId == 'standard_tags' && isAdmin() && isValidStandardTagsSettings(incoming());
@@ -1139,12 +1150,31 @@ service cloud.firestore {
     // student per term at semester_reviews/{termId}/notes/{contactId}.
     // Full-timers only, like the Board the review freezes into. Each write
     // stamps who made it and the server time.
+    // The term's own doc holds the students a Full-timer added to or took off
+    // the list by hand, as contact ids.
+    match /semester_reviews/{termId} {
+      function isValidReviewList(data) {
+        return data.keys().hasOnly(['added', 'removed', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+               data.keys().hasAll(['added', 'removed', 'updatedAt', 'updatedBy']) &&
+               data.added is list && data.added.size() <= 500 &&
+               data.removed is list && data.removed.size() <= 500 &&
+               data.updatedAt == request.time &&
+               data.updatedBy == request.auth.uid &&
+               (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
+      }
+
+      allow get: if isAdmin();
+      allow create, update: if isValidId(termId) && isAdmin() && isValidReviewList(incoming());
+      allow delete: if false;
+    }
+
     match /semester_reviews/{termId}/notes/{contactId} {
       function isValidReviewNote(data) {
-        return data.keys().hasOnly(['burden', 'howItWent', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+        return data.keys().hasOnly(['burden', 'howItWent', 'teamNotes', 'updatedAt', 'updatedBy', 'updatedByName']) &&
                data.keys().hasAll(['burden', 'howItWent', 'updatedAt', 'updatedBy']) &&
                data.burden is string && data.burden.size() <= 4000 &&
                data.howItWent is string && data.howItWent.size() <= 4000 &&
+               (!('teamNotes' in data) || (data.teamNotes is string && data.teamNotes.size() <= 4000)) &&
                data.updatedAt == request.time &&
                data.updatedBy == request.auth.uid &&
                (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
