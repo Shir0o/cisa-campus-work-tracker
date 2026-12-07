@@ -11,7 +11,10 @@ import type { Contact, Stage } from "../../types";
  * it, and a dismissed step is never suggested again for this person.
  * Shown only while the suggested step is still ahead of where they are.
  */
-export function isSuggestionAhead(contact: Pick<Contact, "stage" | "stageSuggestion">, stages: Pick<Stage, "label" | "order">[]): boolean {
+type SuggestionContact = Pick<Contact, "stage" | "stageSuggestion">;
+type StageRow = Pick<Stage, "label" | "order">;
+
+export function isSuggestionAhead(contact: SuggestionContact, stages: StageRow[]): boolean {
   const s = contact.stageSuggestion;
   if (!s) return false;
   const sorted = [...stages].sort((a, b) => a.order - b.order);
@@ -26,8 +29,8 @@ export default function StageSuggestionBanner({
   onAccept,
 }: {
   contact: Pick<Contact, "id" | "stage" | "stageSuggestion">;
-  stages: Pick<Stage, "label" | "order">[];
-  onAccept: (stage: string) => void | Promise<void>;
+  stages: StageRow[];
+  onAccept(stage: string): void | Promise<void>;
 }) {
   const { t } = useLanguage();
   const [busy, setBusy] = useState(false);
