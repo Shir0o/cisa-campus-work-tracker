@@ -1006,3 +1006,98 @@ describe('memory backend collection groups', () => {
     expect(docs.map((doc) => doc.path).sort()).toEqual(['contacts/c1/interactions/i1', 'contacts/c2/interactions/i2']);
   });
 });
+
+describe('gathering writes', () => {
+  async function seed() {
+    const backend = new MemoryBackend();
+    const rhythmId = await backend.addDoc('rhythms', {
+      name: 'Bible Study',
+      cadence: { type: 'weekly', days: [3] },
+      roster: [],
+      termStart: '2026-08-26',
+      termEnd: '2026-10-28',
+    });
+    const occasionId = await backend.addDoc('events', { name: 'Bible Study', date: '2026-10-28', order: 9, rhythmId });
+    const ada = await backend.addDoc('contacts', { name: 'Ada', lastContactedDate: '2026-12-01T10:00:00Z', reachedAt: '2026-12-01' });
+    const ben = await backend.addDoc('contacts', { name: 'Ben', lastContactedDate: '2026-10-01', lastSeen: '2026-10-01' });
+    return { backend, rhythmId, occasionId, ada, ben };
+  }
+
+  it('adds a Rhythm occasion after the last one and moves the term end', async () => {
+    const { backend, rhythmId } = await seed();
+    const res = await call(backend, 'create_gathering', { rhythmId, date: '2026-11-04' });
+    expect(res.body.termEndMovedTo).toBe('2026-11-04');
+    const stored = await backend.getDoc(`events/${res.body.gatheringId}`);
+    expect(stored?.data).toMatchObject({ name: 'Bible Study', date: '2026-11-04', order: 10, rhythmId });
+    expect((await backend.getDoc(`rhythms/${rhythmId}`))?.data.termEnd).toBe('2026-11-04');
+    await expect(call(backend, 'create_gathering', { rhythmId, date: '2026-11-04' })).rejects.toThrow(/already has/);
+    expect((await audits(backend)).map((entry) => entry.data.tool)).toEqual(['create_gathering']);
+  });
+
+  it('needs a name for a one-off', async () => {
+    const { backend } = await seed();
+    await expect(call(backend, 'create_gathering', { date: '2026-11-04' })).rejects.toThrow(/name/);
+    const res = await call(backend, 'create_gathering', { date: '2026-11-04', name: 'Dinner', roster: ['x', 'x'] });
+    expect((await backend.getDoc(`events/${res.body.gatheringId}`))?.data.roster).toEqual(['x']);
+  });
+
+  it('marks only the people passed and never moves a newer reach back', async () => {
+    const { backend, occasionId, ada, ben } = await seed();
+    const res = await call(backend, 'set_gathering_attendance', {
+      gatheringId: occasionId,
+      present: [ada, ben],
+      byName: 'Tony',
+    });
+    expect(res.body.attendance).toMatchObject({ present: [ada, ben], absent: [], presentCount: 2 });
+    expect(res.body.lastSeenStamped).toEqual([ben]);
+    expect((await backend.getDoc(`contacts/${ada}`))?.data.lastContactedDate).toBe('2026-12-01T10:00:00Z');
+    expect((await backend.getDoc(`contacts/${ben}`))?.data).toMatchObject({
+      lastSeen: '2026-10-28',
+      reachedAt: '2026-10-28',
+      lastContactedBy: 'Tony',
+    });
+
+    const again = await call(backend, 'set_gathering_attendance', { gatheringId: occasionId, absent: [ada], clear: [ben] });
+    expect(again.body.attendance).toMatchObject({ present: [], absent: [ada] });
+    const log = await audits(backend);
+    expect(log.filter((entry) => entry.data.tool === 'set_gathering_attendance')).toHaveLength(2);
+  });
+
+  it('refuses unknown people, a person in two lists and cancelled weeks', async () => {
+    const { backend, occasionId, ada } = await seed();
+    await expect(call(backend, 'set_gathering_attendance', { gatheringId: occasionId, present: ['nobody'] })).rejects.toThrow(/No contact/);
+    await expect(
+      call(backend, 'set_gathering_attendance', { gatheringId: occasionId, present: [ada], absent: [ada] })
+    ).rejects.toThrow(/only one list/);
+    await expect(call(backend, 'set_gathering_attendance', { gatheringId: occasionId })).rejects.toThrow(/at least one/);
+    await call(backend, 'update_gathering', { gatheringId: occasionId, cancelled: true });
+    await expect(call(backend, 'set_gathering_attendance', { gatheringId: occasionId, present: [ada] })).rejects.toThrow(/called off/);
+    expect((await backend.getDoc(`events/${occasionId}`))?.data.attendance).toBeUndefined();
+  });
+
+  it('keeps marks still held on people from before #958', async () => {
+    const backend = new MemoryBackend();
+    const occasionId = await backend.addDoc('events', { name: 'Bible Study', date: '2026-09-02', order: 1 });
+    const old = await backend.addDoc('contacts', { name: 'Old', attendance: { [occasionId]: true } });
+    const gone = await backend.addDoc('contacts', { name: 'Gone', attendance: { [occasionId]: 'absent' } });
+    const fresh = await backend.addDoc('contacts', { name: 'Fresh', lastContactedDate: '2026-11-01' });
+    const res = await call(backend, 'set_gathering_attendance', { gatheringId: occasionId, present: [fresh] });
+    expect(res.body.attendance).toMatchObject({ present: [old, fresh], absent: [gone] });
+  });
+
+  it('updates fields and deletes with the record kept in the audit', async () => {
+    const { backend, occasionId } = await seed();
+    const res = await call(backend, 'update_gathering', { gatheringId: occasionId, location: 'Room 2', date: '2026-10-29' });
+    expect(res.body.gathering).toMatchObject({ location: 'Room 2', date: '2026-10-29' });
+    await call(backend, 'update_gathering', { gatheringId: occasionId, location: null });
+    expect((await backend.getDoc(`events/${occasionId}`))?.data.location).toBeNull();
+
+    await call(backend, 'delete_gathering', { gatheringId: occasionId });
+    expect(await backend.getDoc(`events/${occasionId}`)).toBeNull();
+    const log = await audits(backend);
+    expect(log.find((entry) => entry.data.tool === 'delete_gathering')?.data.changes).toMatchObject({
+      before: { date: '2026-10-29' },
+    });
+    await expect(call(backend, 'delete_gathering', { gatheringId: occasionId })).rejects.toThrow(/No gathering/);
+  });
+});
