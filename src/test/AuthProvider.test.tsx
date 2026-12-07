@@ -66,7 +66,7 @@ vi.mock('../lib/webPush', () => ({
 import { registerWebPush, unregisterWebPush } from '../lib/webPush';
 
 const TestComponent = () => {
-  const { user, isAdmin, isManager, role, isApproved, loading, authorizeSheets, signIn, signInWithEmail, logOut } = useAuth();
+  const { user, isAdmin, isManager, role, isApproved, loading, signIn, signInWithEmail, logOut } = useAuth();
   
   if (loading) return <div>Loading Auth...</div>;
   if (!user) return <div>Not logged in</div>;
@@ -77,7 +77,6 @@ const TestComponent = () => {
       <div>isManager: {isManager.toString()}</div>
       <div>role: {role}</div>
       <div>isApproved: {isApproved.toString()}</div>
-      <button onClick={() => authorizeSheets()}>Authorize Sheets</button>
       <button onClick={() => signIn()}>Sign In Google</button>
       <button onClick={() => signInWithEmail('test@campus.edu', 'password')}>Sign In Email</button>
       <button onClick={() => logOut()}>Log Out</button>
@@ -408,12 +407,6 @@ describe('AuthProvider', () => {
       'test@campus.edu',
       'password'
     );
-
-    // Test sheet authorization
-    (signInWithPopup as any).mockResolvedValueOnce({ user: {} });
-    const authSheetsBtn = screen.getByRole('button', { name: 'Authorize Sheets' });
-    fireEvent.click(authSheetsBtn);
-    expect(signInWithPopup).toHaveBeenCalled();
 
     // Test logout
     const logOutBtn = screen.getByRole('button', { name: 'Log Out' });

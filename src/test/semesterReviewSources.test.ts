@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchPerson, normalizeName, parsePastReview, sheetBibleStudies, sheetDay, sheetGatherings } from '../lib/semesterReviewSources';
+import { matchPerson, normalizeName, parsePastReview } from '../lib/semesterReviewSources';
 
 describe('parsePastReview', () => {
   it('reads each student under who serves them, with burdens apart from notes', () => {
@@ -58,59 +58,5 @@ describe('matchPerson', () => {
   it('leaves a name that fits several students unmatched', () => {
     expect(matchPerson('Cy Mo', people)).toBeNull();
     expect(matchPerson('Nobody', people)).toBeNull();
-  });
-});
-
-describe('sheet attendance', () => {
-  it('reads serial and written dates', () => {
-    expect(sheetDay('46358')).toBe('2026-12-02');
-    expect(sheetDay('12/2/2026')).toBe('2026-12-02');
-    expect(sheetDay('2026-12-02')).toBe('2026-12-02');
-    expect(sheetDay('soon')).toBe('');
-  });
-
-  it('makes one Bible study per date from the clean log, each person once', () => {
-    const rows = [
-      ['Meeting Date', 'Event', 'Member', 'Present'],
-      ['46358', 'Bible Study', 'Ada Lovelace', '0'],
-      ['46358', 'Bible Study', 'Ada Lovelace', '1'],
-      ['46358', 'Bible Study', 'Zed Q', '1'],
-      ['46358', 'YA Meeting', 'Ben Quinn', '1'],
-      ['46351', 'Bible Study', 'Ben Quinn', '0'],
-    ];
-    const people = [
-      { id: '1', name: 'Ada Lovelace', isStudent: true },
-      { id: '3', name: 'Ben Quinn', isStudent: true },
-    ];
-    const { gatherings, unmatched } = sheetBibleStudies(rows, people);
-    expect(gatherings.map((g) => [g.date, g.name, g.attendance?.present])).toEqual([
-      ['2026-11-25', 'Bible Study', []],
-      ['2026-12-02', 'Bible Study', ['1', 'sheet:Zed Q']],
-    ]);
-    expect(unmatched).toEqual(['Zed Q']);
-  });
-
-  it('makes one meeting per event and date for the events asked for', () => {
-    const rows = [
-      ['Meeting Date', 'Event', 'Member', 'Present'],
-      ['46358', 'Bible Study', 'Ada Lovelace', '1'],
-      ['46358', 'YA Meeting', 'Ben Quinn', '1'],
-      ['46358', 'Hall cleaning', 'Ben Quinn', '1'],
-    ];
-    const people = [
-      { id: '1', name: 'Ada Lovelace', isStudent: true },
-      { id: '3', name: 'Ben Quinn', isStudent: true },
-    ];
-    const all = sheetGatherings(rows, people);
-    expect(all.gatherings.map((g) => g.name).sort()).toEqual(['Bible Study', 'Hall cleaning', 'YA Meeting']);
-    const some = sheetGatherings(rows, people, (event) => event !== 'Hall cleaning');
-    expect(some.gatherings.map((g) => [g.name, g.attendance?.present])).toEqual(
-      expect.arrayContaining([
-        ['Bible Study', ['1']],
-        ['YA Meeting', ['3']],
-      ]),
-    );
-    expect(some.gatherings).toHaveLength(2);
-    expect(new Set(some.gatherings.map((g) => g.id)).size).toBe(2);
   });
 });

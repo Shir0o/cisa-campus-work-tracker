@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Printer, Snowflake, X } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
 import PageContainer from '../components/layout/PageContainer';
@@ -29,37 +29,30 @@ import {
 import {
   freezeReviewToBoard,
   loadReviewData,
-  readSheetTab,
-  requestSheetsToken,
   saveReviewList,
   saveReviewNote,
-  saveReviewSettings,
   subscribeReviewList,
   subscribeReviewNotes,
   subscribeReviewSections,
-  subscribeReviewSettings,
   type ReviewData,
   type ReviewList,
-  type ReviewSettings,
 } from '../lib/data/semesterReview';
-import { normalizeName, sheetGatherings } from '../lib/semesterReviewSources';
+import { normalizeName } from '../lib/semesterReviewSources';
 import {
   buildSectionFacts,
   fullReviewMarkdown,
-  meetingArea,
   SECTION_KEYS,
   type SectionKey,
 } from '../lib/semesterReviewSections';
 import { ImportPastSections, ReviewSection } from '../components/semesterReview/ReviewSections';
 import ReviewDetail, { KIND_KEY, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
-import AttendanceSource, { type SheetState } from '../components/semesterReview/AttendanceSource';
 import ImportPastReview from '../components/semesterReview/ImportPastReview';
-import type { Gathering } from '../types';
 
 // Semester review (Full-timers only): how the semester went with the
 // students, from the tracker's own record, with a burden and a "how it went"
 // per student, frozen to the Board when the team is done. Attendance here is
-// Bible study only, by the team's rule, read from the team's Attendance sheet.
+// Bible study only, by the team's rule, read from the tracker's own gatherings
+// (marked in the app or through the connector).
 //
 // The flow it serves, every semester: each Full-timer fills in their own
 // students beforehand, reading last semester's burden beside them; then the
@@ -102,17 +95,12 @@ export default function SemesterReview() {
   const [filter, setFilter] = useState<string | null | 'all'>('all');
   const [freezeState, setFreezeState] = useState<'idle' | 'confirm' | 'working' | { docId: string }>('idle');
   const [detail, setDetail] = useState<ReviewDetailContent | null>(null);
-  const [settings, setSettings] = useState<ReviewSettings | null>(null);
-  const [sheetState, setSheetState] = useState<SheetState>({ status: 'idle' });
-  const [sheetStudies, setSheetStudies] = useState<Gathering[] | null>(null);
   const [listFor, setListFor] = useState<{ termId: string; list: ReviewList } | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
   const [sections, setSections] = useState<Record<string, Partial<Record<SectionKey, string>>>>({});
   const users = useTeamUsers(true);
   const by = user ? { uid: user.uid, name: effectiveUserName } : null;
-
-  useEffect(() => subscribeReviewSettings(db, setSettings, () => setSettings(null)), []);
 
   useEffect(() => {
     let live = true;
@@ -220,12 +208,9 @@ export default function SemesterReview() {
 
   const { review, before } = useMemo(() => {
     if (!data) return { review: null, before: null };
-    // The sheet stands in for the tracker's gatherings once it has been read;
-    // the students' attendance counts only Bible study from either.
-    const gatherings = sheetStudies ?? data.gatherings;
+    // The students' attendance counts only Bible study.
     const input = {
       ...data,
-      gatherings,
       term,
       asOf: today,
       nameByUid,
@@ -233,23 +218,7 @@ export default function SemesterReview() {
       manual: list,
     };
     return { review: buildSemesterReview(input), before: semesterStats(input, previousTerm(term)) };
-  }, [data, sheetStudies, term, today, nameByUid, fullTimers, list]);
-
-  const readSheet = async () => {
-    if (!settings?.attendanceSheet || !data) return;
-    setSheetState({ status: 'reading' });
-    try {
-      const token = await requestSheetsToken(auth);
-      const rows = await readSheetTab(settings.attendanceSheet, settings.attendanceTab, token);
-      // Every campus and church life meeting, for the sections below; hall
-      // cleaning and the other services stay out.
-      const read = sheetGatherings(rows, data.contacts, (event) => meetingArea(event) !== null);
-      setSheetStudies(read.gatherings);
-      setSheetState({ status: 'read', at: new Date(), unmatched: read.unmatched });
-    } catch (e) {
-      setSheetState({ status: 'failed', reason: e instanceof Error ? e.message : String(e) });
-    }
-  };
+  }, [data, term, today, nameByUid, fullTimers, list]);
 
   const changeList = async (next: ReviewList) => {
     if (!by) return;
@@ -284,13 +253,13 @@ export default function SemesterReview() {
       window: review.window,
       contacts: data.contacts,
       interactions: data.interactions,
-      gatherings: sheetStudies ?? data.gatherings,
+      gatherings: data.gatherings,
       rhythms: data.rhythms,
       trainees: traineeUsers,
       nameByUid,
       studentIds: listedIds,
     });
-  }, [data, review, sheetStudies, traineeUsers, nameByUid, listedIds]);
+  }, [data, review, traineeUsers, nameByUid, listedIds]);
   const sectionNotes = sections[id] ?? {};
 
   const freeze = async () => {
@@ -407,20 +376,6 @@ export default function SemesterReview() {
           </Link>
         </p>
       )}
-
-      <AttendanceSource
-        settings={settings}
-        state={sheetState}
-        onRead={readSheet}
-        onSave={async (next) => {
-          if (!user) return;
-          try {
-            await saveReviewSettings(db, next, { uid: user.uid });
-          } catch (e) {
-            handleFirestoreError(e, OperationType.WRITE, 'settings/semester_review');
-          }
-        }}
-      />
 
       {loadFailed && <DataLoadError label={t('semester_review.load_label')} onRetry={retry} />}
       {!loadFailed && !review && (
