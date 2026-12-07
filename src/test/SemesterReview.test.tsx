@@ -33,12 +33,20 @@ vi.mock('firebase/firestore', async (importOriginal) => ({
 const saveReviewNote = vi.fn().mockResolvedValue(undefined);
 const saveReviewList = vi.fn().mockResolvedValue(undefined);
 const importReviewNotes = vi.fn().mockResolvedValue(undefined);
+const saveReviewSection = vi.fn().mockResolvedValue(undefined);
+const importReviewSections = vi.fn().mockResolvedValue(undefined);
 const boardPages = [
   {
     id: 'old-review',
     date: '2026-06-16',
     title: 'Team review - College students',
     md: '## Kevin\n\n**Ola P**\n\n- Transferring\n- **Burden**: come to Bible study\n',
+  },
+  {
+    id: 'old-learnings',
+    date: '2026-06-20',
+    title: 'Team review - Learnings',
+    md: '1. **Coordination**\n   - Plan on Mondays\n2. **College students**\n   - see the other page\n3. **Campus**\n   - More singing\n',
   },
 ];
 const freezeReviewToBoard = vi.fn().mockResolvedValue('page-1');
@@ -60,8 +68,11 @@ vi.mock('../lib/data/semesterReview', () => ({
         { id: 'i1', contactId: 's1', dateTime: `${day}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
         { id: 'i2', contactId: 's2', dateTime: `${day}T11:00:00`, type: 'call', userId: 'u-trainee' },
       ],
-      gatherings: [],
-      rhythms: [],
+      gatherings: [
+        { id: 'g1', name: 'Bible Study', date: day, rhythmId: 'r-bs', attendance: { present: ['s1', 's3'], absent: [] } },
+        { id: 'g2', name: 'Hall cleaning', date: day, attendance: { present: ['p4'], absent: [] } },
+      ],
+      rhythms: [{ id: 'r-bs', name: 'Bible Study', cadence: { type: 'weekly', days: [2] }, location: 'Library', roster: [] }],
       stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
     };
   }),
@@ -78,11 +89,29 @@ vi.mock('../lib/data/semesterReview', () => ({
     }
     return () => {};
   }),
+  subscribeReviewSections: vi.fn((_db, termKey: string, cb) => {
+    const now = termForDay(todayISO());
+    const last = previousTerm(now);
+    if (termKey === `${now.season}-${now.year}`) cb({ campus: 'Singing went well' });
+    else if (termKey === `${last.season}-${last.year}`) cb({ coordination: 'Plan on Mondays' });
+    else cb({});
+    return () => {};
+  }),
+  saveReviewSection: (...args: unknown[]) => saveReviewSection(...args),
+  importReviewSections: (...args: unknown[]) => importReviewSections(...args),
+  SECTION_NOTES_MAX: 20000,
   subscribeReviewList: vi.fn((_db, _termId, cb) => {
     cb({ added: [], removed: [] });
     return () => {};
   }),
+  subscribeReviewSettings: vi.fn((_db, cb) => {
+    cb({ attendanceSheet: '', attendanceTab: 'Clean Logs' });
+    return () => {};
+  }),
   saveReviewList: (...args: unknown[]) => saveReviewList(...args),
+  saveReviewSettings: vi.fn(),
+  readSheetTab: vi.fn(),
+  requestSheetsToken: vi.fn(),
   importReviewNotes: (...args: unknown[]) => importReviewNotes(...args),
   saveReviewNote: (...args: unknown[]) => saveReviewNote(...args),
   freezeReviewToBoard: (...args: unknown[]) => freezeReviewToBoard(...args),
@@ -101,6 +130,8 @@ describe('Semester review page', () => {
     saveReviewNote.mockClear();
     saveReviewList.mockClear();
     freezeReviewToBoard.mockClear();
+    saveReviewSection.mockClear();
+    importReviewSections.mockClear();
     notesCallback = null;
   });
 
@@ -148,6 +179,11 @@ describe('Semester review page', () => {
     const [, page] = freezeReviewToBoard.mock.calls[0];
     expect(page.md).toContain('Sam Rivera');
     expect(page.md).toContain('Read John');
+    // The doc's other sections go with it, in the doc's order.
+    expect(page.md).toContain('## Coordination');
+    expect(page.md).toContain('Singing went well');
+    expect(page.md.indexOf('## Coordination')).toBeLessThan(page.md.indexOf('Sam Rivera'));
+    expect(page.md.indexOf('Sam Rivera')).toBeLessThan(page.md.indexOf('## Campus'));
     expect(await screen.findByRole('link', { name: 'Open the page' })).toHaveAttribute(
       'href',
       '/coordination?focusDoc=page-1',
@@ -208,5 +244,77 @@ describe('Semester review page', () => {
     const detail = await screen.findByTestId('semester-detail');
     expect(within(detail).getByText('Sam Rivera')).toBeInTheDocument();
     expect(within(detail).getByText('Tia Moss')).toBeInTheDocument();
+  });
+
+  it('shows each section with what the app knows and the team\'s notes', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    const coordination = screen.getByTestId('semester-section-coordination');
+    expect(within(coordination).getByText('Bible Study')).toBeInTheDocument();
+    expect(within(coordination).getByText(/Library/)).toBeInTheDocument();
+    const campus = screen.getByTestId('semester-section-campus');
+    expect(within(campus).getByDisplayValue('Singing went well')).toBeInTheDocument();
+    // Hall cleaning is a service, not a meeting of the campus or church life.
+    expect(screen.queryByText(/Hall cleaning/)).not.toBeInTheDocument();
+    fireEvent.click(within(campus).getByRole('button', { name: /Bible Study: 1 meetings, 2 different people/ }));
+    const detail = await screen.findByTestId('semester-detail');
+    expect(within(detail).getByText('Ola Penn')).toBeInTheDocument();
+    const trainees = screen.getByTestId('semester-section-trainees');
+    expect(within(trainees).getByRole('button', { name: /Trina: 1 contacts with 1 people/ })).toBeInTheDocument();
+  });
+
+  it('saves a section\'s notes when the box loses focus, and can start from last semester\'s', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    const misc = screen.getByTestId('semester-section-misc');
+    const box = within(misc).getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'New hall keys' } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(1));
+    const now = termForDay(todayISO());
+    expect(saveReviewSection.mock.calls[0].slice(1, 5)).toEqual([
+      `${now.season}-${now.year}`,
+      'misc',
+      'New hall keys',
+      { uid: 'u-tony', name: 'Tony' },
+    ]);
+
+    const coordination = screen.getByTestId('semester-section-coordination');
+    const last = previousTerm(now);
+    expect(within(coordination).getByText('Plan on Mondays')).toBeInTheDocument();
+    fireEvent.click(within(coordination).getByRole('button', { name: `Start from ${termLabel(last)} notes` }));
+    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(2));
+    expect(saveReviewSection.mock.calls[1][2]).toBe('coordination');
+    expect(saveReviewSection.mock.calls[1][3]).toBe('Plan on Mondays');
+  });
+
+  it('drafts the report from the numbers', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    const report = screen.getByTestId('semester-section-report');
+    fireEvent.click(within(report).getByRole('button', { name: 'Draft from the numbers' }));
+    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(1));
+    const text = saveReviewSection.mock.calls[0][3] as string;
+    expect(saveReviewSection.mock.calls[0][2]).toBe('report');
+    expect(text).toContain('Team: 2 Full-timers and 1 Trainees');
+    expect(text).toContain('Bible Study: 1 meetings');
+  });
+
+  it('brings a past review page\'s sections into last semester, leaving out the students', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    const panel = screen.getByTestId('import-past-sections');
+    const pageSelect = within(panel).getByRole('combobox', { name: 'Board page' });
+    await within(panel).findByRole('option', { name: /Team review - Learnings/ });
+    expect(within(panel).queryByRole('option', { name: /College students/ })).not.toBeInTheDocument();
+    fireEvent.change(pageSelect, { target: { value: 'old-learnings' } });
+    // Last semester already has Coordination notes, so only Campus comes in.
+    expect(within(panel).getByText('Already has notes')).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Bring in 1 sections' }));
+    await waitFor(() => expect(importReviewSections).toHaveBeenCalledTimes(1));
+    const last = previousTerm(termForDay(todayISO()));
+    expect(importReviewSections.mock.calls[0][1]).toBe(`${last.season}-${last.year}`);
+    expect(importReviewSections.mock.calls[0][2]).toEqual({ campus: '- More singing' });
+    expect(await within(panel).findByText('Brought in 1 sections.')).toBeInTheDocument();
   });
 });

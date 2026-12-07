@@ -66,7 +66,7 @@ export function recentTerms(day: string, count: number): Term[] {
   return terms;
 }
 
-function dayOf(value: unknown): string {
+export function dayOf(value: unknown): string {
   const day = typeof value === 'string' ? value.slice(0, 10) : '';
   return DAY_PATTERN.test(day) ? day : '';
 }
@@ -124,6 +124,11 @@ const KIND_BY_TYPE: Record<string, ContactKind> = {
   call: 'calls',
   phone: 'calls',
 };
+
+/** How the review counts a contact of this type. */
+export function contactKind(type: string | undefined): ContactKind {
+  return KIND_BY_TYPE[type ?? ''] ?? 'other';
+}
 
 export interface ReviewInput {
   term: Term;
@@ -261,7 +266,7 @@ export interface SemesterReview {
 
 /** Who reached the person: the named reacher when a Full-timer logged it on
  *  their behalf, else the logger. */
-function reacherOf(row: Interaction): string {
+export function reacherOf(row: Interaction): string {
   return row.reachedById || row.userId || '';
 }
 

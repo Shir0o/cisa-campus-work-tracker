@@ -1448,6 +1448,36 @@ describeRules('Firestore Security Rules', () => {
     });
   });
 
+  describe('Stage suggestions (stage auto-move, Dec 2026)', () => {
+    const seed = async (contactId: string, contact: Record<string, unknown>) => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const fs = context.firestore();
+        await setDoc(doc(fs, 'users', 'manager1'), { role: 'manager', approved: true });
+        await setDoc(doc(fs, 'contacts', contactId), { name: 'Test', ...contact });
+      });
+    };
+
+    it('lets a tied teammate dismiss a suggestion and remember the step', async () => {
+      await seed('c_suggest', {
+        createdBy: 'manager2',
+        visibleTo: ['manager2', 'manager1'],
+        stage: 'Regular',
+        stageSuggestion: { stage: 'Church Mtg', reason: 'Notes mention "Lord\'s Day"', at: '2026-12-07T00:00:00.000Z' },
+      });
+      const ref = doc(getFirestore({ uid: 'manager1' }), 'contacts', 'c_suggest');
+      await assertSucceeds(updateDoc(ref, {
+        stageSuggestion: deleteField(),
+        stageSuggestionDismissed: arrayUnion('Church Mtg'),
+      }));
+    });
+
+    it('refuses a teammate who cannot see the person', async () => {
+      await seed('c_suggest_untied', { createdBy: 'manager2', visibleTo: ['manager2'] });
+      const ref = doc(getFirestore({ uid: 'manager1' }), 'contacts', 'c_suggest_untied');
+      await assertFails(updateDoc(ref, { stageSuggestionDismissed: arrayUnion('Church Mtg') }));
+    });
+  });
+
   // A History entry is data about its target contact (targetName, a stage
   // change in description), so it is visible exactly when the contact is: a
   // Trainee reads only entries about people in their `visibleTo`.
@@ -2663,7 +2693,7 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026'), list('manager1')));
     });
 
-    it('SR6: the old attendance-sheet setting is read by Full-timers only and written by no one', async () => {
+    it('SR6: only a Full-timer reads or sets where attendance comes from', async () => {
       await seedRoles();
       const settings = (uid: string) => ({
         attendanceSheet: 'https://docs.google.com/spreadsheets/d/abc/edit',
@@ -2671,15 +2701,35 @@ describeRules('Firestore Security Rules', () => {
         updatedAt: serverTimestamp(),
         updatedBy: uid,
       });
-      await testEnv.withSecurityRulesDisabled(async (ctx) => {
-        await setDoc(doc(ctx.firestore(), 'settings', 'semester_review'), { attendanceSheet: 'abc', attendanceTab: 'Clean Logs' });
-      });
       const admin = getFirestore({ uid: 'admin1' });
+      await assertSucceeds(setDoc(doc(admin, 'settings', 'semester_review'), settings('admin1')));
       await assertSucceeds(getDoc(doc(admin, 'settings', 'semester_review')));
-      await assertFails(setDoc(doc(admin, 'settings', 'semester_review'), settings('admin1')));
+      await assertFails(setDoc(doc(admin, 'settings', 'semester_review'), { ...settings('admin1'), extra: 1 }));
       const trainee = getFirestore({ uid: 'manager1' });
       await assertFails(getDoc(doc(trainee, 'settings', 'semester_review')));
       await assertFails(setDoc(doc(trainee, 'settings', 'semester_review'), settings('manager1')));
+    });
+
+    it('SR7: a Full-timer keeps notes on the doc\'s other sections; a Trainee cannot', async () => {
+      await seedRoles();
+      const section = (uid: string) => ({
+        notes: 'Bible study met Wednesdays on campus.',
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+        updatedByName: 'Tony',
+      });
+      const admin = getFirestore({ uid: 'admin1' });
+      const ref = doc(admin, 'semester_reviews', 'fall-2026', 'sections', 'campus');
+      await assertSucceeds(setDoc(ref, section('admin1')));
+      await assertSucceeds(getDoc(ref));
+      await assertSucceeds(getDocs(collection(admin, 'semester_reviews', 'fall-2026', 'sections')));
+      await assertFails(setDoc(doc(admin, 'semester_reviews', 'fall-2026', 'sections', 'gossip'), section('admin1')));
+      await assertFails(setDoc(ref, { ...section('admin1'), notes: 'x'.repeat(20001) }));
+      await assertFails(setDoc(ref, { ...section('admin1'), extra: true }));
+      await assertFails(setDoc(ref, { ...section('admin1'), updatedBy: 'someone-else' }));
+      const trainee = getFirestore({ uid: 'manager1' });
+      await assertFails(getDoc(doc(trainee, 'semester_reviews', 'fall-2026', 'sections', 'campus')));
+      await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026', 'sections', 'campus'), section('manager1')));
     });
   });
 

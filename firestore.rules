@@ -461,6 +461,10 @@ service cloud.firestore {
             'instagram', 'howHeard', 'interests', 'prayerRequest', 'attendance',
             'lastSeen', 'avatar', 'hasNewActivity', 'storyMessageIds', 'teamPrayer',
             'lastContactedBy', 'lastContactedById', 'lastContactedDate', 'reachedAt',
+            // Stage auto-move (Dec 2026): dismissing a Group / Church meeting
+            // suggestion clears it and remembers the step. The suggestion and
+            // `stageAuto` themselves are written by the Cloud Function.
+            'stageSuggestion', 'stageSuggestionDismissed',
             'updatedAt', 'updatedBy', 'updatedByName'
           ]) ||
 
@@ -848,15 +852,25 @@ service cloud.firestore {
                data.tags is list && data.tags.size() <= 200;
       }
 
+      // Where the semester review reads attendance from (the team's
+      // Attendance sheet): a link or id and a tab name, Full-timers only.
+      function isValidSemesterReviewSettings(data) {
+        return data.keys().hasOnly(['attendanceSheet', 'attendanceTab', 'updatedAt', 'updatedBy']) &&
+               data.attendanceSheet is string && data.attendanceSheet.size() <= 512 &&
+               data.attendanceTab is string && data.attendanceTab.size() <= 100 &&
+               data.updatedAt == request.time &&
+               data.updatedBy == request.auth.uid;
+      }
+
       allow create, update: if docId == 'integrations' && isAdmin() && isValidIntegrationsSettings(incoming());
+      allow create, update: if docId == 'semester_review' && isAdmin() && isValidSemesterReviewSettings(incoming());
       allow create, update: if docId == 'reminder_schedule' && isAdmin() && isValidReminderSchedule(incoming());
 
       // Standard tags are readable by approved users, not the public.
       // Only the season (the public sign-up form reads it) stays readable
       // without signing in. Everything else, pairings, walking pairs, goals and
       // reminder times included, needs an approved member (Nov 2026);
-      // integrations stays Full-timer only, as does semester_review, the old
-      // Attendance sheet link the semester review no longer reads (Dec 2026).
+      // integrations stays Full-timer only.
       allow read: if docId == 'season';
       allow read: if docId != 'integrations' && docId != 'semester_review' && isApprovedUser();
       allow read: if isAdmin();
@@ -1172,6 +1186,26 @@ service cloud.firestore {
 
       allow get, list: if isAdmin();
       allow create, update: if isValidId(termId) && isValidId(contactId) && isAdmin() && isValidReviewNote(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // The doc's other sections (Coordination, Campus, Trainees, Church life,
+    // Community saints, Miscellaneous, Report): one notes doc per section per
+    // term, Full-timers only like the rest of the review.
+    match /semester_reviews/{termId}/sections/{sectionKey} {
+      function isValidReviewSection(data) {
+        return data.keys().hasOnly(['notes', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+               data.keys().hasAll(['notes', 'updatedAt', 'updatedBy']) &&
+               data.notes is string && data.notes.size() <= 20000 &&
+               data.updatedAt == request.time &&
+               data.updatedBy == request.auth.uid &&
+               (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
+      }
+
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(termId) && isAdmin() &&
+                              sectionKey in ['coordination', 'campus', 'trainees', 'churchLife', 'community', 'misc', 'report'] &&
+                              isValidReviewSection(incoming());
       allow delete: if isAdmin();
     }
 
