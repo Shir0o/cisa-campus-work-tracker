@@ -2632,6 +2632,53 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(getDocs(collection(db, 'semester_reviews', 'fall-2026', 'notes')));
       await assertFails(setDoc(doc(db, 'semester_reviews', 'fall-2026', 'notes', 'c4'), note('manager1')));
     });
+
+    it('SR4: a note can carry the team\'s notes from going over the student together', async () => {
+      await seedRoles();
+      const db = getFirestore({ uid: 'admin1' });
+      const ref = doc(db, 'semester_reviews', 'fall-2026', 'notes', 'c5');
+      await assertSucceeds(setDoc(ref, { ...note('admin1'), teamNotes: 'Ask about his transfer' }));
+      await assertFails(setDoc(ref, { ...note('admin1'), teamNotes: 'x'.repeat(4001) }));
+      await assertFails(setDoc(ref, { ...note('admin1'), teamNotes: 3 }));
+    });
+
+    it('SR5: a Full-timer keeps the term\'s added and removed students; a Trainee cannot', async () => {
+      await seedRoles();
+      const list = (uid: string) => ({
+        added: ['c1'],
+        removed: ['c2'],
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+        updatedByName: 'Tony',
+      });
+      const admin = getFirestore({ uid: 'admin1' });
+      const ref = doc(admin, 'semester_reviews', 'fall-2026');
+      await assertSucceeds(setDoc(ref, list('admin1')));
+      await assertSucceeds(getDoc(ref));
+      await assertFails(setDoc(ref, { ...list('admin1'), extra: true }));
+      await assertFails(setDoc(ref, { ...list('admin1'), updatedBy: 'someone-else' }));
+      await assertFails(setDoc(ref, { ...list('admin1'), added: 'c1' }));
+      const trainee = getFirestore({ uid: 'manager1' });
+      await assertFails(getDoc(doc(trainee, 'semester_reviews', 'fall-2026')));
+      await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026'), list('manager1')));
+    });
+
+    it('SR6: only a Full-timer reads or sets where attendance comes from', async () => {
+      await seedRoles();
+      const settings = (uid: string) => ({
+        attendanceSheet: 'https://docs.google.com/spreadsheets/d/abc/edit',
+        attendanceTab: 'Clean Logs',
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+      });
+      const admin = getFirestore({ uid: 'admin1' });
+      await assertSucceeds(setDoc(doc(admin, 'settings', 'semester_review'), settings('admin1')));
+      await assertSucceeds(getDoc(doc(admin, 'settings', 'semester_review')));
+      await assertFails(setDoc(doc(admin, 'settings', 'semester_review'), { ...settings('admin1'), extra: 1 }));
+      const trainee = getFirestore({ uid: 'manager1' });
+      await assertFails(getDoc(doc(trainee, 'settings', 'semester_review')));
+      await assertFails(setDoc(doc(trainee, 'settings', 'semester_review'), settings('manager1')));
+    });
   });
 
   describe('Tasks (team to-dos)', () => {

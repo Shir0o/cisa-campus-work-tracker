@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Printer, Snowflake } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { Plus, Printer, Snowflake, X } from 'lucide-react';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
 import PageContainer from '../components/layout/PageContainer';
@@ -21,6 +21,7 @@ import {
   type ReviewNote,
   type ReviewStats,
   type SemesterReview as Review,
+  type StatKey,
   type StudentRow,
   type Term,
   type WeekLoad,
@@ -28,15 +29,34 @@ import {
 import {
   freezeReviewToBoard,
   loadReviewData,
+  readSheetTab,
+  requestSheetsToken,
+  saveReviewList,
   saveReviewNote,
+  saveReviewSettings,
+  subscribeReviewList,
   subscribeReviewNotes,
+  subscribeReviewSettings,
   type ReviewData,
+  type ReviewList,
+  type ReviewSettings,
 } from '../lib/data/semesterReview';
+import { normalizeName, sheetBibleStudies } from '../lib/semesterReviewSources';
+import ReviewDetail, { KIND_KEY, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
+import AttendanceSource, { type SheetState } from '../components/semesterReview/AttendanceSource';
+import ImportPastReview from '../components/semesterReview/ImportPastReview';
+import type { Gathering } from '../types';
 
 // Semester review (Full-timers only): how the semester went with the
 // students, from the tracker's own record, with a burden and a "how it went"
 // per student, frozen to the Board when the team is done. Attendance here is
-// Bible study only, by the team's rule.
+// Bible study only, by the team's rule, read from the team's Attendance sheet.
+//
+// The flow it serves, every semester: each Full-timer fills in their own
+// students beforehand, reading last semester's burden beside them; then the
+// team goes over each student together and writes what was said in Team
+// notes. This term's burden is next term's "last semester", so it carries on
+// by itself.
 
 const KIND_ORDER: (keyof Omit<WeekLoad, 'weekStart'>)[] = ['inPerson', 'messages', 'calls', 'other'];
 // Ink shades, darkest first: the kinds are not people or steps, so they stay
@@ -46,12 +66,6 @@ const KIND_FILL: Record<(typeof KIND_ORDER)[number], string> = {
   messages: 'bg-primary/55',
   calls: 'bg-primary/30',
   other: 'bg-outline-variant',
-};
-const KIND_KEY: Record<(typeof KIND_ORDER)[number], string> = {
-  inPerson: 'semester_review.kind_in_person',
-  messages: 'semester_review.kind_messages',
-  calls: 'semester_review.kind_calls',
-  other: 'semester_review.kind_other',
 };
 
 const fill = (text: string, values: Record<string, string | number>) =>
@@ -78,7 +92,17 @@ export default function SemesterReview() {
   const [notesFor, setNotesFor] = useState<{ termId: string; notes: Record<string, ReviewNote> } | null>(null);
   const [filter, setFilter] = useState<string | null | 'all'>('all');
   const [freezeState, setFreezeState] = useState<'idle' | 'confirm' | 'working' | { docId: string }>('idle');
+  const [detail, setDetail] = useState<ReviewDetailContent | null>(null);
+  const [settings, setSettings] = useState<ReviewSettings | null>(null);
+  const [sheetState, setSheetState] = useState<SheetState>({ status: 'idle' });
+  const [sheetStudies, setSheetStudies] = useState<Gathering[] | null>(null);
+  const [listFor, setListFor] = useState<{ termId: string; list: ReviewList } | null>(null);
+  const [listFailed, setListFailed] = useState(false);
+  const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
   const users = useTeamUsers(true);
+  const by = user ? { uid: user.uid, name: effectiveUserName } : null;
+
+  useEffect(() => subscribeReviewSettings(db, setSettings, () => setSettings(null)), []);
 
   useEffect(() => {
     let live = true;
@@ -116,6 +140,43 @@ export default function SemesterReview() {
   );
   const notes = useMemo(() => (notesFor?.termId === id ? notesFor.notes : {}), [notesFor, id]);
 
+  useEffect(
+    () =>
+      subscribeReviewList(
+        db,
+        id,
+        (list) => setListFor({ termId: id, list }),
+        () => setListFor({ termId: id, list: { added: [], removed: [] } }),
+      ),
+    [id],
+  );
+  const list = useMemo(
+    () => (listFor?.termId === id ? listFor.list : { added: [], removed: [] }),
+    [listFor, id],
+  );
+
+  // Last semester's notes and the one before, shown beside each student.
+  const lastTerm = useMemo(() => previousTerm(term), [term]);
+  const termBefore = useMemo(() => previousTerm(lastTerm), [lastTerm]);
+  useEffect(() => {
+    const keys = [termId(lastTerm), termId(termBefore)];
+    const stops = keys.map((key) =>
+      subscribeReviewNotes(
+        db,
+        key,
+        (got) => setPastNotes((current) => ({ ...current, [key]: got })),
+        () => setPastNotes((current) => ({ ...current, [key]: {} })),
+      ),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [lastTerm, termBefore]);
+
+  const fullTimers = useMemo(
+    () => new Set(users.filter((u) => u.role === 'admin' && u.approved !== false).map((u) => u.uid)),
+    [users],
+  );
+  const trainees = useMemo(() => users.filter((u) => u.role === 'manager' && u.approved !== false).length, [users]);
+
   const nameByUid = useMemo(() => {
     const map: Record<string, string> = {};
     for (const u of users) if (u.displayName) map[u.uid] = u.displayName;
@@ -128,9 +189,61 @@ export default function SemesterReview() {
 
   const { review, before } = useMemo(() => {
     if (!data) return { review: null, before: null };
-    const input = { ...data, term, asOf: today, nameByUid };
+    // The sheet stands in for the tracker's gatherings once it has been read;
+    // only Bible study is counted from either.
+    const gatherings = sheetStudies ?? data.gatherings;
+    const input = {
+      ...data,
+      gatherings,
+      term,
+      asOf: today,
+      nameByUid,
+      fullTimers: fullTimers.size ? fullTimers : undefined,
+      manual: list,
+    };
     return { review: buildSemesterReview(input), before: semesterStats(input, previousTerm(term)) };
-  }, [data, term, today, nameByUid]);
+  }, [data, sheetStudies, term, today, nameByUid, fullTimers, list]);
+
+  const readSheet = async () => {
+    if (!settings?.attendanceSheet || !data) return;
+    setSheetState({ status: 'reading' });
+    try {
+      const token = await requestSheetsToken(auth);
+      const rows = await readSheetTab(settings.attendanceSheet, settings.attendanceTab, token);
+      const read = sheetBibleStudies(rows, data.contacts);
+      setSheetStudies(read.gatherings);
+      setSheetState({ status: 'read', at: new Date(), unmatched: read.unmatched });
+    } catch (e) {
+      setSheetState({ status: 'failed', reason: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const changeList = async (next: ReviewList) => {
+    if (!by) return;
+    setListFailed(false);
+    try {
+      await saveReviewList(db, id, next, by);
+    } catch {
+      setListFailed(true);
+    }
+  };
+  const addStudent = (contactId: string) =>
+    changeList({
+      added: [...list.added.filter((x) => x !== contactId), contactId],
+      removed: list.removed.filter((x) => x !== contactId),
+    });
+  const removeStudent = (contactId: string) =>
+    changeList({
+      added: list.added.filter((x) => x !== contactId),
+      removed: [...list.removed.filter((x) => x !== contactId), contactId],
+    });
+  const putBack = (contactId: string) =>
+    changeList({ added: list.added, removed: list.removed.filter((x) => x !== contactId) });
+
+  const listedIds = useMemo(
+    () => new Set(review?.groups.flatMap((g) => g.rows.map((r) => r.id)) ?? []),
+    [review],
+  );
 
   const freeze = async () => {
     if (!review || !user) return;
@@ -149,6 +262,7 @@ export default function SemesterReview() {
   const visibleGroups = review
     ? review.groups.filter((g) => filter === 'all' || g.label === filter)
     : [];
+  const showDetail = (content: ReviewDetailContent) => setDetail(content);
 
   return (
     <PageContainer>
@@ -227,6 +341,20 @@ export default function SemesterReview() {
         </p>
       )}
 
+      <AttendanceSource
+        settings={settings}
+        state={sheetState}
+        onRead={readSheet}
+        onSave={async (next) => {
+          if (!user) return;
+          try {
+            await saveReviewSettings(db, next, { uid: user.uid });
+          } catch (e) {
+            handleFirestoreError(e, OperationType.WRITE, 'settings/semester_review');
+          }
+        }}
+      />
+
       {loadFailed && <DataLoadError label={t('semester_review.load_label')} onRetry={retry} />}
       {!loadFailed && !review && (
         <div className="text-center py-16 text-on-surface-variant">{t('semester_review.loading')}</div>
@@ -234,12 +362,25 @@ export default function SemesterReview() {
 
       {review && before && (
         <>
-          <StatCards review={review} before={before} term={term} />
+          <StatCards review={review} before={before} term={term} onShow={showDetail} />
+          <p className="text-sm text-on-surface-variant mb-8" data-testid="semester-report">
+            <span className="font-medium text-on-surface">{t('semester_review.report_title')}: </span>
+            {fill(t('semester_review.report_line'), {
+              students: review.report.students,
+              brothers: review.report.brothers,
+              sisters: review.report.sisters,
+              church: review.report.inChurchLife,
+              newer: review.report.newer,
+              inPerson: review.report.inPersonContacts,
+              trainees,
+              fullTimers: fullTimers.size,
+            })}
+          </p>
 
           <div className="grid gap-4 lg:grid-cols-3 mb-8">
-            <StepsChart review={review} term={term} />
-            <WeeklyChart review={review} />
-            <BibleStudyChart review={review} />
+            <StepsChart review={review} term={term} onShow={showDetail} />
+            <WeeklyChart review={review} onShow={showDetail} />
+            <BibleStudyChart review={review} onShow={showDetail} />
           </div>
 
           <section aria-labelledby="semester-review-students">
@@ -289,25 +430,76 @@ export default function SemesterReview() {
                         row={row}
                         note={notes[row.id]}
                         termKey={id}
-                        by={user ? { uid: user.uid, name: effectiveUserName } : null}
+                        by={by}
+                        last={{ term: lastTerm, note: pastNotes[termId(lastTerm)]?.[row.id] }}
+                        before={{ term: termBefore, note: pastNotes[termId(termBefore)]?.[row.id] }}
+                        onRemove={() => removeStudent(row.id)}
                       />
                     ))}
                   </ul>
                 </div>
               ))}
             </div>
+
+            {listFailed && (
+              <p className="text-sm text-error mt-4" role="alert">
+                {t('semester_review.list_failed')}
+              </p>
+            )}
+
+            <AddStudent
+              contacts={data?.contacts ?? []}
+              listed={listedIds}
+              onAdd={addStudent}
+            />
+
+            {review.removed.length > 0 && (
+              <PeopleAside
+                title={fill(t('semester_review.removed_title'), { n: review.removed.length })}
+                people={review.removed}
+                action={t('semester_review.put_back')}
+                onAction={putBack}
+              />
+            )}
+            {review.servedByOthers.length > 0 && (
+              <PeopleAside
+                title={fill(t('semester_review.others_title'), { n: review.servedByOthers.length })}
+                sub={t('semester_review.others_sub')}
+                people={review.servedByOthers}
+                action={t('semester_review.add')}
+                onAction={addStudent}
+              />
+            )}
           </section>
+
+          <ImportPastReview
+            terms={[lastTerm, termBefore, term]}
+            contacts={data?.contacts ?? []}
+            notesFor={(key) => (key === id ? notes : pastNotes[key] ?? null)}
+            by={by}
+          />
         </>
       )}
+      <ReviewDetail detail={detail} onClose={() => setDetail(null)} />
     </PageContainer>
   );
 }
 
-function StatCards({ review, before, term }: { review: Review; before: ReviewStats; term: Term }) {
+function StatCards({
+  review,
+  before,
+  term,
+  onShow,
+}: {
+  review: Review;
+  before: ReviewStats;
+  term: Term;
+  onShow: (detail: ReviewDetailContent) => void;
+}) {
   const { t } = useLanguage();
   const { stats } = review;
   const last = termLabel(previousTerm(term));
-  const cards: { key: keyof ReviewStats; label: string; sub: string }[] = [
+  const cards: { key: StatKey & keyof ReviewStats; label: string; sub: string }[] = [
     {
       key: 'reached',
       label: t('semester_review.stat_reached'),
@@ -323,18 +515,31 @@ function StatCards({ review, before, term }: { review: Review; before: ReviewSta
     },
     { key: 'steady', label: t('semester_review.stat_steady'), sub: t('semester_review.stat_steady_sub') },
     { key: 'quiet', label: t('semester_review.stat_quiet'), sub: t('semester_review.stat_quiet_sub') },
+    {
+      key: 'meetsInPerson',
+      label: t('semester_review.stat_meets_in_person'),
+      sub: t('semester_review.stat_meets_in_person_sub'),
+    },
   ];
   return (
-    <div className="grid gap-4 grid-cols-2 lg:grid-cols-4 mb-8">
+    <div className="grid gap-4 grid-cols-2 lg:grid-cols-5 mb-4">
       {cards.map((card) => (
-        <div key={card.key} className="rounded-3xl bg-surface-variant p-5" data-testid={`semester-stat-${card.key}`}>
+        <button
+          key={card.key}
+          type="button"
+          onClick={() =>
+            onShow({ kind: 'people', title: card.label, subtitle: termLabel(term), people: review.statPeople[card.key] })
+          }
+          className="text-left rounded-3xl bg-surface-variant p-5 hover:bg-on-surface/[0.08] transition-colors"
+          data-testid={`semester-stat-${card.key}`}
+        >
           <div className="text-sm font-medium text-on-surface-variant">{card.label}</div>
           <div className="text-3xl font-semibold text-on-surface mt-1">{stats[card.key]}</div>
           <div className="text-xs text-on-surface-variant mt-1">{card.sub}</div>
           <div className="text-xs text-on-surface-variant mt-3">
             {fill(t('semester_review.vs_last'), { term: last, n: String(before[card.key]) })}
           </div>
-        </div>
+        </button>
       ))}
     </div>
   );
@@ -350,48 +555,80 @@ function ChartCard({ title, sub, children }: { title: string; sub?: string; chil
   );
 }
 
-function StepsChart({ review, term }: { review: Review; term: Term }) {
+function StepsChart({
+  review,
+  term,
+  onShow,
+}: {
+  review: Review;
+  term: Term;
+  onShow: (detail: ReviewDetailContent) => void;
+}) {
   const { t } = useLanguage();
   const max = Math.max(1, ...review.stageCounts.map((s) => s.count));
+  const title = fill(t('semester_review.chart_steps'), { tag: termTag(term) });
   return (
-    <ChartCard title={fill(t('semester_review.chart_steps'), { tag: termTag(term) })}>
-      <ul className="space-y-2">
-        {review.stageCounts.map((stage) => (
-          <li key={stage.label ?? 'none'} className="grid grid-cols-[minmax(0,8rem)_1fr_2rem] items-center gap-2 text-[13px]">
-            <span className="truncate text-on-surface">{stage.label ?? t('semester_review.no_step')}</span>
-            <span className="h-2.5 rounded-full bg-background overflow-hidden">
-              <span className="block h-full rounded-full bg-primary" style={{ width: `${(stage.count / max) * 100}%` }} />
-            </span>
-            <span className="text-right tabular-nums text-on-surface-variant">{stage.count}</span>
-          </li>
-        ))}
+    <ChartCard title={title} sub={t('semester_review.chart_hint')}>
+      <ul className="space-y-1">
+        {review.stageCounts.map((stage) => {
+          const label = stage.label ?? t('semester_review.no_step');
+          return (
+            <li key={stage.label ?? 'none'}>
+              <button
+                type="button"
+                onClick={() => onShow({ kind: 'people', title: label, subtitle: title, people: stage.people })}
+                className="w-full grid grid-cols-[minmax(0,8rem)_1fr_2rem] items-center gap-2 text-[13px] rounded-[8px] px-1 py-0.5 hover:bg-on-surface/[0.08]"
+              >
+                <span className="truncate text-left text-on-surface">{label}</span>
+                <span className="h-2.5 rounded-full bg-background overflow-hidden">
+                  <span className="block h-full rounded-full bg-primary" style={{ width: `${(stage.count / max) * 100}%` }} />
+                </span>
+                <span className="text-right tabular-nums text-on-surface-variant">{stage.count}</span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </ChartCard>
   );
 }
 
-function WeeklyChart({ review }: { review: Review }) {
+function WeeklyChart({ review, onShow }: { review: Review; onShow: (detail: ReviewDetailContent) => void }) {
   const { t, language } = useLanguage();
+  const weekOf = (weekStart: string) => {
+    const end = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
+    return review.contacts.filter((c) => c.day >= weekStart).filter((c) => end >= c.day);
+  };
   const totals = review.weeks.map((w) => KIND_ORDER.reduce((sum, k) => sum + w[k], 0));
   const max = Math.max(1, ...totals);
   const first = review.weeks[0];
   const lastWeek = review.weeks[review.weeks.length - 1];
   return (
-    <ChartCard title={t('semester_review.chart_weekly')}>
-      <div className="flex items-end gap-[3px] h-32" role="img" aria-label={t('semester_review.chart_weekly')}>
+    <ChartCard title={t('semester_review.chart_weekly')} sub={t('semester_review.chart_hint')}>
+      <div className="flex items-end gap-[3px] h-32" role="group" aria-label={t('semester_review.chart_weekly')}>
         {review.weeks.map((week, index) => (
-          <div
+          <button
+            type="button"
             key={week.weekStart}
-            className="flex-1 flex flex-col-reverse rounded-t-[4px] overflow-hidden"
+            className="flex-1 flex flex-col-reverse rounded-t-[4px] overflow-hidden hover:opacity-80"
             style={{ height: `${(totals[index] / max) * 100}%` }}
             title={`${shortDate(week.weekStart, language)}: ${totals[index]}`}
+            aria-label={`${fill(t('semester_review.detail_week'), { date: shortDate(week.weekStart, language) })}: ${totals[index]}`}
+            onClick={() =>
+              onShow({
+                kind: 'contacts',
+                title: fill(t('semester_review.detail_week'), { date: shortDate(week.weekStart, language) }),
+                subtitle: t('semester_review.chart_weekly'),
+                items: weekOf(week.weekStart),
+              })
+            }
           >
             {KIND_ORDER.map((kind) =>
               week[kind] ? (
                 <span key={kind} className={KIND_FILL[kind]} style={{ height: `${(week[kind] / totals[index]) * 100}%` }} />
               ) : null,
             )}
-          </div>
+          </button>
         ))}
       </div>
       {first && lastWeek && (
@@ -402,9 +639,22 @@ function WeeklyChart({ review }: { review: Review }) {
       )}
       <ul className="flex flex-wrap gap-x-3 gap-y-1 mt-3 text-[11px] text-on-surface-variant">
         {KIND_ORDER.map((kind) => (
-          <li key={kind} className="inline-flex items-center gap-1.5">
-            <span className={cn('w-2.5 h-2.5 rounded-sm', KIND_FILL[kind])} />
-            {t(KIND_KEY[kind])}
+          <li key={kind}>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 hover:text-on-surface hover:underline"
+              onClick={() =>
+                onShow({
+                  kind: 'contacts',
+                  title: t(KIND_KEY[kind]),
+                  subtitle: t('semester_review.chart_weekly'),
+                  items: review.contacts.filter((c) => c.kind === kind),
+                })
+              }
+            >
+              <span className={cn('w-2.5 h-2.5 rounded-sm', KIND_FILL[kind])} />
+              {t(KIND_KEY[kind])}
+            </button>
           </li>
         ))}
       </ul>
@@ -412,8 +662,12 @@ function WeeklyChart({ review }: { review: Review }) {
   );
 }
 
-function BibleStudyChart({ review }: { review: Review }) {
+function BibleStudyChart({ review, onShow }: { review: Review; onShow: (detail: ReviewDetailContent) => void }) {
   const { t, language } = useLanguage();
+  const meetingsOf = (weekStart: string) => {
+    const end = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
+    return bibleStudy.list.filter((m) => m.date >= weekStart).filter((m) => end >= m.date);
+  };
   const { bibleStudy } = review;
   const max = Math.max(1, ...bibleStudy.weeks.map((w) => w.present));
   const first = bibleStudy.weeks[0];
@@ -431,13 +685,23 @@ function BibleStudyChart({ review }: { review: Review }) {
           : t('semester_review.bible_study_none')
       }
     >
-      <div className="flex items-end gap-1 h-32" role="img" aria-label={t('semester_review.chart_bible_study')}>
+      <div className="flex items-end gap-1 h-32" role="group" aria-label={t('semester_review.chart_bible_study')}>
         {bibleStudy.weeks.map((week) => (
-          <div
+          <button
+            type="button"
             key={week.weekStart}
-            className="flex-1 rounded-t-[4px] bg-primary"
+            className="flex-1 rounded-t-[4px] bg-primary hover:opacity-80"
             style={{ height: `${(week.present / max) * 100}%` }}
             title={`${shortDate(week.weekStart, language)}: ${week.present}`}
+            aria-label={`${fill(t('semester_review.detail_week'), { date: shortDate(week.weekStart, language) })}: ${week.present}`}
+            onClick={() =>
+              onShow({
+                kind: 'meetings',
+                title: fill(t('semester_review.detail_week'), { date: shortDate(week.weekStart, language) }),
+                subtitle: t('semester_review.chart_bible_study'),
+                meetings: meetingsOf(week.weekStart),
+              })
+            }
           />
         ))}
       </div>
@@ -453,23 +717,35 @@ function BibleStudyChart({ review }: { review: Review }) {
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
 
+const emptyNote = (note: ReviewNote | undefined): ReviewNote => ({
+  burden: note?.burden ?? '',
+  howItWent: note?.howItWent ?? '',
+  teamNotes: note?.teamNotes ?? '',
+});
+
 function StudentCard({
   row,
   note,
   termKey,
   by,
+  last,
+  before,
+  onRemove,
 }: {
   row: StudentRow;
   note: ReviewNote | undefined;
   termKey: string;
   by: { uid: string; name: string | null } | null;
+  last: { term: Term; note: ReviewNote | undefined };
+  before: { term: Term; note: ReviewNote | undefined };
+  onRemove: () => void;
 }) {
   const { t, language } = useLanguage();
   // An unsaved edit; null shows the saved note, so a teammate's save comes in
   // live unless this person is mid-edit.
   const [draft, setDraft] = useState<ReviewNote | null>(null);
   const [state, setState] = useState<SaveState>('idle');
-  const shown: ReviewNote = draft ?? { burden: note?.burden ?? '', howItWent: note?.howItWent ?? '' };
+  const shown: ReviewNote = draft ?? emptyNote(note);
 
   const save = async () => {
     if (!draft || !by) return;
@@ -501,7 +777,7 @@ function StudentCard({
     <label className="block">
       <span className="text-xs font-medium text-on-surface-variant">{label}</span>
       <textarea
-        value={shown[key]}
+        value={shown[key] ?? ''}
         maxLength={4000}
         rows={2}
         placeholder={placeholder}
@@ -514,6 +790,10 @@ function StudentCard({
       />
     </label>
   );
+
+  const lastBurden = last.note?.burden.trim();
+  const lastWent = last.note?.howItWent.trim();
+  const beforeBurden = before.note?.burden.trim();
 
   return (
     <li className="rounded-[20px] bg-background p-4 break-inside-avoid" data-testid="semester-student">
@@ -531,11 +811,57 @@ function StudentCard({
             {fill(t('semester_review.quiet_days'), { n: row.quietDays })}
           </span>
         )}
+        {row.addedByHand && (
+          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full border border-outline-variant text-on-surface-variant">
+            {t('semester_review.added_by_hand')}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onRemove}
+          className="ml-auto inline-flex items-center gap-1 text-[12px] text-on-surface-variant hover:text-on-surface print:hidden"
+        >
+          <X className="w-3.5 h-3.5" />
+          {t('semester_review.remove')}
+        </button>
       </div>
       <p className="text-[13px] text-on-surface-variant mt-1">{facts.join(' · ')}</p>
+
+      <div className="mt-3 rounded-[14px] bg-surface-variant px-3 py-2 text-[13px]" data-testid="semester-previous">
+        {lastBurden || lastWent ? (
+          <>
+            {lastBurden && (
+              <p className="whitespace-pre-line text-on-surface">
+                <span className="font-medium">{fill(t('semester_review.previous_burden'), { term: termLabel(last.term) })}: </span>
+                {lastBurden}
+              </p>
+            )}
+            {lastWent && (
+              <p className="whitespace-pre-line text-on-surface-variant mt-1">
+                <span className="font-medium">{fill(t('semester_review.previous_how_it_went'), { term: termLabel(last.term) })}: </span>
+                {lastWent}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-on-surface-variant">{fill(t('semester_review.previous_none'), { term: termLabel(last.term) })}</p>
+        )}
+        {beforeBurden && (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-on-surface-variant">
+              {fill(t('semester_review.history'), { term: termLabel(before.term) })}
+            </summary>
+            <p className="whitespace-pre-line text-on-surface-variant mt-1">{beforeBurden}</p>
+          </details>
+        )}
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2 mt-3">
-        {field('burden', t('semester_review.burden'), t('semester_review.burden_placeholder'))}
         {field('howItWent', t('semester_review.how_it_went'), t('semester_review.how_it_went_placeholder'))}
+        {field('burden', t('semester_review.burden'), t('semester_review.burden_placeholder'))}
+      </div>
+      <div className="mt-3">
+        {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
       </div>
       {state !== 'idle' && (
         <p className={cn('text-[11px] mt-1 print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')} role="status">
@@ -543,5 +869,120 @@ function StudentCard({
         </p>
       )}
     </li>
+  );
+}
+
+function AddStudent({
+  contacts,
+  listed,
+  onAdd,
+}: {
+  contacts: { id: string; name: string }[];
+  listed: ReadonlySet<string>;
+  onAdd: (contactId: string) => void;
+}) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wanted = normalizeName(query);
+  const matches = wanted
+    ? contacts
+        .filter((c) => !listed.has(c.id) && normalizeName(c.name ?? '').includes(wanted))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .slice(0, 8)
+    : [];
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mt-4 h-10 px-4 rounded-[14px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant inline-flex items-center gap-2 print:hidden"
+      >
+        <Plus className="w-4 h-4" />
+        {t('semester_review.add_student')}
+      </button>
+    );
+  }
+  return (
+    <div className="mt-4 rounded-[14px] border border-outline-variant p-3 max-w-md print:hidden" data-testid="semester-add-student">
+      <div className="flex items-center gap-2">
+        <input
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('semester_review.add_student_search')}
+          aria-label={t('semester_review.add_student_search')}
+          className="flex-1 h-10 rounded-[10px] border border-outline-variant bg-background px-3 text-sm text-on-surface"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            setQuery('');
+          }}
+          className="h-10 px-3 rounded-[10px] text-sm text-on-surface-variant hover:bg-on-surface/[0.08]"
+        >
+          {t('semester_review.cancel')}
+        </button>
+      </div>
+      {wanted && matches.length === 0 && (
+        <p className="text-sm text-on-surface-variant mt-2">{t('semester_review.add_student_none')}</p>
+      )}
+      <ul className="mt-2">
+        {matches.map((person) => (
+          <li key={person.id} className="flex items-center justify-between gap-2 py-1">
+            <span className="text-sm text-on-surface">{person.name}</span>
+            <button
+              type="button"
+              onClick={() => {
+                onAdd(person.id);
+                setQuery('');
+              }}
+              className="h-8 px-3 rounded-[10px] bg-primary text-on-primary text-[13px] font-medium hover:opacity-90"
+            >
+              {t('semester_review.add')}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PeopleAside({
+  title,
+  sub,
+  people,
+  action,
+  onAction,
+}: {
+  title: string;
+  sub?: string;
+  people: { id: string; name: string }[];
+  action: string;
+  onAction: (contactId: string) => void;
+}) {
+  return (
+    <details className="mt-4 rounded-[14px] border border-outline-variant p-3 print:hidden">
+      <summary className="cursor-pointer text-sm font-medium text-on-surface">{title}</summary>
+      {sub && <p className="text-xs text-on-surface-variant mt-1">{sub}</p>}
+      <ul className="mt-2 divide-y divide-outline-variant">
+        {people.map((person) => (
+          <li key={person.id} className="flex items-center justify-between gap-2 py-1.5">
+            <Link to={`/people/${person.id}`} className="text-sm text-on-surface hover:underline">
+              {person.name}
+            </Link>
+            <button
+              type="button"
+              onClick={() => onAction(person.id)}
+              className="h-8 px-3 rounded-[10px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
+            >
+              {action}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
