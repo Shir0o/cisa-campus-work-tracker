@@ -47,6 +47,12 @@ import {
 import { contactVisibilityConstraints } from '../lib/contactQueries';
 import { boardDocsQuery } from '../lib/data/board';
 import {
+  allInteractionsQuery,
+  freezeReviewToBoard,
+  reviewNotesQuery,
+  saveReviewNote,
+} from '../lib/data/semesterReview';
+import {
   contactReadConstraints,
   subscribeTouches,
   updateContact,
@@ -674,6 +680,29 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
       expect(snap.docs.map((d) => d.id)).toEqual(['board-team', 'board-open']);
     }
     await assertFails(getDocs(boardDocsQuery(dbFor(TRAINEE))));
+  });
+
+  // ── Semester review (Full-timers only) ──
+  // The page reads the whole interaction log, keeps a note per student per
+  // term, and freezes into a Board page. A Full-timer may do all three; a
+  // Trainee may do none.
+  it('semester review — a Full-timer reads the log, saves a note and freezes a page', async () => {
+    const db = dbFor(ADMIN);
+    await assertSucceeds(getDocs(allInteractionsQuery(db)));
+    await expect(
+      saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'Read John', howItWent: '' }, { uid: ADMIN, name: 'Admin' }),
+    ).resolves.toBeUndefined();
+    const notes = await assertSucceeds(getDocs(reviewNotesQuery(db, 'fall-2026')));
+    expect(notes.docs.map((d) => d.id)).toContain('c-mine');
+    const pageId = await freezeReviewToBoard(db, { date: '2026-12-07', title: "Semester review: Fall '26", md: '# Review\n' }, { uid: ADMIN, name: 'Admin' });
+    expect((await getDoc(doc(db, 'board_docs', pageId))).data()?.audience).toBe('team');
+  });
+
+  it('semester review — a Trainee reads no log or note and saves nothing (negative)', async () => {
+    const db = dbFor(TRAINEE);
+    await assertFails(getDocs(allInteractionsQuery(db)));
+    await assertFails(getDocs(reviewNotesQuery(db, 'fall-2026')));
+    await assertFails(saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'x', howItWent: '' }, { uid: TRAINEE, name: 'Tr' }));
   });
 
   // ── Team prayer is per person: the contact's flag is written, not deleted ──

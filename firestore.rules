@@ -1134,6 +1134,27 @@ service cloud.firestore {
     // 13. The Board — the Notes & learnings archive is cut (cut-or-keep §19),
     // so board_notes has no match. Stored notes stay where they are.
 
+    // 13b. Semester review — the team's end-of-term notes per student: the
+    // burden for next term and how last term's burden went. One doc per
+    // student per term at semester_reviews/{termId}/notes/{contactId}.
+    // Full-timers only, like the Board the review freezes into. Each write
+    // stamps who made it and the server time.
+    match /semester_reviews/{termId}/notes/{contactId} {
+      function isValidReviewNote(data) {
+        return data.keys().hasOnly(['burden', 'howItWent', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+               data.keys().hasAll(['burden', 'howItWent', 'updatedAt', 'updatedBy']) &&
+               data.burden is string && data.burden.size() <= 4000 &&
+               data.howItWent is string && data.howItWent.size() <= 4000 &&
+               data.updatedAt == request.time &&
+               data.updatedBy == request.auth.uid &&
+               (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
+      }
+
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(termId) && isValidId(contactId) && isAdmin() && isValidReviewNote(incoming());
+      allow delete: if isAdmin();
+    }
+
     // 14. The Board — dated Markdown pages (one running doc per gathering)
     match /board_docs/{docId} {
       function isValidBoardDoc(data) {

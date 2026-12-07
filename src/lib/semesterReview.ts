@@ -1,0 +1,445 @@
+// Semester review — the team's end-of-term look back, computed from what the
+// app already holds: the people tagged with the term's cohort tag ("Fall
+// 2026"), the interaction log, and the Bible study Gatherings.
+//
+// Pure: the page reads the data and hands it here, and the Board snapshot is
+// written from the same result, so the page and the frozen page agree.
+//
+// Definitions match the connector's `interaction_stats` (mcp/src/tools.ts):
+// a day is the YYYY-MM-DD part of an interaction's dateTime; "followed up" is
+// a second contact on a later day for someone first contacted this term;
+// "steady" is two or more contacts with no gap over three weeks, through the
+// end; "quiet" is someone reached before with no contact for over 30 days.
+// Attendance is Bible study only, by the team's own rule.
+import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../types';
+
+export type TermSeason = 'spring' | 'fall';
+export interface Term {
+  season: TermSeason;
+  year: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const STEADY_MAX_GAP_DAYS = 21;
+const QUIET_DAYS = 30;
+
+const SEASON_TAG: Record<TermSeason, string> = { spring: 'Spring', fall: 'Fall' };
+
+/** Jan to Jul belong to the spring semester, Aug to Dec to the fall one. */
+export function termForDay(day: string): Term {
+  const year = Number(day.slice(0, 4));
+  const month = Number(day.slice(5, 7));
+  return { season: month >= 8 ? 'fall' : 'spring', year };
+}
+
+/** The cohort tag a new person is stamped with that term, e.g. "Fall 2026". */
+export function termTag(term: Term): string {
+  return `${SEASON_TAG[term.season]} ${term.year}`;
+}
+
+/** A Firestore-safe id, e.g. "fall-2026". */
+export function termId(term: Term): string {
+  return `${term.season}-${term.year}`;
+}
+
+/** The short label the team says, e.g. "Fall '26". */
+export function termLabel(term: Term): string {
+  return `${SEASON_TAG[term.season]} '${String(term.year).slice(2)}`;
+}
+
+export function termWindow(term: Term): { start: string; end: string } {
+  return term.season === 'fall'
+    ? { start: `${term.year}-08-01`, end: `${term.year}-12-31` }
+    : { start: `${term.year}-01-01`, end: `${term.year}-05-31` };
+}
+
+export function previousTerm(term: Term): Term {
+  return term.season === 'fall' ? { season: 'spring', year: term.year } : { season: 'fall', year: term.year - 1 };
+}
+
+/** The term `day` falls in and the `count - 1` before it, newest first. */
+export function recentTerms(day: string, count: number): Term[] {
+  const terms: Term[] = [termForDay(day)];
+  while (terms.length < count) terms.push(previousTerm(terms[terms.length - 1]));
+  return terms;
+}
+
+function dayOf(value: unknown): string {
+  const day = typeof value === 'string' ? value.slice(0, 10) : '';
+  return DAY_PATTERN.test(day) ? day : '';
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+}
+
+function addDays(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The Monday of the week `day` falls in. */
+function weekStartOf(day: string): string {
+  const offset = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+  return addDays(day, -offset);
+}
+
+function weekdayOf(day: string): number {
+  return new Date(`${day}T00:00:00Z`).getUTCDay();
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+const BIBLE_STUDY = /bible\s*study/i;
+
+/** Whether an occasion is a Bible study: a Rhythm occasion by its Rhythm's
+ *  name, a one-off by its own. */
+export function isBibleStudy(gathering: Gathering, rhythms: Pick<Rhythm, 'id' | 'name'>[]): boolean {
+  if (gathering.rhythmId) {
+    const rhythm = rhythms.find((r) => r.id === gathering.rhythmId);
+    if (rhythm) return BIBLE_STUDY.test(rhythm.name);
+  }
+  return BIBLE_STUDY.test(gathering.name ?? '');
+}
+
+export type ContactKind = 'inPerson' | 'messages' | 'calls' | 'other';
+
+const KIND_BY_TYPE: Record<string, ContactKind> = {
+  meeting: 'inPerson',
+  visit: 'inPerson',
+  chat: 'messages',
+  email: 'messages',
+  call: 'calls',
+};
+
+export interface ReviewInput {
+  term: Term;
+  /** Today, YYYY-MM-DD. A past term is measured at its own end. */
+  asOf: string;
+  contacts: Contact[];
+  /** Every interaction, each carrying its `contactId`. */
+  interactions: Interaction[];
+  gatherings: Gathering[];
+  rhythms: Pick<Rhythm, 'id' | 'name'>[];
+  stages: Stage[];
+  nameByUid: Record<string, string | undefined>;
+}
+
+export interface ReviewStats {
+  cohort: number;
+  reached: number;
+  followedUp: number;
+  followUpMedianDays: number | null;
+  steady: number;
+  quiet: number;
+}
+
+export interface WeekLoad {
+  weekStart: string;
+  inPerson: number;
+  messages: number;
+  calls: number;
+  other: number;
+}
+
+export interface BibleStudyWeek {
+  weekStart: string;
+  present: number;
+  meetings: number;
+}
+
+export interface StudentBibleStudy {
+  /** 0 = Sunday … 6 = Saturday, the day that study meets. */
+  weekday: number;
+  attended: number;
+  of: number;
+}
+
+export interface StudentRow {
+  id: string;
+  name: string;
+  stage: string;
+  contacts: number;
+  lastContact: string | null;
+  steady: boolean;
+  /** Days since the last contact, when over 30. */
+  quietDays: number | null;
+  bibleStudy: StudentBibleStudy[];
+}
+
+export interface ServingGroup {
+  /** The names of who serves these students; null when nobody does yet. */
+  label: string | null;
+  rows: StudentRow[];
+}
+
+export interface SemesterReview {
+  term: Term;
+  window: { start: string; end: string };
+  stats: ReviewStats;
+  stageCounts: { label: string | null; count: number }[];
+  weeks: WeekLoad[];
+  bibleStudy: { meetings: number; attendees: number; averagePerMeeting: number | null; weeks: BibleStudyWeek[] };
+  groups: ServingGroup[];
+}
+
+function servingLabel(contact: Contact, nameByUid: Record<string, string | undefined>): string | null {
+  const names = (ids: string[] | undefined) =>
+    [...new Set((ids ?? []).map((uid) => nameByUid[uid]?.trim()).filter((n): n is string => Boolean(n)))].sort();
+  const carers = names(contact.carers);
+  if (carers.length) return carers.join(' & ');
+  const founders = names(contact.founders);
+  if (founders.length) return founders.join(' & ');
+  const creator = (contact.createdBy && nameByUid[contact.createdBy]?.trim()) || contact.createdByName?.trim();
+  return creator || null;
+}
+
+/** The numbers at the top, for one term. Split out so the page can compare
+ *  the term before without building its rows. */
+function termStats(input: ReviewInput, daysByContact: Map<string, string[]>, start: string, end: string, tag: string) {
+  const cohort = input.contacts.filter((c) => (c.tags ?? []).includes(tag));
+  let reached = 0;
+  let steady = 0;
+  let quiet = 0;
+  const followUps: number[] = [];
+  for (const person of cohort) {
+    const all = (daysByContact.get(person.id) ?? []).filter((d) => d <= end);
+    const inWindow = all.filter((d) => d >= start);
+    if (inWindow.length) reached++;
+
+    const first = all[0];
+    if (first && first >= start) {
+      const next = all.find((d) => d > first);
+      if (next) followUps.push(daysBetween(first, next));
+    }
+
+    if (inWindow.length >= 2) {
+      let gap = daysBetween(inWindow[inWindow.length - 1], end);
+      for (let i = 1; i < inWindow.length; i++) gap = Math.max(gap, daysBetween(inWindow[i - 1], inWindow[i]));
+      if (gap <= STEADY_MAX_GAP_DAYS) steady++;
+    }
+
+    const last = all[all.length - 1];
+    if (last && daysBetween(last, end) > QUIET_DAYS) quiet++;
+  }
+  return {
+    cohort,
+    stats: {
+      cohort: cohort.length,
+      reached,
+      followedUp: followUps.length,
+      followUpMedianDays: median(followUps),
+      steady,
+      quiet,
+    } satisfies ReviewStats,
+  };
+}
+
+function contactDays(input: ReviewInput, asOf: string): Map<string, string[]> {
+  const days = new Map<string, string[]>();
+  for (const row of input.interactions) {
+    const day = dayOf(row.dateTime);
+    if (!row.contactId || !day || day > asOf) continue;
+    const list = days.get(row.contactId) ?? [];
+    list.push(day);
+    days.set(row.contactId, list);
+  }
+  for (const list of days.values()) list.sort();
+  return days;
+}
+
+/** Where a term is measured: its own end, or today while it is still running. */
+function measuredEnd(term: Term, asOf: string): string {
+  const { end } = termWindow(term);
+  return asOf < end ? asOf : end;
+}
+
+/** The numbers at the top for any term, e.g. the one before, to compare. */
+export function semesterStats(input: ReviewInput, term: Term): ReviewStats {
+  const days = contactDays(input, input.asOf);
+  return termStats(input, days, termWindow(term).start, measuredEnd(term, input.asOf), termTag(term)).stats;
+}
+
+export function buildSemesterReview(input: ReviewInput): SemesterReview {
+  const { term, asOf } = input;
+  const { start } = termWindow(term);
+  const end = measuredEnd(term, asOf);
+  const tag = termTag(term);
+  const daysByContact = contactDays(input, asOf);
+  const { cohort, stats } = termStats(input, daysByContact, start, end, tag);
+
+  // ── Steps ──
+  const byStage = new Map<string, number>();
+  let noStage = 0;
+  for (const person of cohort) {
+    const stage = person.stage?.trim();
+    if (stage) byStage.set(stage, (byStage.get(stage) ?? 0) + 1);
+    else noStage++;
+  }
+  const ordered = [...input.stages].sort((a, b) => a.order - b.order).map((s) => s.label);
+  const stageCounts: { label: string | null; count: number }[] = ordered
+    .filter((label) => byStage.has(label))
+    .map((label) => ({ label, count: byStage.get(label)! }));
+  for (const [label, count] of byStage) if (!ordered.includes(label)) stageCounts.push({ label, count });
+  if (noStage) stageCounts.push({ label: null, count: noStage });
+
+  // ── Contacts by week and kind, the whole team's ──
+  const weeks: WeekLoad[] = [];
+  const weekIndex = new Map<string, WeekLoad>();
+  for (let week = weekStartOf(start); week <= end; week = addDays(week, 7)) {
+    const entry = { weekStart: week, inPerson: 0, messages: 0, calls: 0, other: 0 };
+    weeks.push(entry);
+    weekIndex.set(week, entry);
+  }
+  for (const row of input.interactions) {
+    const day = dayOf(row.dateTime);
+    if (!day || day < start || day > end) continue;
+    const entry = weekIndex.get(weekStartOf(day));
+    if (entry) entry[KIND_BY_TYPE[row.type ?? ''] ?? 'other']++;
+  }
+
+  // ── Bible study ──
+  const studies = input.gatherings
+    .filter((g) => !g.cancelled && g.attendance !== undefined)
+    .filter((g) => g.date >= start)
+    .filter((g) => end >= g.date)
+    .filter((g) => isBibleStudy(g, input.rhythms))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const attendees = new Set<string>();
+  const bsWeeks = new Map<string, BibleStudyWeek>();
+  const meetingsBySeries = new Map<string, { weekday: number; ids: string[] }>();
+  for (const g of studies) {
+    const present = g.attendance?.present ?? [];
+    present.forEach((id) => attendees.add(id));
+    const week = weekStartOf(g.date);
+    const entry = bsWeeks.get(week) ?? { weekStart: week, present: 0, meetings: 0 };
+    entry.present += present.length;
+    entry.meetings++;
+    bsWeeks.set(week, entry);
+    const key = g.rhythmId ?? `once-${weekdayOf(g.date)}`;
+    const series = meetingsBySeries.get(key) ?? { weekday: weekdayOf(g.date), ids: [] };
+    series.ids.push(g.id);
+    meetingsBySeries.set(key, series);
+  }
+  const presentTotal = studies.reduce((sum, g) => sum + (g.attendance?.present.length ?? 0), 0);
+  const presentAt = new Map<string, Set<string>>();
+  for (const g of studies) {
+    for (const id of g.attendance?.present ?? []) {
+      const set = presentAt.get(id) ?? new Set<string>();
+      set.add(g.id);
+      presentAt.set(id, set);
+    }
+  }
+
+  // ── Students, by who serves them ──
+  const groupMap = new Map<string | null, StudentRow[]>();
+  for (const person of input.contacts) {
+    if (person.isStudent !== true) continue;
+    const all = (daysByContact.get(person.id) ?? []).filter((d) => d <= end);
+    const inWindow = all.filter((d) => d >= start);
+    const went = presentAt.get(person.id);
+    const tagged = (person.tags ?? []).includes(tag);
+    if (!tagged && !inWindow.length && !went) continue;
+
+    let steady = false;
+    if (inWindow.length >= 2) {
+      let gap = daysBetween(inWindow[inWindow.length - 1], end);
+      for (let i = 1; i < inWindow.length; i++) gap = Math.max(gap, daysBetween(inWindow[i - 1], inWindow[i]));
+      steady = gap <= STEADY_MAX_GAP_DAYS;
+    }
+    const last = all[all.length - 1] ?? null;
+    const since = last ? daysBetween(last, end) : null;
+    const bibleStudy: StudentBibleStudy[] = [];
+    if (went) {
+      for (const series of meetingsBySeries.values()) {
+        const attended = series.ids.filter((id) => went.has(id)).length;
+        if (attended) bibleStudy.push({ weekday: series.weekday, attended, of: series.ids.length });
+      }
+      bibleStudy.sort((a, b) => a.weekday - b.weekday);
+    }
+
+    const label = servingLabel(person, input.nameByUid);
+    const rows = groupMap.get(label) ?? [];
+    rows.push({
+      id: person.id,
+      name: person.name,
+      stage: person.stage ?? '',
+      contacts: inWindow.length,
+      lastContact: last,
+      steady,
+      quietDays: since !== null && since > QUIET_DAYS ? since : null,
+      bibleStudy,
+    });
+    groupMap.set(label, rows);
+  }
+  const groups: ServingGroup[] = [...groupMap.entries()]
+    .map(([label, rows]) => ({
+      label,
+      rows: rows.sort((a, b) => b.contacts - a.contacts || a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) => {
+      if (a.label === null) return 1;
+      if (b.label === null) return -1;
+      return b.rows.length - a.rows.length || a.label.localeCompare(b.label);
+    });
+
+  return {
+    term,
+    window: { start, end },
+    stats,
+    stageCounts,
+    weeks,
+    bibleStudy: {
+      meetings: studies.length,
+      attendees: attendees.size,
+      averagePerMeeting: studies.length ? Math.round((presentTotal / studies.length) * 10) / 10 : null,
+      weeks: [...bsWeeks.values()],
+    },
+    groups,
+  };
+}
+
+export interface ReviewNote {
+  burden: string;
+  howItWent: string;
+}
+
+/** The Board page a review freezes into: the numbers, then each student under
+ *  who serves them with the burden and how it went. `t` resolves the page's
+ *  words, so the snapshot reads in the app's language. */
+export function reviewMarkdown(
+  review: SemesterReview,
+  notes: Record<string, ReviewNote | undefined>,
+  t: (key: string) => string,
+): string {
+  const { stats } = review;
+  const label = termLabel(review.term);
+  const lines: string[] = [
+    `# ${t('semester_review.board_title').replace('{term}', label)}`,
+    '',
+    `- ${t('semester_review.stat_reached')}: ${stats.reached} / ${stats.cohort}`,
+    `- ${t('semester_review.stat_followed_up')}: ${stats.followedUp}`,
+    `- ${t('semester_review.stat_steady')}: ${stats.steady}`,
+    `- ${t('semester_review.stat_quiet')}: ${stats.quiet}`,
+    `- ${t('semester_review.bible_study')}: ${review.bibleStudy.meetings} · ${review.bibleStudy.attendees}`,
+    '',
+  ];
+  for (const group of review.groups) {
+    lines.push(`## ${group.label ?? t('semester_review.nobody_yet')}`, '');
+    for (const row of group.rows) {
+      const note = notes[row.id];
+      const facts = [row.stage, `${t('semester_review.contacts')}: ${row.contacts}`];
+      for (const bs of row.bibleStudy) facts.push(`${t('semester_review.bible_study')}: ${bs.attended}/${bs.of}`);
+      lines.push(`**${row.name}** · ${facts.filter(Boolean).join(' · ')}`, '');
+      if (note?.burden.trim()) lines.push(`- ${t('semester_review.burden')}: ${note.burden.trim()}`);
+      if (note?.howItWent.trim()) lines.push(`- ${t('semester_review.how_it_went')}: ${note.howItWent.trim()}`);
+      if (note?.burden.trim() || note?.howItWent.trim()) lines.push('');
+    }
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
+}

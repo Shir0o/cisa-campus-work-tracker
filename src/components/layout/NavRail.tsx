@@ -16,6 +16,7 @@ import {
   StickyNote,
   MessageCircleQuestion,
   ExternalLink,
+  GraduationCap,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -36,6 +37,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/': Sunrise,
   '/directory': Contact,
   '/history': HistoryIcon,
+  '/semester-review': GraduationCap,
   '/attendance': CalendarCheck,
   '/prayer': HeartHandshake,
   '/answered': Sun,
