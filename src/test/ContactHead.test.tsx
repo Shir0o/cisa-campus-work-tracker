@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import ContactHead, { type ContactHeaderModel, type ContactHeaderActions } from '../components/contact/ContactHead';
 import type { Contact, Stage } from '../types';
@@ -50,6 +50,22 @@ describe('ContactHead', () => {
     onOpenPrayers: vi.fn(),
     onOpenConversation: vi.fn(),
     onRemindMe: vi.fn(),
+  });
+
+  it('keeps the contact-kind chevron inside its gray chip', () => {
+    render(
+      <ContactHead
+        model={defaultModel}
+        actions={createActions()}
+        isMobile={false}
+        isEditing={false}
+      />
+    );
+
+    const edit = screen.getByTestId('kind-chip-edit');
+    expect(within(edit).getByTestId('kind-chip')).toContainElement(
+      within(edit).getByTestId('kind-chip-chevron')
+    );
   });
 
   it('renders header details using consolidated ContactHeaderModel', () => {
