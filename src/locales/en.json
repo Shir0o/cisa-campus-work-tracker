@@ -1439,7 +1439,10 @@
       "close_drawer": "Close {thread}",
       "change_creator": "Change creator",
       "reassign_creator": "Reassign creator",
-      "select_creator": "Select new creator..."
+      "select_creator": "Select new creator...",
+      "stage_suggestion": "Move to {stage}? {reason}.",
+      "stage_suggestion_move": "Move",
+      "stage_suggestion_dismiss": "Dismiss"
     },
     "before": "Before:",
     "after": "After:",

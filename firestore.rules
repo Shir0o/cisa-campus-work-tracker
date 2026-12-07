@@ -461,6 +461,10 @@ service cloud.firestore {
             'instagram', 'howHeard', 'interests', 'prayerRequest', 'attendance',
             'lastSeen', 'avatar', 'hasNewActivity', 'storyMessageIds', 'teamPrayer',
             'lastContactedBy', 'lastContactedById', 'lastContactedDate', 'reachedAt',
+            // Stage auto-move (Dec 2026): dismissing a Group / Church meeting
+            // suggestion clears it and remembers the step. The suggestion and
+            // `stageAuto` themselves are written by the Cloud Function.
+            'stageSuggestion', 'stageSuggestionDismissed',
             'updatedAt', 'updatedBy', 'updatedByName'
           ]) ||
 
