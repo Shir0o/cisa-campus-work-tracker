@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
-  Download,
   Mail,
   Trash2,
   CalendarDays,
@@ -210,8 +209,8 @@ export default function Attendance() {
   }, []);
 
   // Everything this page hands out — rosters, the missed list, the walk-in
-  // picker, the CSV, and the door into a person's detail page — runs off
-  // `contacts`. Scope it through the same guard Directory uses, so reaching
+  // picker, and the door into a person's detail page — runs off `contacts`.
+  // Scope it through the same guard Directory uses, so reaching
   // Gatherings can never become a way to read the whole contact database.
   const staffId = effectiveUserId || user?.uid;
   const contacts = useMemo(
@@ -224,30 +223,6 @@ export default function Attendance() {
   const events = useMemo(() => hydrateGatherings(rawEvents, contacts), [rawEvents, contacts]);
 
   const rhythmsById = useMemo(() => new Map(rhythms.map((r) => [r.id, r])), [rhythms]);
-
-  const handleExport = () => {
-    if (contacts.length === 0 || events.length === 0) return;
-
-    const headers = [t('attendance.csv_name'), ...events.map((e) => `${e.name} (${e.date})`)];
-    const rows = contacts.map((c) => [
-      c.name,
-      ...events.map((e) =>
-        isContactPresent(e, c.id) ? t('attendance.present') : explicitlyAbsent(e, c.id) ? t('attendance.absent') : t('attendance.none'),
-      ),
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    const url = URL.createObjectURL(blob);
-    link.setAttribute('href', url);
-    link.setAttribute('download', `attendance_report_${format(new Date(), 'yyyy-MM-dd')}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
 
   const handleDeleteEvent = async (eventId: string, eventName: string) => {
     if (
@@ -590,12 +565,6 @@ export default function Attendance() {
                 </button>
               </>
             )}
-            <button
-              onClick={handleExport}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-outline-variant text-xs font-medium text-on-surface-variant hover:bg-surface-variant transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" /> {t('attendance.export', 'Export')}
-            </button>
           </div>
         </header>
 
