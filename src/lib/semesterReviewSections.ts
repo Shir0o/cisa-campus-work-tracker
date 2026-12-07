@@ -101,6 +101,12 @@ export interface SectionInput {
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
+/** Whether an ISO day falls between two others, both included. */
+function between(day: string, from: string, to: string): boolean {
+  if (day < from) return false;
+  return day <= to;
+}
+
 export function buildSectionFacts(input: SectionInput): SectionFacts {
   const { start, end } = input.window;
   const contactById = new Map(input.contacts.map((c) => [c.id, c]));
@@ -108,7 +114,10 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
 
   // ── Coordination: the rhythms running this term ──
   const schedule: ScheduleItem[] = input.rhythms
-    .filter((r) => (!r.termStart || r.termStart <= end) && (!r.termEnd || r.termEnd >= start))
+    .filter((r) => {
+      const startsInTime = !r.termStart || r.termStart <= end;
+      return startsInTime && (!r.termEnd || r.termEnd >= start);
+    })
     .map((r) => ({
       id: r.id,
       name: r.name,
@@ -153,7 +162,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   // ── Contacts this term, for the Trainees and the community saints ──
   const inWindow = input.interactions
     .map((row) => ({ row, day: dayOf(row.dateTime) }))
-    .filter(({ day }) => day && day >= start && day <= end)
+    .filter(({ day }) => Boolean(day) && between(day, start, end))
     .sort((a, b) => a.day.localeCompare(b.day));
   const itemOf = (row: Interaction, day: string): ContactItem => ({
     id: row.id,
