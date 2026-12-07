@@ -26,6 +26,10 @@ import {
 } from 'firebase/auth';
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../../types';
 import type { ReviewNote } from '../semesterReview';
+import { isSectionKey, type SectionKey } from '../semesterReviewSections';
+
+/** The most a section's notes may hold; the rules allow the same. */
+export const SECTION_NOTES_MAX = 20000;
 
 /** Every interaction across every person, each with its `contactId`. */
 export function allInteractionsQuery(database: Firestore) {
@@ -273,4 +277,61 @@ export async function readSheetTab(sheet: string, tab: string, token: string): P
   }
   const data = await response.json();
   return ((data.values ?? []) as unknown[][]).map((row) => row.map((cell) => String(cell ?? '')));
+}
+
+/** The team's notes on the doc's other sections for one term, keyed by
+ *  section, live. */
+export function subscribeReviewSections(
+  database: Firestore,
+  termId: string,
+  cb: (sections: Partial<Record<SectionKey, string>>) => void,
+  onError?: (e: unknown) => void,
+): () => void {
+  return onSnapshot(
+    collection(database, 'semester_reviews', termId, 'sections'),
+    (snap) => {
+      const sections: Partial<Record<SectionKey, string>> = {};
+      for (const d of snap.docs) {
+        if (isSectionKey(d.id)) sections[d.id] = String(d.data().notes ?? '');
+      }
+      cb(sections);
+    },
+    (e) => (onError ? onError(e) : console.error('semester review sections subscription error', e)),
+  );
+}
+
+export async function saveReviewSection(
+  database: Firestore,
+  termId: string,
+  key: SectionKey,
+  notes: string,
+  by: { uid: string; name?: string | null },
+): Promise<void> {
+  await setDoc(doc(database, 'semester_reviews', termId, 'sections', key), {
+    notes: notes.slice(0, SECTION_NOTES_MAX),
+    updatedAt: serverTimestamp(),
+    updatedBy: by.uid,
+    ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
+  });
+}
+
+/** Brings an older review page's sections into a term. The caller passes only
+ *  sections the term has no notes for yet. */
+export async function importReviewSections(
+  database: Firestore,
+  termId: string,
+  sections: Partial<Record<SectionKey, string>>,
+  by: { uid: string; name?: string | null },
+): Promise<void> {
+  const batch = writeBatch(database);
+  for (const [key, notes] of Object.entries(sections)) {
+    if (!isSectionKey(key) || !notes?.trim()) continue;
+    batch.set(doc(database, 'semester_reviews', termId, 'sections', key), {
+      notes: notes.slice(0, SECTION_NOTES_MAX),
+      updatedAt: serverTimestamp(),
+      updatedBy: by.uid,
+      ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
+    });
+  }
+  await batch.commit();
 }

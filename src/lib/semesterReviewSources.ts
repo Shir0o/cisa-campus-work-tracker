@@ -116,7 +116,7 @@ export function sheetDay(cell: string): string {
 }
 
 export interface SheetAttendance {
-  /** One Bible study occasion per date, shaped like the tracker's own, so the
+  /** One occasion per event per date, shaped like the tracker's own, so the
    *  review counts them the same way. A member matched to a person is their
    *  id; anyone else is `sheet:<name>` and still counts toward the totals. */
   gatherings: Gathering[];
@@ -124,13 +124,16 @@ export interface SheetAttendance {
   unmatched: string[];
 }
 
-/** Bible study attendance from the Attendance sheet's clean log, whose first
- *  row is the header (Meeting Date, Event, Member, Present). A member marked
- *  present on any of their rows that day counts once. */
-export function sheetBibleStudies(
+/** Attendance from the Attendance sheet's clean log, whose first row is the
+ *  header (Meeting Date, Event, Member, Present): one occasion per event per
+ *  date, named for the event. A member marked present on any of their rows
+ *  for that event that day counts once. `only` keeps the events it matches. */
+export function sheetGatherings(
   rows: string[][],
   people: Pick<Contact, 'id' | 'name' | 'isStudent'>[],
+  only?: RegExp | ((event: string) => boolean),
 ): SheetAttendance {
+  const keep = (event: string) => !only || (typeof only === 'function' ? only(event) : only.test(event));
   const header = (rows[0] ?? []).map((h) => normalizeName(String(h)));
   const col = (name: string, fallback: number) => {
     const index = header.indexOf(name);
@@ -141,35 +144,37 @@ export function sheetBibleStudies(
   const memberCol = col('member', 2);
   const presentCol = col('present', 3);
 
-  const byDay = new Map<string, Set<string>>();
+  const byOccasion = new Map<string, { event: string; day: string; present: Set<string> }>();
   const unmatched = new Set<string>();
   const idByName = new Map<string, string>();
   for (const row of rows.slice(1)) {
-    if (!/bible\s*study/i.test(String(row[eventCol] ?? ''))) continue;
+    const event = String(row[eventCol] ?? '').trim();
+    if (!event || !keep(event)) continue;
     const day = sheetDay(String(row[dateCol] ?? ''));
     if (!day) continue;
-    const present = byDay.get(day) ?? new Set<string>();
-    byDay.set(day, present);
+    const key = `${event.toLowerCase()}|${day}`;
+    const occasion = byOccasion.get(key) ?? { event, day, present: new Set<string>() };
+    byOccasion.set(key, occasion);
     const mark = String(row[presentCol] ?? '').trim().toLowerCase();
     if (!['1', 'true', 'yes', 'x', 'present'].includes(mark)) continue;
     const member = String(row[memberCol] ?? '').trim();
-    const key = normalizeName(member);
-    if (!key) continue;
-    if (!idByName.has(key)) {
+    const nameKey = normalizeName(member);
+    if (!nameKey) continue;
+    if (!idByName.has(nameKey)) {
       const id = matchPerson(member, people);
-      idByName.set(key, id ?? `sheet:${member}`);
+      idByName.set(nameKey, id ?? `sheet:${member}`);
       if (!id) unmatched.add(member);
     }
-    present.add(idByName.get(key)!);
+    occasion.present.add(idByName.get(nameKey)!);
   }
 
-  const gatherings = [...byDay.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+  const gatherings = [...byOccasion.values()]
+    .sort((a, b) => a.day.localeCompare(b.day) || a.event.localeCompare(b.event))
     .map(
-      ([day, present], order) =>
+      ({ event, day, present }, order) =>
         ({
-          id: `sheet-${day}`,
-          name: 'Bible Study',
+          id: `sheet-${event.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${day}`,
+          name: event,
           date: day,
           order,
           createdAt: day,
@@ -177,4 +182,12 @@ export function sheetBibleStudies(
         }) as unknown as Gathering,
     );
   return { gatherings, unmatched: [...unmatched].sort() };
+}
+
+/** Bible study attendance alone, by the team's rule for the students. */
+export function sheetBibleStudies(
+  rows: string[][],
+  people: Pick<Contact, 'id' | 'name' | 'isStudent'>[],
+): SheetAttendance {
+  return sheetGatherings(rows, people, /bible\s*study/i);
 }

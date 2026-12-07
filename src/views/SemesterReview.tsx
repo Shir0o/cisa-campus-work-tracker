@@ -36,12 +36,21 @@ import {
   saveReviewSettings,
   subscribeReviewList,
   subscribeReviewNotes,
+  subscribeReviewSections,
   subscribeReviewSettings,
   type ReviewData,
   type ReviewList,
   type ReviewSettings,
 } from '../lib/data/semesterReview';
-import { normalizeName, sheetBibleStudies } from '../lib/semesterReviewSources';
+import { normalizeName, sheetGatherings } from '../lib/semesterReviewSources';
+import {
+  buildSectionFacts,
+  fullReviewMarkdown,
+  meetingArea,
+  SECTION_KEYS,
+  type SectionKey,
+} from '../lib/semesterReviewSections';
+import { ImportPastSections, ReviewSection } from '../components/semesterReview/ReviewSections';
 import ReviewDetail, { KIND_KEY, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
 import AttendanceSource, { type SheetState } from '../components/semesterReview/AttendanceSource';
 import ImportPastReview from '../components/semesterReview/ImportPastReview';
@@ -99,6 +108,7 @@ export default function SemesterReview() {
   const [listFor, setListFor] = useState<{ termId: string; list: ReviewList } | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
+  const [sections, setSections] = useState<Record<string, Partial<Record<SectionKey, string>>>>({});
   const users = useTeamUsers(true);
   const by = user ? { uid: user.uid, name: effectiveUserName } : null;
 
@@ -171,11 +181,32 @@ export default function SemesterReview() {
     return () => stops.forEach((stop) => stop());
   }, [lastTerm, termBefore]);
 
+  // The doc's other sections, this term's and last term's beside them.
+  useEffect(() => {
+    const keys = [id, termId(lastTerm), termId(termBefore)];
+    const stops = keys.map((key) =>
+      subscribeReviewSections(
+        db,
+        key,
+        (got) => setSections((current) => ({ ...current, [key]: got })),
+        () => setSections((current) => ({ ...current, [key]: {} })),
+      ),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [id, lastTerm, termBefore]);
+
   const fullTimers = useMemo(
     () => new Set(users.filter((u) => u.role === 'admin' && u.approved !== false).map((u) => u.uid)),
     [users],
   );
-  const trainees = useMemo(() => users.filter((u) => u.role === 'manager' && u.approved !== false).length, [users]);
+  const traineeUsers = useMemo(
+    () =>
+      users
+        .filter((u) => u.role === 'manager' && u.approved !== false)
+        .map((u) => ({ uid: u.uid, name: u.displayName || u.email || u.uid })),
+    [users],
+  );
+  const trainees = traineeUsers.length;
 
   const nameByUid = useMemo(() => {
     const map: Record<string, string> = {};
@@ -190,7 +221,7 @@ export default function SemesterReview() {
   const { review, before } = useMemo(() => {
     if (!data) return { review: null, before: null };
     // The sheet stands in for the tracker's gatherings once it has been read;
-    // only Bible study is counted from either.
+    // the students' attendance counts only Bible study from either.
     const gatherings = sheetStudies ?? data.gatherings;
     const input = {
       ...data,
@@ -210,7 +241,9 @@ export default function SemesterReview() {
     try {
       const token = await requestSheetsToken(auth);
       const rows = await readSheetTab(settings.attendanceSheet, settings.attendanceTab, token);
-      const read = sheetBibleStudies(rows, data.contacts);
+      // Every campus and church life meeting, for the sections below; hall
+      // cleaning and the other services stay out.
+      const read = sheetGatherings(rows, data.contacts, (event) => meetingArea(event) !== null);
       setSheetStudies(read.gatherings);
       setSheetState({ status: 'read', at: new Date(), unmatched: read.unmatched });
     } catch (e) {
@@ -245,11 +278,28 @@ export default function SemesterReview() {
     [review],
   );
 
+  const facts = useMemo(() => {
+    if (!data || !review) return null;
+    return buildSectionFacts({
+      window: review.window,
+      contacts: data.contacts,
+      interactions: data.interactions,
+      gatherings: sheetStudies ?? data.gatherings,
+      rhythms: data.rhythms,
+      trainees: traineeUsers,
+      nameByUid,
+      studentIds: listedIds,
+    });
+  }, [data, review, sheetStudies, traineeUsers, nameByUid, listedIds]);
+  const sectionNotes = sections[id] ?? {};
+
   const freeze = async () => {
     if (!review || !user) return;
     setFreezeState('working');
     try {
-      const md = reviewMarkdown(review, notes, (key) => t(key));
+      const md = facts
+        ? fullReviewMarkdown(review, notes, facts, sectionNotes, (key) => t(key))
+        : reviewMarkdown(review, notes, (key) => t(key));
       const title = fill(t('semester_review.board_title'), { term: termLabel(term) });
       const docId = await freezeReviewToBoard(db, { date: today, title, md }, { uid: user.uid, name: effectiveUserName });
       setFreezeState({ docId });
@@ -263,6 +313,23 @@ export default function SemesterReview() {
     ? review.groups.filter((g) => filter === 'all' || g.label === filter)
     : [];
   const showDetail = (content: ReviewDetailContent) => setDetail(content);
+  const section = (key: SectionKey) =>
+    review &&
+    facts && (
+      <ReviewSection
+        key={key}
+        sectionKey={key}
+        term={term}
+        lastTerm={lastTerm}
+        facts={facts}
+        review={review}
+        notes={sectionNotes[key]}
+        lastNotes={sections[termId(lastTerm)]?.[key]}
+        team={{ fullTimers: fullTimers.size, trainees }}
+        by={by}
+        onShow={showDetail}
+      />
+    );
 
   return (
     <PageContainer>
@@ -383,6 +450,8 @@ export default function SemesterReview() {
             <BibleStudyChart review={review} onShow={showDetail} />
           </div>
 
+          <div className="mb-8">{section('coordination')}</div>
+
           <section aria-labelledby="semester-review-students">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <h2 id="semester-review-students" className="text-xl font-semibold text-on-surface">
@@ -472,10 +541,17 @@ export default function SemesterReview() {
             )}
           </section>
 
+          <div className="mt-8 space-y-6">{SECTION_KEYS.filter((key) => key !== 'coordination').map(section)}</div>
+
           <ImportPastReview
             terms={[lastTerm, termBefore, term]}
             contacts={data?.contacts ?? []}
             notesFor={(key) => (key === id ? notes : pastNotes[key] ?? null)}
+            by={by}
+          />
+          <ImportPastSections
+            terms={[lastTerm, termBefore, term]}
+            notesFor={(key) => sections[key] ?? null}
             by={by}
           />
         </>
