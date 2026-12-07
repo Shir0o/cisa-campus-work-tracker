@@ -32,21 +32,16 @@ vi.mock('firebase/firestore', async (importOriginal) => ({
 
 const saveReviewNote = vi.fn().mockResolvedValue(undefined);
 const saveReviewList = vi.fn().mockResolvedValue(undefined);
-const importReviewNotes = vi.fn().mockResolvedValue(undefined);
-const saveReviewSection = vi.fn().mockResolvedValue(undefined);
-const importReviewSections = vi.fn().mockResolvedValue(undefined);
+// A review page the team wrote on the Board last term, before the app kept
+// notes: Ola's burden comes from it into her history with no button.
+const lastTerm = previousTerm(termForDay(todayISO()));
+const lastShort = `${lastTerm.season === 'fall' ? 'F' : 'S'}${String(lastTerm.year).slice(2)}`;
 const boardPages = [
   {
     id: 'old-review',
-    date: '2026-06-16',
-    title: 'Team review - College students',
+    date: termWindow(lastTerm).start,
+    title: `SA Team Review ${lastShort} - College Students`,
     md: '## Kevin\n\n**Ola P**\n\n- Transferring\n- **Burden**: come to Bible study\n',
-  },
-  {
-    id: 'old-learnings',
-    date: '2026-06-20',
-    title: 'Team review - Learnings',
-    md: '1. **Coordination**\n   - Plan on Mondays\n2. **College students**\n   - see the other page\n3. **Campus**\n   - More singing\n',
   },
 ];
 const freezeReviewToBoard = vi.fn().mockResolvedValue('page-1');
@@ -89,23 +84,11 @@ vi.mock('../lib/data/semesterReview', () => ({
     }
     return () => {};
   }),
-  subscribeReviewSections: vi.fn((_db, termKey: string, cb) => {
-    const now = termForDay(todayISO());
-    const last = previousTerm(now);
-    if (termKey === `${now.season}-${now.year}`) cb({ campus: 'Singing went well' });
-    else if (termKey === `${last.season}-${last.year}`) cb({ coordination: 'Plan on Mondays' });
-    else cb({});
-    return () => {};
-  }),
-  saveReviewSection: (...args: unknown[]) => saveReviewSection(...args),
-  importReviewSections: (...args: unknown[]) => importReviewSections(...args),
-  SECTION_NOTES_MAX: 20000,
   subscribeReviewList: vi.fn((_db, _termId, cb) => {
     cb({ added: [], removed: [] });
     return () => {};
   }),
   saveReviewList: (...args: unknown[]) => saveReviewList(...args),
-  importReviewNotes: (...args: unknown[]) => importReviewNotes(...args),
   saveReviewNote: (...args: unknown[]) => saveReviewNote(...args),
   freezeReviewToBoard: (...args: unknown[]) => freezeReviewToBoard(...args),
 }));
@@ -118,28 +101,54 @@ function renderPage() {
   );
 }
 
+async function openAll() {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Open all' }));
+}
+
+const openStudent = (name: string) => {
+  const line = screen.getAllByTestId('semester-student-line').find((el) => el.textContent?.includes(name))!;
+  fireEvent.click(within(line).getByRole('button'));
+  return screen.getAllByTestId('semester-student').find((el) => el.textContent?.includes(name))!;
+};
+
 describe('Semester review page', () => {
   beforeEach(() => {
     saveReviewNote.mockClear();
     saveReviewList.mockClear();
     freezeReviewToBoard.mockClear();
-    saveReviewSection.mockClear();
-    importReviewSections.mockClear();
     notesCallback = null;
   });
 
-  it('shows the numbers and each student under who serves them, with the saved burden', async () => {
+  it('opens folded, and Open all shows the numbers and each Full-timer\'s students', async () => {
     renderPage();
-    expect(await screen.findByText('Sam Rivera')).toBeInTheDocument();
+    const openAllButton = await screen.findByRole('button', { name: 'Open all' });
+    expect(screen.getByTestId('semester-fold-students')).toHaveTextContent('2 students · 1 written so far');
+    expect(screen.queryByTestId('semester-stat-reached')).toBeNull();
+    expect(screen.queryByText('Sam Rivera')).toBeNull();
+    fireEvent.click(openAllButton);
     // Everyone reached counts, the Trainee's student too.
     expect(within(screen.getByTestId('semester-stat-reached')).getByText('2')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kevin' })).toBeInTheDocument();
-    expect(screen.getByDisplayValue('Read John')).toBeInTheDocument();
+    expect(screen.getByText('Sam Rivera')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fold all' }));
+    expect(screen.queryByText('Sam Rivera')).toBeNull();
+  });
+
+  it('opens one section and one Full-timer\'s group at a time', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /^Students/ , expanded: false }));
+    expect(screen.queryByText('Sam Rivera')).toBeNull();
+    const kevin = screen.getAllByTestId('semester-group').find((el) => el.textContent?.includes('Kevin'))!;
+    expect(kevin).toHaveTextContent('1 of 1 written');
+    fireEvent.click(within(kevin).getByRole('button', { expanded: false }));
+    expect(screen.getByText('Sam Rivera')).toBeInTheDocument();
+    expect(screen.queryByTestId('semester-stat-reached')).toBeNull();
   });
 
   it('offers only the semester now and the one before', async () => {
     renderPage();
-    await screen.findByText('Sam Rivera');
+    await screen.findByRole('button', { name: 'Open all' });
     const now = termForDay(todayISO());
     const before = previousTerm(now);
     expect(screen.getByRole('button', { name: termLabel(now) })).toBeInTheDocument();
@@ -148,9 +157,9 @@ describe('Semester review page', () => {
   });
 
   it('saves an edited note when the box loses focus', async () => {
-    renderPage();
-    await screen.findByText('Sam Rivera');
-    const sam = screen.getAllByTestId('semester-student').find((el) => el.textContent?.includes('Sam Rivera'))!;
+    await openAll();
+    const sam = openStudent('Sam Rivera');
+    expect(within(sam).getByDisplayValue('Read John')).toBeInTheDocument();
     const box = within(sam).getByPlaceholderText("How last semester's burden went");
     fireEvent.change(box, { target: { value: 'Came every week' } });
     fireEvent.blur(box);
@@ -162,9 +171,9 @@ describe('Semester review page', () => {
     expect(notesCallback).not.toBeNull();
   });
 
-  it('freezes to the Board only after the confirm, and links the new page', async () => {
+  it('freezes the students to the Board only after the confirm, and links the new page', async () => {
     renderPage();
-    await screen.findByText('Sam Rivera');
+    await screen.findByRole('button', { name: 'Open all' });
     fireEvent.click(screen.getByRole('button', { name: /Freeze to Board/ }));
     expect(freezeReviewToBoard).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Freeze it' }));
@@ -172,142 +181,83 @@ describe('Semester review page', () => {
     const [, page] = freezeReviewToBoard.mock.calls[0];
     expect(page.md).toContain('Sam Rivera');
     expect(page.md).toContain('Read John');
-    // The doc's other sections go with it, in the doc's order.
-    expect(page.md).toContain('## Coordination');
-    expect(page.md).toContain('Singing went well');
-    expect(page.md.indexOf('## Coordination')).toBeLessThan(page.md.indexOf('Sam Rivera'));
-    expect(page.md.indexOf('Sam Rivera')).toBeLessThan(page.md.indexOf('## Campus'));
+    // The other sections are written on Coordination notes now.
+    expect(page.md).not.toContain('## Coordination');
     expect(await screen.findByRole('link', { name: 'Open the page' })).toHaveAttribute(
       'href',
       '/coordination?focusDoc=page-1',
     );
   });
 
-  it('lists only Full-timers\' students, with no one yet as its own group, and shows last semester\'s burden', async () => {
-    renderPage();
-    await screen.findByText('Sam Rivera');
+  it('lists only Full-timers\' students, with no one yet as its own group, and the rest off the list', async () => {
+    await openAll();
     expect(screen.getByText('Ola Penn')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Not helped by anyone yet' })).toBeInTheDocument();
     // Reached only by a Trainee: off the list, but offered to add.
-    expect(screen.getAllByTestId('semester-student').map((el) => el.textContent)).not.toEqual(
+    expect(screen.getAllByTestId('semester-student-line').map((el) => el.textContent)).not.toEqual(
       expect.arrayContaining([expect.stringContaining('Tia Moss')]),
     );
     expect(screen.getByText(/Served only by Trainees or others \(1\)/)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Trina' })).not.toBeInTheDocument();
-    expect(screen.getByText('Come to Bible study')).toBeInTheDocument();
   });
 
-  it('adds and takes off students by hand', async () => {
+  it('brings in each student\'s history by itself: the app\'s notes, then the Board\'s review pages', async () => {
+    await openAll();
+    const sam = openStudent('Sam Rivera');
+    expect(within(within(sam).getByTestId('semester-history')).getByText('Come to Bible study')).toBeInTheDocument();
+    expect(within(sam).getByTestId('semester-history')).toHaveTextContent('this app');
+
+    // Ola's line already shows what last term's Board page said about her.
+    const olaLine = await waitFor(() => {
+      const line = screen.getAllByTestId('semester-student-line').find((el) => el.textContent?.includes('Ola Penn'))!;
+      expect(line).toHaveTextContent(`${lastShort}: come to Bible study`);
+      return line;
+    });
+    fireEvent.click(within(olaLine).getByRole('button'));
+    const ola = screen.getAllByTestId('semester-student').find((el) => el.textContent?.includes('Ola Penn'))!;
+    const history = within(ola).getByTestId('semester-history');
+    expect(within(history).getByRole('link', { name: `Board: SA Team Review ${lastShort} - College Students` })).toHaveAttribute(
+      'href',
+      '/coordination?focusDoc=old-review',
+    );
+    expect(history).toHaveTextContent('- Transferring');
+    // Nothing to press to bring it in.
+    expect(screen.queryByText(/Bring in/)).toBeNull();
+  });
+
+  it('adds a student from the Students header, and takes one off', async () => {
     renderPage();
-    await screen.findByText('Sam Rivera');
-    fireEvent.click(screen.getByRole('button', { name: /Add a student/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add student' }));
     fireEvent.change(screen.getByLabelText('Search people by name'), { target: { value: 'uma' } });
     fireEvent.click(within(screen.getByTestId('semester-add-student')).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(1));
     expect(saveReviewList.mock.calls[0][2]).toEqual({ added: ['p4'], removed: [] });
 
-    const sam = screen.getAllByTestId('semester-student').find((el) => el.textContent?.includes('Sam Rivera'))!;
+    // Adding opened Students; Kevin's group still starts folded.
+    const kevin = screen.getAllByTestId('semester-group').find((el) => el.textContent?.includes('Kevin'))!;
+    fireEvent.click(within(kevin).getByRole('button', { expanded: false }));
+    const sam = openStudent('Sam Rivera');
     fireEvent.click(within(sam).getByRole('button', { name: /Take off the list/ }));
     await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(2));
     expect(saveReviewList.mock.calls[1][2]).toEqual({ added: [], removed: ['s1'] });
   });
 
-  it('brings burdens in from a past review page into last semester', async () => {
-    renderPage();
-    await screen.findByText('Sam Rivera');
-    const panel = screen.getByTestId('import-past-review');
-    const pageSelect = await within(panel).findByRole('combobox', { name: 'Board page' });
-    await within(panel).findByRole('option', { name: /Team review - College students/ });
-    fireEvent.change(pageSelect, { target: { value: 'old-review' } });
-    expect(within(panel).getByRole('combobox', { name: 'Who this is: Ola P' })).toHaveValue('s3');
-    fireEvent.click(within(panel).getByRole('button', { name: 'Bring in 1' }));
-    await waitFor(() => expect(importReviewNotes).toHaveBeenCalledTimes(1));
-    const [, termKey, entries] = importReviewNotes.mock.calls[0];
-    const last = previousTerm(termForDay(todayISO()));
-    expect(termKey).toBe(`${last.season}-${last.year}`);
-    expect(entries).toEqual([
-      { contactId: 's3', note: { burden: 'come to Bible study', howItWent: '- Transferring', teamNotes: '' } },
-    ]);
-  });
-
-  it('shows who a number counts and the contacts behind a week', async () => {
-    renderPage();
-    await screen.findByText('Sam Rivera');
+  it('shows who a number counts, under who serves them, with how it compares', async () => {
+    await openAll();
     fireEvent.click(screen.getByTestId('semester-stat-reached'));
     const detail = await screen.findByTestId('semester-detail');
     expect(within(detail).getByText('Sam Rivera')).toBeInTheDocument();
     expect(within(detail).getByText('Tia Moss')).toBeInTheDocument();
+    expect(within(detail).getByRole('heading', { name: /Kevin/ })).toBeInTheDocument();
+    expect(within(detail).getByTestId('semester-detail-summary')).toHaveTextContent(`vs ${termLabel(lastTerm)}`);
   });
 
-  it('shows each section with what the app knows and the team\'s notes', async () => {
+  it('points to where the other sections and the trainee numbers live now', async () => {
     renderPage();
-    await screen.findByText('Sam Rivera');
-    const coordination = screen.getByTestId('semester-section-coordination');
-    expect(within(coordination).getByText('Bible Study')).toBeInTheDocument();
-    expect(within(coordination).getByText(/Library/)).toBeInTheDocument();
-    const campus = screen.getByTestId('semester-section-campus');
-    expect(within(campus).getByDisplayValue('Singing went well')).toBeInTheDocument();
-    // Hall cleaning is a service, not a meeting of the campus or church life.
-    expect(screen.queryByText(/Hall cleaning/)).not.toBeInTheDocument();
-    fireEvent.click(within(campus).getByRole('button', { name: /Bible Study: 1 meetings, 2 different people/ }));
-    const detail = await screen.findByTestId('semester-detail');
-    expect(within(detail).getByText('Ola Penn')).toBeInTheDocument();
-    const trainees = screen.getByTestId('semester-section-trainees');
-    expect(within(trainees).getByRole('button', { name: /Trina: 1 contacts with 1 people/ })).toBeInTheDocument();
-  });
-
-  it('saves a section\'s notes when the box loses focus, and can start from last semester\'s', async () => {
-    renderPage();
-    await screen.findByText('Sam Rivera');
-    const misc = screen.getByTestId('semester-section-misc');
-    const box = within(misc).getByRole('textbox');
-    fireEvent.change(box, { target: { value: 'New hall keys' } });
-    fireEvent.blur(box);
-    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(1));
-    const now = termForDay(todayISO());
-    expect(saveReviewSection.mock.calls[0].slice(1, 5)).toEqual([
-      `${now.season}-${now.year}`,
-      'misc',
-      'New hall keys',
-      { uid: 'u-tony', name: 'Tony' },
-    ]);
-
-    const coordination = screen.getByTestId('semester-section-coordination');
-    const last = previousTerm(now);
-    expect(within(coordination).getByText('Plan on Mondays')).toBeInTheDocument();
-    fireEvent.click(within(coordination).getByRole('button', { name: `Start from ${termLabel(last)} notes` }));
-    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(2));
-    expect(saveReviewSection.mock.calls[1][2]).toBe('coordination');
-    expect(saveReviewSection.mock.calls[1][3]).toBe('Plan on Mondays');
-  });
-
-  it('drafts the report from the numbers', async () => {
-    renderPage();
-    await screen.findByText('Sam Rivera');
-    const report = screen.getByTestId('semester-section-report');
-    fireEvent.click(within(report).getByRole('button', { name: 'Draft from the numbers' }));
-    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(1));
-    const text = saveReviewSection.mock.calls[0][3] as string;
-    expect(saveReviewSection.mock.calls[0][2]).toBe('report');
-    expect(text).toContain('Team: 2 Full-timers and 1 Trainees');
-    expect(text).toContain('Bible Study: 1 meetings');
-  });
-
-  it('brings a past review page\'s sections into last semester, leaving out the students', async () => {
-    renderPage();
-    await screen.findByText('Sam Rivera');
-    const panel = screen.getByTestId('import-past-sections');
-    const pageSelect = within(panel).getByRole('combobox', { name: 'Board page' });
-    await within(panel).findByRole('option', { name: /Team review - Learnings/ });
-    expect(within(panel).queryByRole('option', { name: /College students/ })).not.toBeInTheDocument();
-    fireEvent.change(pageSelect, { target: { value: 'old-learnings' } });
-    // Last semester already has Coordination notes, so only Campus comes in.
-    expect(within(panel).getByText('Already has notes')).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole('button', { name: 'Bring in 1 sections' }));
-    await waitFor(() => expect(importReviewSections).toHaveBeenCalledTimes(1));
-    const last = previousTerm(termForDay(todayISO()));
-    expect(importReviewSections.mock.calls[0][1]).toBe(`${last.season}-${last.year}`);
-    expect(importReviewSections.mock.calls[0][2]).toEqual({ campus: '- More singing' });
-    expect(await within(panel).findByText('Brought in 1 sections.')).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Open all' });
+    const note = screen.getByTestId('semester-moved-note');
+    expect(within(note).getByRole('link', { name: 'Coordination notes' })).toHaveAttribute('href', '/coordination');
+    expect(within(note).getByRole('link', { name: 'Trainees by step' })).toHaveAttribute('href', '/directory/trainees');
+    expect(screen.queryByTestId('semester-section-campus')).toBeNull();
   });
 });

@@ -94,3 +94,111 @@ export function matchPerson(name: string, people: Pick<Contact, 'id' | 'name' | 
   });
   return fits.length ? pick(fits) : null;
 }
+
+// ── History: every past term's notes for a student, gathered by themselves ──
+//
+// The app's own saved notes carry each term from the one it started keeping
+// them. Before that the team wrote a review page per term on the Board; those
+// pages are read here too, matched to people by name, so a student's history
+// reaches back without anyone bringing a page in by hand.
+
+export interface PastTerm {
+  season: 'spring' | 'fall';
+  year: number;
+}
+
+export interface PastNote {
+  burden: string;
+  howItWent: string;
+}
+
+export interface BoardReviewNote extends PastNote {
+  /** The Board page it came from, so the history can say where. */
+  pageId: string;
+  pageTitle: string;
+}
+
+export interface HistoryEntry extends PastNote {
+  termKey: string;
+  term: PastTerm;
+  source: 'app' | 'board';
+  pageId?: string;
+  pageTitle?: string;
+}
+
+const pastTermKey = (term: PastTerm) => `${term.season}-${term.year}`;
+
+/** The term a review page is about, read from its title ("S26", "F25",
+ *  "Spring '26", "Fall 2025"), or from the day it was written when the title
+ *  names none (Aug–Dec is fall, Jan–Jul spring). Null with neither. */
+export function termFromReviewTitle(title: string, date?: string | null): PastTerm | null {
+  const short = /\b([SF])\s?'?(\d{2})\b/.exec(title || '');
+  if (short) return { season: short[1] === 'F' ? 'fall' : 'spring', year: 2000 + Number(short[2]) };
+  const long = /\b(spring|fall)\s+'?(\d{4}|\d{2})\b/i.exec(title || '');
+  if (long) {
+    const year = long[2].length === 2 ? 2000 + Number(long[2]) : Number(long[2]);
+    return { season: long[1].toLowerCase() === 'fall' ? 'fall' : 'spring', year };
+  }
+  if (date && /^\d{4}-\d{2}-\d{2}/.test(date)) {
+    const month = Number(date.slice(5, 7));
+    return { season: month >= 8 ? 'fall' : 'spring', year: Number(date.slice(0, 4)) };
+  }
+  return null;
+}
+
+/** Whether a Board page is one of the team's student review pages. */
+export function isReviewPage(page: { md?: string | null; deletedAt?: unknown }): boolean {
+  return !page.deletedAt && /\*\*\s*burden\s*\*\*/i.test(page.md ?? '');
+}
+
+/** Every student a past review page names that matches exactly one person,
+ *  by term: termKey → contactId → what the page said. A newer page's words
+ *  come first when two pages cover the same term. */
+export function pastReviewNotes(
+  pages: { id: string; title: string; date?: string | null; md?: string | null; deletedAt?: unknown }[],
+  people: Pick<Contact, 'id' | 'name' | 'isStudent'>[],
+): Record<string, Record<string, BoardReviewNote>> {
+  const out: Record<string, Record<string, BoardReviewNote>> = {};
+  const newestFirst = [...pages].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  for (const page of newestFirst) {
+    if (!isReviewPage(page)) continue;
+    const term = termFromReviewTitle(page.title, page.date);
+    if (!term) continue;
+    const key = pastTermKey(term);
+    const byPerson = (out[key] ??= {});
+    for (const student of parsePastReview(page.md ?? '')) {
+      const id = matchPerson(student.name, people);
+      if (!id || byPerson[id]) continue;
+      const burden = student.burdens.join('\n');
+      const howItWent = student.notes.map((n) => `- ${n}`).join('\n');
+      if (!burden && !howItWent) continue;
+      byPerson[id] = { burden, howItWent, pageId: page.id, pageTitle: page.title };
+    }
+  }
+  return out;
+}
+
+/** One student's past terms, newest first: the app's saved note for a term
+ *  when it has words, else what a review page on the Board said. Terms with
+ *  nothing written are left out. */
+export function studentHistory(
+  contactId: string,
+  terms: PastTerm[],
+  appNotes: Record<string, Record<string, Partial<PastNote> | undefined> | undefined>,
+  boardNotes: Record<string, Record<string, BoardReviewNote>>,
+): HistoryEntry[] {
+  const entries: HistoryEntry[] = [];
+  for (const term of terms) {
+    const key = pastTermKey(term);
+    const app = appNotes[key]?.[contactId];
+    const burden = app?.burden?.trim() ?? '';
+    const howItWent = app?.howItWent?.trim() ?? '';
+    if (burden || howItWent) {
+      entries.push({ termKey: key, term, source: 'app', burden, howItWent });
+      continue;
+    }
+    const board = boardNotes[key]?.[contactId];
+    if (board) entries.push({ termKey: key, term, source: 'board', ...board });
+  }
+  return entries;
+}

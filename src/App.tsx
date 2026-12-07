@@ -52,6 +52,7 @@ const SentryRoutes = wrapRoutesWithSentry(Routes);
 const Attendance = lazyWithRetry(() => import("./views/Attendance"));
 const Directory = lazyWithRetry(() => import("./views/Directory"));
 const CombineContacts = lazyWithRetry(() => import("./views/CombineContacts"));
+const TraineesByStep = lazyWithRetry(() => import("./views/TraineesByStep"));
 const History = lazyWithRetry(() => import("./views/History"));
 const SemesterReview = lazyWithRetry(() => import("./views/SemesterReview"));
 const PrayerList = lazyWithRetry(() => import("./views/PrayerList"));
@@ -936,6 +937,19 @@ export default function App() {
                       <RoleGuard minRole="manager">
                         <DashboardLayout>
                           <Directory />
+                        </DashboardLayout>
+                      </RoleGuard>
+                    </ProtectedRoute>
+                  }
+                />
+
+                <Route
+                  path="/directory/trainees"
+                  element={
+                    <ProtectedRoute>
+                      <RoleGuard minRole="admin">
+                        <DashboardLayout>
+                          <TraineesByStep />
                         </DashboardLayout>
                       </RoleGuard>
                     </ProtectedRoute>

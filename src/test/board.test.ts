@@ -141,6 +141,13 @@ describe('Board Pure Helpers', () => {
       expect(docGroup('2026-06-14', true)).toBe('Pinned');
       expect(docGroup({ date: '2026-06-14', pinned: true })).toBe('Pinned');
     });
+
+    it('keeps team and semester review pages together, unless pinned', () => {
+      expect(docGroup({ date: '2026-06-16', title: "Semester review: Fall '26" })).toBe('Semester reviews');
+      expect(docGroup({ date: '2025-05-20', title: 'SA Team Review S26 - College Students' })).toBe('Semester reviews');
+      expect(docGroup({ date: '2026-06-16', title: 'Weekly coordination' })).toBe('This week');
+      expect(docGroup({ date: '2026-06-14', title: 'Team review - Learnings', pinned: true })).toBe('Pinned');
+    });
   });
 
   describe('weekdayShort', () => {

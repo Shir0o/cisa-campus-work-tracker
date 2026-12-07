@@ -953,7 +953,7 @@ export default function CoordinationNotes() {
   const jumpToTodoSource = (docId: string) => jumpToAnchor(docId);
 
   const grouped = useMemo(() => {
-    const g: Record<DocGroup, BoardDoc[]> = { Pinned: [], 'This week': [], Earlier: [] };
+    const g: Record<DocGroup, BoardDoc[]> = { Pinned: [], 'This week': [], 'Semester reviews': [], Earlier: [] };
     [...docs].sort(docSortOrder).forEach((d) => {
       (g[docGroup(d)] ||= []).push(d);
     });
@@ -1341,7 +1341,13 @@ export default function CoordinationNotes() {
                   return (
                     <div key={g} className="lg:mt-1.5 shrink-0 lg:shrink">
                       <div className="hidden lg:block text-[11px] font-semibold   text-on-surface-variant/70 px-2 pt-3 pb-1.5">
-                        {g === 'Pinned' ? t('coordination.pinned') : g === 'This week' ? t('coordination.this_week') : t('coordination.earlier')}
+                        {g === 'Pinned'
+                          ? t('coordination.pinned')
+                          : g === 'This week'
+                            ? t('coordination.this_week')
+                            : g === 'Semester reviews'
+                              ? t('coordination.semester_reviews')
+                              : t('coordination.earlier')}
                       </div>
                       {isPinnedGroup ? (
                         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handlePinnedDragEnd}>

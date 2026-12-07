@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Plus, Printer, Snowflake, X } from 'lucide-react';
+import { getDocs } from 'firebase/firestore';
+import { ChevronRight, Plus, Printer, Snowflake, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
 import PageContainer from '../components/layout/PageContainer';
 import { DataLoadError } from '../components/ui/DataLoadError';
 import { useTeamUsers } from '../lib/announcements';
-import { boardDocHref, todayISO } from '../lib/board';
+import { boardDocHref, todayISO, type BoardDoc } from '../lib/board';
+import { boardDocsQuery } from '../lib/data/board';
 import { cn } from '../lib/utils';
 import {
   buildSemesterReview,
@@ -33,20 +36,17 @@ import {
   saveReviewNote,
   subscribeReviewList,
   subscribeReviewNotes,
-  subscribeReviewSections,
   type ReviewData,
   type ReviewList,
 } from '../lib/data/semesterReview';
-import { normalizeName } from '../lib/semesterReviewSources';
 import {
-  buildSectionFacts,
-  fullReviewMarkdown,
-  SECTION_KEYS,
-  type SectionKey,
-} from '../lib/semesterReviewSections';
-import { ImportPastSections, ReviewSection } from '../components/semesterReview/ReviewSections';
-import ReviewDetail, { KIND_KEY, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
-import ImportPastReview from '../components/semesterReview/ImportPastReview';
+  normalizeName,
+  pastReviewNotes,
+  studentHistory,
+  type BoardReviewNote,
+  type HistoryEntry,
+} from '../lib/semesterReviewSources';
+import ReviewDetail, { KIND_KEY, type DetailPerson, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
 
 // Semester review (Full-timers only): how the semester went with the
 // students, from the tracker's own record, with a burden and a "how it went"
@@ -55,10 +55,18 @@ import ImportPastReview from '../components/semesterReview/ImportPastReview';
 // (marked in the app or through the connector).
 //
 // The flow it serves, every semester: each Full-timer fills in their own
-// students beforehand, reading last semester's burden beside them; then the
+// students beforehand, reading each student's history beside them; then the
 // team goes over each student together and writes what was said in Team
-// notes. This term's burden is next term's "last semester", so it carries on
-// by itself.
+// notes. This term's notes are next term's history, so it carries on by
+// itself. Every part starts folded so the page opens short; Open all unfolds
+// it, and printing prints all of it.
+//
+// The doc's other sections (Coordination, Campus, Trainees, Church life,
+// Community saints, Misc, the Report) are written on Coordination notes, and
+// trainee numbers are on People → Trainees by step.
+
+/** How many terms back a student's history reaches. */
+const HISTORY_TERMS = 4;
 
 const KIND_ORDER: (keyof Omit<WeekLoad, 'weekStart'>)[] = ['inPerson', 'messages', 'calls', 'other'];
 // Ink shades, darkest first: the kinds are not people or steps, so they stay
@@ -80,9 +88,18 @@ const weekdayShort = (weekday: number, language: string) =>
   // 4 Jan 2026 is a Sunday, so 4 + weekday lands on the day wanted.
   new Date(Date.UTC(2026, 0, 4 + weekday)).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' });
 
+/** "S26", "F25": how the team writes a term in a line. */
+const termShort = (term: Term) => `${term.season === 'fall' ? 'F' : 'S'}${String(term.year).slice(2)}`;
+
+const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '±0');
+
+const written = (note: ReviewNote | undefined) => !!(note?.burden?.trim() || note?.howItWent?.trim());
+
+type FoldKey = 'numbers' | 'students' | 'aside';
+
 export default function SemesterReview() {
   const { user, effectiveUserName } = useAuth();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const today = todayISO();
   // The semester now and the one before, so it rolls forward on its own: Spring
   // and Fall '26 this year, Spring '27 and Fall '26 from January.
@@ -92,13 +109,19 @@ export default function SemesterReview() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadKey, setLoadKey] = useState(0);
   const [notesFor, setNotesFor] = useState<{ termId: string; notes: Record<string, ReviewNote> } | null>(null);
-  const [filter, setFilter] = useState<string | null | 'all'>('all');
   const [freezeState, setFreezeState] = useState<'idle' | 'confirm' | 'working' | { docId: string }>('idle');
   const [detail, setDetail] = useState<ReviewDetailContent | null>(null);
   const [listFor, setListFor] = useState<{ termId: string; list: ReviewList } | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
-  const [sections, setSections] = useState<Record<string, Partial<Record<SectionKey, string>>>>({});
+  const [boardPages, setBoardPages] = useState<BoardDoc[]>([]);
+  // Everything starts folded; a group or a student opens on its own.
+  const [open, setOpen] = useState<Record<FoldKey, boolean>>({ numbers: false, students: false, aside: false });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [openStudents, setOpenStudents] = useState<Record<string, boolean>>({});
+  const [adding, setAdding] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const sectionRefs = useRef<Partial<Record<FoldKey, HTMLElement | null>>>({});
   const users = useTeamUsers(true);
   const by = user ? { uid: user.uid, name: effectiveUserName } : null;
 
@@ -124,6 +147,35 @@ export default function SemesterReview() {
     setData(null);
     setLoadKey((k) => k + 1);
   }, []);
+
+  // The team's review pages on the Board, read once: the history before the
+  // app kept notes comes from them, matched by name, with no button.
+  useEffect(() => {
+    let live = true;
+    getDocs(boardDocsQuery(db))
+      .then((snap) => live && setBoardPages(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as BoardDoc)))
+      .catch(() => live && setBoardPages([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Printing prints everything, folded or not.
+  useEffect(() => {
+    const before = () => setPrinting(true);
+    const after = () => setPrinting(false);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
+  const print = () => {
+    flushSync(() => setPrinting(true));
+    window.print();
+    setPrinting(false);
+  };
 
   const id = termId(term);
   useEffect(
@@ -153,12 +205,19 @@ export default function SemesterReview() {
     [listFor, id],
   );
 
-  // Last semester's notes and the one before, shown beside each student.
-  const lastTerm = useMemo(() => previousTerm(term), [term]);
-  const termBefore = useMemo(() => previousTerm(lastTerm), [lastTerm]);
+  // The terms before this one, newest first, each with the app's saved notes.
+  const historyTerms = useMemo(() => {
+    const out: Term[] = [];
+    let at = term;
+    for (let i = 0; i < HISTORY_TERMS; i += 1) {
+      at = previousTerm(at);
+      out.push(at);
+    }
+    return out;
+  }, [term]);
+  const historyKey = historyTerms.map(termId).join(',');
   useEffect(() => {
-    const keys = [termId(lastTerm), termId(termBefore)];
-    const stops = keys.map((key) =>
+    const stops = historyKey.split(',').map((key) =>
       subscribeReviewNotes(
         db,
         key,
@@ -167,34 +226,25 @@ export default function SemesterReview() {
       ),
     );
     return () => stops.forEach((stop) => stop());
-  }, [lastTerm, termBefore]);
+  }, [historyKey]);
 
-  // The doc's other sections, this term's and last term's beside them.
-  useEffect(() => {
-    const keys = [id, termId(lastTerm), termId(termBefore)];
-    const stops = keys.map((key) =>
-      subscribeReviewSections(
-        db,
-        key,
-        (got) => setSections((current) => ({ ...current, [key]: got })),
-        () => setSections((current) => ({ ...current, [key]: {} })),
-      ),
-    );
-    return () => stops.forEach((stop) => stop());
-  }, [id, lastTerm, termBefore]);
+  const boardNotes: Record<string, Record<string, BoardReviewNote>> = useMemo(
+    () => (data ? pastReviewNotes(boardPages, data.contacts) : {}),
+    [boardPages, data],
+  );
+  const historyOf = useCallback(
+    (contactId: string) => studentHistory(contactId, historyTerms, pastNotes, boardNotes),
+    [historyTerms, pastNotes, boardNotes],
+  );
 
   const fullTimers = useMemo(
     () => new Set(users.filter((u) => u.role === 'admin' && u.approved !== false).map((u) => u.uid)),
     [users],
   );
-  const traineeUsers = useMemo(
-    () =>
-      users
-        .filter((u) => u.role === 'manager' && u.approved !== false)
-        .map((u) => ({ uid: u.uid, name: u.displayName || u.email || u.uid })),
+  const trainees = useMemo(
+    () => users.filter((u) => u.role === 'manager' && u.approved !== false).length,
     [users],
   );
-  const trainees = traineeUsers.length;
 
   const nameByUid = useMemo(() => {
     const map: Record<string, string> = {};
@@ -247,28 +297,11 @@ export default function SemesterReview() {
     [review],
   );
 
-  const facts = useMemo(() => {
-    if (!data || !review) return null;
-    return buildSectionFacts({
-      window: review.window,
-      contacts: data.contacts,
-      interactions: data.interactions,
-      gatherings: data.gatherings,
-      rhythms: data.rhythms,
-      trainees: traineeUsers,
-      nameByUid,
-      studentIds: listedIds,
-    });
-  }, [data, review, traineeUsers, nameByUid, listedIds]);
-  const sectionNotes = sections[id] ?? {};
-
   const freeze = async () => {
     if (!review || !user) return;
     setFreezeState('working');
     try {
-      const md = facts
-        ? fullReviewMarkdown(review, notes, facts, sectionNotes, (key) => t(key))
-        : reviewMarkdown(review, notes, (key) => t(key));
+      const md = reviewMarkdown(review, notes, (key) => t(key));
       const title = fill(t('semester_review.board_title'), { term: termLabel(term) });
       const docId = await freezeReviewToBoard(db, { date: today, title, md }, { uid: user.uid, name: effectiveUserName });
       setFreezeState({ docId });
@@ -278,27 +311,61 @@ export default function SemesterReview() {
     }
   };
 
-  const visibleGroups = review
-    ? review.groups.filter((g) => filter === 'all' || g.label === filter)
-    : [];
+  // Who a number counts, with each person's step and last contact, under who
+  // serves them, so the list reads without opening anyone.
+  const describePeople = useCallback(
+    (people: { id: string; name: string }[]): DetailPerson[] => {
+      if (!review || !data) return people;
+      const rows = new Map<string, { row: StudentRow; group: string }>();
+      for (const group of review.groups) {
+        for (const row of group.rows) rows.set(row.id, { row, group: group.label ?? t('semester_review.nobody_yet') });
+      }
+      const stageOf = new Map(data.contacts.map((c) => [c.id, c.stage]));
+      return people.map((person) => {
+        const found = rows.get(person.id);
+        if (!found) {
+          return {
+            ...person,
+            stage: stageOf.get(person.id) || undefined,
+            group: t('semester_review.others_group'),
+          };
+        }
+        const { row, group } = found;
+        const line = [
+          row.lastContact
+            ? fill(t('semester_review.last_contact'), { date: shortDate(row.lastContact, language) })
+            : t('semester_review.no_contact'),
+          fill(t('semester_review.n_contacts'), { n: row.contacts }),
+        ].join(' · ');
+        return { ...person, stage: row.stage || undefined, line, group };
+      });
+    },
+    [review, data, t, language],
+  );
+
   const showDetail = (content: ReviewDetailContent) => setDetail(content);
-  const section = (key: SectionKey) =>
-    review &&
-    facts && (
-      <ReviewSection
-        key={key}
-        sectionKey={key}
-        term={term}
-        lastTerm={lastTerm}
-        facts={facts}
-        review={review}
-        notes={sectionNotes[key]}
-        lastNotes={sections[termId(lastTerm)]?.[key]}
-        team={{ fullTimers: fullTimers.size, trainees }}
-        by={by}
-        onShow={showDetail}
-      />
-    );
+  const isOpen = (key: FoldKey) => printing || open[key];
+  const toggle = (key: FoldKey) => setOpen((o) => ({ ...o, [key]: !o[key] }));
+  const anyOpen = open.numbers || open.students || open.aside || Object.values(openGroups).some(Boolean);
+  const toggleAll = () => {
+    if (anyOpen) {
+      setOpen({ numbers: false, students: false, aside: false });
+      setOpenGroups({});
+      return;
+    }
+    setOpen({ numbers: true, students: true, aside: true });
+    setOpenGroups(Object.fromEntries((review?.groups ?? []).map((g) => [g.label ?? '', true])));
+  };
+  const jump = (key: FoldKey) => {
+    setOpen((o) => ({ ...o, [key]: true }));
+    requestAnimationFrame(() => sectionRefs.current[key]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const studentCount = review ? review.groups.reduce((n, g) => n + g.rows.length, 0) : 0;
+  const writtenCount = review
+    ? review.groups.reduce((n, g) => n + g.rows.filter((r) => written(notes[r.id])).length, 0)
+    : 0;
+  const asideCount = review ? review.removed.length + review.servedByOthers.length : 0;
 
   return (
     <PageContainer>
@@ -310,7 +377,7 @@ export default function SemesterReview() {
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={print}
             className="h-11 px-4 rounded-[14px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant transition-colors inline-flex items-center gap-2"
           >
             <Printer className="w-4 h-4" />
@@ -338,8 +405,8 @@ export default function SemesterReview() {
               aria-pressed={active}
               onClick={() => {
                 setTerm(option);
-                setFilter('all');
                 setFreezeState('idle');
+                setOpenStudents({});
               }}
               className={cn(
                 'h-9 px-4 rounded-full text-sm font-medium border transition-colors',
@@ -384,135 +451,265 @@ export default function SemesterReview() {
 
       {review && before && (
         <>
-          <StatCards review={review} before={before} term={term} onShow={showDetail} />
-          <p className="text-sm text-on-surface-variant mb-8" data-testid="semester-report">
-            <span className="font-medium text-on-surface">{t('semester_review.report_title')}: </span>
-            {fill(t('semester_review.report_line'), {
-              students: review.report.students,
-              brothers: review.report.brothers,
-              sisters: review.report.sisters,
-              church: review.report.inChurchLife,
-              newer: review.report.newer,
-              inPerson: review.report.inPersonContacts,
-              trainees,
-              fullTimers: fullTimers.size,
-            })}
-          </p>
+          <nav
+            className="flex flex-wrap items-center gap-2 mb-4 print:hidden"
+            aria-label={t('semester_review.jump_to')}
+            data-testid="semester-jump"
+          >
+            <span className="text-xs font-medium text-on-surface-variant mr-1">{t('semester_review.jump_to')}</span>
+            {(
+              [
+                ['numbers', t('semester_review.numbers')],
+                ['students', `${t('semester_review.students')} · ${studentCount}`],
+                ['aside', `${t('semester_review.not_on_list')} · ${asideCount}`],
+              ] as [FoldKey, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => jump(key)}
+                className="h-8 px-3 rounded-full text-[13px] font-medium border border-outline-variant text-on-surface hover:bg-surface-variant transition-colors"
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={toggleAll}
+              className="ml-auto h-8 px-3 rounded-[10px] text-[13px] font-medium text-on-surface hover:bg-surface-variant transition-colors"
+            >
+              {anyOpen ? t('semester_review.fold_all') : t('semester_review.open_all')}
+            </button>
+          </nav>
 
-          <div className="grid gap-4 lg:grid-cols-3 mb-8">
-            <StepsChart review={review} term={term} onShow={showDetail} />
-            <WeeklyChart review={review} onShow={showDetail} />
-            <BibleStudyChart review={review} onShow={showDetail} />
+          <div className="space-y-3">
+            <Fold
+              id="numbers"
+              refFn={(el) => (sectionRefs.current.numbers = el)}
+              title={t('semester_review.numbers_title')}
+              summary={[
+                `${review.stats.reached} ${t('semester_review.stat_reached').toLowerCase()}`,
+                `${review.stats.followedUp} ${t('semester_review.stat_followed_up').toLowerCase()}`,
+                `${review.stats.steady} ${t('semester_review.stat_steady').toLowerCase()}`,
+                `${review.stats.quiet} ${t('semester_review.quiet_short')}`,
+                `${review.stats.meetsInPerson} ${t('semester_review.in_person_short')}`,
+              ].join(' · ')}
+              open={isOpen('numbers')}
+              onToggle={() => toggle('numbers')}
+            >
+              <StatCards review={review} before={before} term={term} onShow={showDetail} describe={describePeople} />
+              <p className="text-sm text-on-surface-variant mb-6" data-testid="semester-report">
+                <span className="font-medium text-on-surface">{t('semester_review.report_title')}: </span>
+                {fill(t('semester_review.report_line'), {
+                  students: review.report.students,
+                  brothers: review.report.brothers,
+                  sisters: review.report.sisters,
+                  church: review.report.inChurchLife,
+                  newer: review.report.newer,
+                  inPerson: review.report.inPersonContacts,
+                  trainees,
+                  fullTimers: fullTimers.size,
+                })}
+              </p>
+              <div className="grid gap-4 lg:grid-cols-3">
+                <StepsChart review={review} term={term} onShow={showDetail} />
+                <WeeklyChart review={review} onShow={showDetail} />
+                <BibleStudyChart review={review} onShow={showDetail} />
+              </div>
+            </Fold>
+
+            <Fold
+              id="students"
+              refFn={(el) => (sectionRefs.current.students = el)}
+              title={t('semester_review.students')}
+              summary={fill(t('semester_review.students_summary'), { n: studentCount, written: writtenCount })}
+              open={isOpen('students')}
+              onToggle={() => toggle('students')}
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdding(true);
+                    setOpen((o) => ({ ...o, students: true }));
+                  }}
+                  className="h-9 px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
+                >
+                  <Plus className="w-4 h-4" />
+                  {t('semester_review.add_student')}
+                </button>
+              }
+            >
+              {adding && (
+                <AddStudent
+                  contacts={data?.contacts ?? []}
+                  listed={listedIds}
+                  onAdd={addStudent}
+                  onClose={() => setAdding(false)}
+                />
+              )}
+              {listFailed && (
+                <p className="text-sm text-error mb-3" role="alert">
+                  {t('semester_review.list_failed')}
+                </p>
+              )}
+              {review.groups.length === 0 && (
+                <p className="text-sm text-on-surface-variant">{t('semester_review.no_students')}</p>
+              )}
+              <div className="space-y-3">
+                {review.groups.map((group) => {
+                  const key = group.label ?? '';
+                  const label = group.label ?? t('semester_review.nobody_yet');
+                  const done = group.rows.filter((r) => written(notes[r.id])).length;
+                  const groupOpen = printing || !!openGroups[key];
+                  return (
+                    <div key={key || 'nobody'} className="rounded-[20px] bg-background break-inside-avoid" data-testid="semester-group">
+                      <button
+                        type="button"
+                        aria-expanded={groupOpen}
+                        onClick={() => setOpenGroups((g) => ({ ...g, [key]: !g[key] }))}
+                        className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left rounded-[20px] hover:bg-on-surface/[0.04] transition-colors"
+                      >
+                        <ChevronRight className={cn('w-4 h-4 text-on-surface-variant transition-transform', groupOpen && 'rotate-90')} />
+                        <h3 className="text-base font-semibold text-on-surface">{label}</h3>
+                        <span className="text-sm text-on-surface-variant">
+                          {fill(t('semester_review.n_students'), { n: group.rows.length })}
+                        </span>
+                        <span className="ml-auto flex items-center gap-2 text-xs text-on-surface-variant">
+                          {fill(t('semester_review.n_written'), { n: done, m: group.rows.length })}
+                          <span className="w-16 h-1.5 rounded-full bg-surface-variant overflow-hidden" aria-hidden>
+                            <span
+                              className="block h-full rounded-full bg-primary"
+                              style={{ width: `${group.rows.length ? Math.round((done / group.rows.length) * 100) : 0}%` }}
+                            />
+                          </span>
+                        </span>
+                      </button>
+                      {groupOpen && (
+                        <ul className="px-2 pb-2 space-y-1">
+                          {group.rows.map((row) => {
+                            const studentOpen = printing || !!openStudents[row.id];
+                            const history = historyOf(row.id);
+                            return studentOpen ? (
+                              <StudentCard
+                                key={row.id}
+                                row={row}
+                                note={notes[row.id]}
+                                termKey={id}
+                                term={term}
+                                by={by}
+                                history={history}
+                                onRemove={() => removeStudent(row.id)}
+                                onFold={() => setOpenStudents((s) => ({ ...s, [row.id]: false }))}
+                              />
+                            ) : (
+                              <StudentLine
+                                key={row.id}
+                                row={row}
+                                note={notes[row.id]}
+                                history={history}
+                                onOpen={() => setOpenStudents((s) => ({ ...s, [row.id]: true }))}
+                              />
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </Fold>
+
+            <Fold
+              id="aside"
+              refFn={(el) => (sectionRefs.current.aside = el)}
+              title={t('semester_review.not_on_list')}
+              summary={fill(t('semester_review.not_on_list_summary'), {
+                removed: review.removed.length,
+                others: review.servedByOthers.length,
+              })}
+              open={isOpen('aside')}
+              onToggle={() => toggle('aside')}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <PeopleAside
+                  title={fill(t('semester_review.removed_title'), { n: review.removed.length })}
+                  people={review.removed}
+                  action={t('semester_review.put_back')}
+                  onAction={putBack}
+                />
+                <PeopleAside
+                  title={fill(t('semester_review.others_title'), { n: review.servedByOthers.length })}
+                  sub={t('semester_review.others_sub')}
+                  people={review.servedByOthers}
+                  action={t('semester_review.add')}
+                  onAction={addStudent}
+                />
+              </div>
+            </Fold>
           </div>
 
-          <div className="mb-8">{section('coordination')}</div>
-
-          <section aria-labelledby="semester-review-students">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <h2 id="semester-review-students" className="text-xl font-semibold text-on-surface">
-                {t('semester_review.students')}
-              </h2>
-              <div className="flex flex-wrap gap-2 print:hidden">
-                {[{ key: 'all' as const, label: t('semester_review.all') }, ...review.groups.map((g) => ({ key: g.label, label: g.label ?? t('semester_review.nobody_yet') }))].map(
-                  (chip) => (
-                    <button
-                      key={chip.key ?? 'nobody'}
-                      type="button"
-                      aria-pressed={filter === chip.key}
-                      onClick={() => setFilter(chip.key)}
-                      className={cn(
-                        'h-8 px-3 rounded-full text-[13px] font-medium border transition-colors',
-                        filter === chip.key
-                          ? 'bg-primary text-on-primary border-primary'
-                          : 'border-outline-variant text-on-surface hover:bg-surface-variant',
-                      )}
-                    >
-                      {chip.label}
-                    </button>
-                  ),
-                )}
-              </div>
-            </div>
-
-            {review.groups.length === 0 && (
-              <p className="text-sm text-on-surface-variant">{t('semester_review.no_students')}</p>
-            )}
-
-            <div className="space-y-6">
-              {visibleGroups.map((group) => (
-                <div key={group.label ?? 'nobody'} className="rounded-3xl bg-surface-variant p-4 sm:p-5 break-inside-avoid">
-                  <div className="flex items-baseline justify-between gap-3 mb-3">
-                    <h3 className="text-lg font-semibold text-on-surface">{group.label ?? t('semester_review.nobody_yet')}</h3>
-                    <span className="text-sm text-on-surface-variant">
-                      {fill(t('semester_review.n_students'), { n: group.rows.length })}
-                    </span>
-                  </div>
-                  <ul className="space-y-3">
-                    {group.rows.map((row) => (
-                      <StudentCard
-                        key={row.id}
-                        row={row}
-                        note={notes[row.id]}
-                        termKey={id}
-                        by={by}
-                        last={{ term: lastTerm, note: pastNotes[termId(lastTerm)]?.[row.id] }}
-                        before={{ term: termBefore, note: pastNotes[termId(termBefore)]?.[row.id] }}
-                        onRemove={() => removeStudent(row.id)}
-                      />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-
-            {listFailed && (
-              <p className="text-sm text-error mt-4" role="alert">
-                {t('semester_review.list_failed')}
-              </p>
-            )}
-
-            <AddStudent
-              contacts={data?.contacts ?? []}
-              listed={listedIds}
-              onAdd={addStudent}
-            />
-
-            {review.removed.length > 0 && (
-              <PeopleAside
-                title={fill(t('semester_review.removed_title'), { n: review.removed.length })}
-                people={review.removed}
-                action={t('semester_review.put_back')}
-                onAction={putBack}
-              />
-            )}
-            {review.servedByOthers.length > 0 && (
-              <PeopleAside
-                title={fill(t('semester_review.others_title'), { n: review.servedByOthers.length })}
-                sub={t('semester_review.others_sub')}
-                people={review.servedByOthers}
-                action={t('semester_review.add')}
-                onAction={addStudent}
-              />
-            )}
-          </section>
-
-          <div className="mt-8 space-y-6">{SECTION_KEYS.filter((key) => key !== 'coordination').map(section)}</div>
-
-          <ImportPastReview
-            terms={[lastTerm, termBefore, term]}
-            contacts={data?.contacts ?? []}
-            notesFor={(key) => (key === id ? notes : pastNotes[key] ?? null)}
-            by={by}
-          />
-          <ImportPastSections
-            terms={[lastTerm, termBefore, term]}
-            notesFor={(key) => sections[key] ?? null}
-            by={by}
-          />
+          <p className="mt-6 text-sm text-on-surface-variant print:hidden" data-testid="semester-moved-note">
+            {t('semester_review.moved_note_before')}{' '}
+            <Link to="/coordination" className="underline font-medium text-on-surface">
+              {t('semester_review.moved_note_coordination')}
+            </Link>
+            {t('semester_review.moved_note_middle')}{' '}
+            <Link to="/directory/trainees" className="underline font-medium text-on-surface">
+              {t('semester_review.moved_note_trainees')}
+            </Link>
+            .
+          </p>
         </>
       )}
       <ReviewDetail detail={detail} onClose={() => setDetail(null)} />
     </PageContainer>
+  );
+}
+
+function Fold({
+  id,
+  refFn,
+  title,
+  summary,
+  open,
+  onToggle,
+  action,
+  children,
+}: {
+  id: string;
+  refFn: (el: HTMLElement | null) => void;
+  title: string;
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const bodyId = `semester-fold-${id}`;
+  return (
+    <section ref={refFn} className="rounded-3xl bg-surface-variant scroll-mt-4" data-testid={`semester-fold-${id}`}>
+      <div className="flex flex-wrap items-center gap-3 pr-4">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={onToggle}
+          className="flex-1 min-w-0 flex items-center gap-3 px-5 py-4 text-left rounded-3xl hover:bg-on-surface/[0.04] transition-colors"
+        >
+          <ChevronRight className={cn('w-5 h-5 text-on-surface-variant transition-transform shrink-0', open && 'rotate-90')} />
+          <span className="min-w-0">
+            <span className="block text-lg font-semibold text-on-surface">{title}</span>
+            <span className="block text-sm text-on-surface-variant truncate">{summary}</span>
+          </span>
+        </button>
+        {action}
+      </div>
+      {open && (
+        <div id={bodyId} className="px-4 sm:px-5 pb-5">
+          {children}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -521,20 +718,24 @@ function StatCards({
   before,
   term,
   onShow,
+  describe,
 }: {
   review: Review;
   before: ReviewStats;
   term: Term;
   onShow: (detail: ReviewDetailContent) => void;
+  describe: (people: { id: string; name: string }[]) => DetailPerson[];
 }) {
   const { t } = useLanguage();
   const { stats } = review;
-  const last = termLabel(previousTerm(term));
-  const cards: { key: StatKey & keyof ReviewStats; label: string; sub: string }[] = [
+  const lastTerm = previousTerm(term);
+  const last = termLabel(lastTerm);
+  const cards: { key: StatKey & keyof ReviewStats; label: string; sub: string; of: number }[] = [
     {
       key: 'reached',
       label: t('semester_review.stat_reached'),
       sub: fill(t('semester_review.stat_reached_sub'), { n: stats.cohort, tag: termTag(term) }),
+      of: stats.cohort,
     },
     {
       key: 'followedUp',
@@ -543,42 +744,69 @@ function StatCards({
         stats.followUpMedianDays === null
           ? t('semester_review.stat_followed_up_sub_none')
           : fill(t('semester_review.stat_followed_up_sub'), { n: stats.followUpMedianDays }),
+      of: stats.reached,
     },
-    { key: 'steady', label: t('semester_review.stat_steady'), sub: t('semester_review.stat_steady_sub') },
-    { key: 'quiet', label: t('semester_review.stat_quiet'), sub: t('semester_review.stat_quiet_sub') },
+    { key: 'steady', label: t('semester_review.stat_steady'), sub: t('semester_review.stat_steady_sub'), of: stats.reached },
+    { key: 'quiet', label: t('semester_review.stat_quiet'), sub: t('semester_review.stat_quiet_sub'), of: stats.reached },
     {
       key: 'meetsInPerson',
       label: t('semester_review.stat_meets_in_person'),
       sub: t('semester_review.stat_meets_in_person_sub'),
+      of: stats.reached,
     },
   ];
   return (
-    <div className="grid gap-4 grid-cols-2 lg:grid-cols-5 mb-4">
-      {cards.map((card) => (
-        <button
-          key={card.key}
-          type="button"
-          onClick={() =>
-            onShow({ kind: 'people', title: card.label, subtitle: termLabel(term), people: review.statPeople[card.key] })
-          }
-          className="text-left rounded-3xl bg-surface-variant p-5 hover:bg-on-surface/[0.08] transition-colors"
-          data-testid={`semester-stat-${card.key}`}
-        >
-          <div className="text-sm font-medium text-on-surface-variant">{card.label}</div>
-          <div className="text-3xl font-semibold text-on-surface mt-1">{stats[card.key]}</div>
-          <div className="text-xs text-on-surface-variant mt-1">{card.sub}</div>
-          <div className="text-xs text-on-surface-variant mt-3">
-            {fill(t('semester_review.vs_last'), { term: last, n: String(before[card.key]) })}
-          </div>
-        </button>
-      ))}
+    <div className="grid gap-3 grid-cols-2 lg:grid-cols-5 mb-4">
+      {cards.map((card) => {
+        const value = stats[card.key];
+        const pct = card.of ? Math.min(100, Math.round((value / card.of) * 100)) : 0;
+        const delta = fill(t('semester_review.vs_last_delta'), { delta: signed(value - before[card.key]), term: termShort(lastTerm) });
+        return (
+          <button
+            key={card.key}
+            type="button"
+            onClick={() =>
+              onShow({
+                kind: 'people',
+                title: card.label,
+                subtitle: termLabel(term),
+                people: describe(review.statPeople[card.key]),
+                summary: {
+                  value,
+                  note: card.sub,
+                  delta: fill(t('semester_review.vs_last_full'), {
+                    delta: signed(value - before[card.key]),
+                    term: last,
+                    n: before[card.key],
+                  }),
+                },
+              })
+            }
+            className="group text-left rounded-[20px] bg-background p-4 hover:bg-on-surface/[0.04] transition-colors flex flex-col"
+            data-testid={`semester-stat-${card.key}`}
+          >
+            <span className="text-sm font-medium text-on-surface-variant">{card.label}</span>
+            <span className="mt-1 flex items-baseline gap-2">
+              <span className="font-serif text-3xl font-semibold text-on-surface tabular-nums">{value}</span>
+              <span className="text-xs font-medium text-on-surface-variant tabular-nums">{delta}</span>
+            </span>
+            <span className="mt-3 block h-1.5 rounded-full bg-surface-variant overflow-hidden" aria-hidden>
+              <span className="block h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+            </span>
+            <span className="text-xs text-on-surface-variant mt-2">{card.sub}</span>
+            <span className="text-xs font-medium text-on-surface mt-3 underline-offset-2 group-hover:underline print:hidden">
+              {t('semester_review.see_who')}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 function ChartCard({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-3xl bg-surface-variant p-5 break-inside-avoid">
+    <div className="rounded-[20px] bg-background p-5 break-inside-avoid">
       <h2 className="text-base font-semibold text-on-surface">{title}</h2>
       {sub && <p className="text-xs text-on-surface-variant mt-1">{sub}</p>}
       <div className="mt-4">{children}</div>
@@ -754,22 +982,69 @@ const emptyNote = (note: ReviewNote | undefined): ReviewNote => ({
   teamNotes: note?.teamNotes ?? '',
 });
 
+/** A student folded to one line: their step, contacts, last contact and the
+ *  newest thing written about them before. Tapping it opens the full card. */
+function StudentLine({
+  row,
+  note,
+  history,
+  onOpen,
+}: {
+  row: StudentRow;
+  note: ReviewNote | undefined;
+  history: HistoryEntry[];
+  onOpen: () => void;
+}) {
+  const { t, language } = useLanguage();
+  const latest = history[0];
+  const latestText = latest ? (latest.burden || latest.howItWent).split('\n')[0].replace(/^-\s*/, '') : '';
+  return (
+    <li data-testid="semester-student-line">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-expanded={false}
+        className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,12rem)_minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-2 rounded-[14px] text-left hover:bg-surface-variant transition-colors"
+      >
+        <span className="text-sm font-medium text-on-surface truncate">{row.name}</span>
+        <span className="hidden sm:block text-xs text-on-surface-variant truncate">{row.stage || t('semester_review.no_step')}</span>
+        <span className="col-span-2 sm:col-span-1 text-xs text-on-surface-variant truncate order-last sm:order-none">
+          {latest
+            ? `${termShort(latest.term)}: ${latestText}`
+            : t('semester_review.history_none_short')}
+        </span>
+        <span className="flex items-center gap-2 text-xs text-on-surface-variant tabular-nums">
+          {fill(t('semester_review.n_contacts'), { n: row.contacts })}
+          {row.lastContact && <span className="hidden md:inline">· {shortDate(row.lastContact, language)}</span>}
+          <span
+            className={cn('w-2 h-2 rounded-full', written(note) ? 'bg-primary' : 'border border-outline-variant')}
+            title={written(note) ? t('semester_review.written') : t('semester_review.not_written')}
+            aria-label={written(note) ? t('semester_review.written') : t('semester_review.not_written')}
+          />
+        </span>
+      </button>
+    </li>
+  );
+}
+
 function StudentCard({
   row,
   note,
   termKey,
+  term,
   by,
-  last,
-  before,
+  history,
   onRemove,
+  onFold,
 }: {
   row: StudentRow;
   note: ReviewNote | undefined;
   termKey: string;
+  term: Term;
   by: { uid: string; name: string | null } | null;
-  last: { term: Term; note: ReviewNote | undefined };
-  before: { term: Term; note: ReviewNote | undefined };
+  history: HistoryEntry[];
   onRemove: () => void;
+  onFold: () => void;
 }) {
   const { t, language } = useLanguage();
   // An unsaved edit; null shows the saved note, so a teammate's save comes in
@@ -791,8 +1066,7 @@ function StudentCard({
   };
 
   const facts: string[] = [];
-  if (row.stage) facts.push(row.stage);
-  facts.push(`${t('semester_review.contacts')} ${row.contacts}`);
+  facts.push(fill(t('semester_review.n_contacts_term'), { n: row.contacts }));
   facts.push(
     row.lastContact
       ? fill(t('semester_review.last_contact'), { date: shortDate(row.lastContact, language) })
@@ -822,16 +1096,24 @@ function StudentCard({
     </label>
   );
 
-  const lastBurden = last.note?.burden.trim();
-  const lastWent = last.note?.howItWent.trim();
-  const beforeBurden = before.note?.burden.trim();
-
   return (
-    <li className="rounded-[20px] bg-background p-4 break-inside-avoid" data-testid="semester-student">
+    <li className="rounded-[20px] border border-outline-variant bg-background p-4 my-1 break-inside-avoid" data-testid="semester-student">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <button
+          type="button"
+          onClick={onFold}
+          aria-expanded
+          aria-label={fill(t('semester_review.fold_student'), { name: row.name })}
+          className="p-1 -ml-1 rounded-full text-on-surface-variant hover:bg-surface-variant print:hidden"
+        >
+          <ChevronRight className="w-4 h-4 rotate-90" />
+        </button>
         <Link to={`/people/${row.id}`} className="text-[15px] font-semibold text-on-surface hover:underline">
           {row.name}
         </Link>
+        {row.stage && (
+          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-surface-variant text-on-surface">{row.stage}</span>
+        )}
         {row.steady && (
           <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary text-on-primary">
             {t('semester_review.steady')}
@@ -858,48 +1140,82 @@ function StudentCard({
       </div>
       <p className="text-[13px] text-on-surface-variant mt-1">{facts.join(' · ')}</p>
 
-      <div className="mt-3 rounded-[14px] bg-surface-variant px-3 py-2 text-[13px]" data-testid="semester-previous">
-        {lastBurden || lastWent ? (
-          <>
-            {lastBurden && (
-              <p className="whitespace-pre-line text-on-surface">
-                <span className="font-medium">{fill(t('semester_review.previous_burden'), { term: termLabel(last.term) })}: </span>
-                {lastBurden}
-              </p>
-            )}
-            {lastWent && (
-              <p className="whitespace-pre-line text-on-surface-variant mt-1">
-                <span className="font-medium">{fill(t('semester_review.previous_how_it_went'), { term: termLabel(last.term) })}: </span>
-                {lastWent}
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="text-on-surface-variant">{fill(t('semester_review.previous_none'), { term: termLabel(last.term) })}</p>
-        )}
-        {beforeBurden && (
-          <details className="mt-1">
-            <summary className="cursor-pointer text-on-surface-variant">
-              {fill(t('semester_review.history'), { term: termLabel(before.term) })}
-            </summary>
-            <p className="whitespace-pre-line text-on-surface-variant mt-1">{beforeBurden}</p>
-          </details>
-        )}
+      <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
+        <div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {field('howItWent', t('semester_review.how_it_went'), t('semester_review.how_it_went_placeholder'))}
+            {field('burden', t('semester_review.burden'), t('semester_review.burden_placeholder'))}
+          </div>
+          <div className="mt-3">
+            {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
+          </div>
+          <p
+            className={cn('text-[11px] mt-1 print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
+            role="status"
+          >
+            {state === 'saving'
+              ? t('semester_review.saving')
+              : state === 'saved'
+                ? t('semester_review.saved')
+                : state === 'failed'
+                  ? t('semester_review.save_failed')
+                  : t('semester_review.saved_on_blur')}
+          </p>
+        </div>
+        <StudentHistory history={history} term={term} />
       </div>
-
-      <div className="grid gap-3 sm:grid-cols-2 mt-3">
-        {field('howItWent', t('semester_review.how_it_went'), t('semester_review.how_it_went_placeholder'))}
-        {field('burden', t('semester_review.burden'), t('semester_review.burden_placeholder'))}
-      </div>
-      <div className="mt-3">
-        {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
-      </div>
-      {state !== 'idle' && (
-        <p className={cn('text-[11px] mt-1 print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')} role="status">
-          {state === 'saving' ? t('semester_review.saving') : state === 'saved' ? t('semester_review.saved') : t('semester_review.save_failed')}
-        </p>
-      )}
     </li>
+  );
+}
+
+/** Every earlier term's burden and how it went, newest first, gathered from
+ *  the app's own notes and the team's review pages on the Board. */
+function StudentHistory({ history, term }: { history: HistoryEntry[]; term: Term }) {
+  const { t } = useLanguage();
+  return (
+    <div className="rounded-[14px] bg-surface-variant p-3 text-[13px]" data-testid="semester-history">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-semibold text-on-surface">{t('semester_review.history_title')}</span>
+        <span className="text-[11px] text-on-surface-variant">{t('semester_review.history_sub')}</span>
+      </div>
+      {history.length === 0 ? (
+        <p className="mt-2 text-on-surface-variant">
+          {fill(t('semester_review.history_none'), { term: termLabel(previousTerm(term)) })}
+        </p>
+      ) : (
+        <ol className="mt-2 space-y-3">
+          {history.map((entry) => (
+            <li key={entry.termKey} className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-2">
+              <span className="mt-1 w-2.5 h-2.5 rounded-full border-2 border-on-surface-variant" aria-hidden />
+              <div className="min-w-0">
+                <div className="text-xs">
+                  <span className="font-semibold text-on-surface">{termLabel(entry.term)}</span>
+                  <span className="text-on-surface-variant">
+                    {' · '}
+                    {entry.source === 'board' && entry.pageId ? (
+                      <Link to={boardDocHref(entry.pageId)} className="underline">
+                        {fill(t('semester_review.history_from_board'), { title: entry.pageTitle ?? '' })}
+                      </Link>
+                    ) : (
+                      t('semester_review.history_from_app')
+                    )}
+                  </span>
+                </div>
+                {entry.burden && (
+                  <p className="whitespace-pre-line text-on-surface mt-0.5">
+                    <span className="font-medium">{t('semester_review.burden')}: </span>
+                    {entry.burden}
+                  </p>
+                )}
+                {entry.howItWent && (
+                  <p className="whitespace-pre-line text-on-surface-variant mt-0.5">{entry.howItWent}</p>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
 
@@ -907,13 +1223,14 @@ function AddStudent({
   contacts,
   listed,
   onAdd,
+  onClose,
 }: {
-  contacts: { id: string; name: string }[];
+  contacts: { id: string; name: string; stage?: string }[];
   listed: ReadonlySet<string>;
   onAdd: (contactId: string) => void;
+  onClose: () => void;
 }) {
   const { t } = useLanguage();
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const wanted = normalizeName(query);
   const matches = wanted
@@ -923,20 +1240,8 @@ function AddStudent({
         .slice(0, 8)
     : [];
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="mt-4 h-10 px-4 rounded-[14px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant inline-flex items-center gap-2 print:hidden"
-      >
-        <Plus className="w-4 h-4" />
-        {t('semester_review.add_student')}
-      </button>
-    );
-  }
   return (
-    <div className="mt-4 rounded-[14px] border border-outline-variant p-3 max-w-md print:hidden" data-testid="semester-add-student">
+    <div className="mb-4 rounded-[20px] bg-background p-4 print:hidden" data-testid="semester-add-student">
       <div className="flex items-center gap-2">
         <input
           autoFocus
@@ -948,10 +1253,7 @@ function AddStudent({
         />
         <button
           type="button"
-          onClick={() => {
-            setOpen(false);
-            setQuery('');
-          }}
+          onClick={onClose}
           className="h-10 px-3 rounded-[10px] text-sm text-on-surface-variant hover:bg-on-surface/[0.08]"
         >
           {t('semester_review.cancel')}
@@ -960,23 +1262,29 @@ function AddStudent({
       {wanted && matches.length === 0 && (
         <p className="text-sm text-on-surface-variant mt-2">{t('semester_review.add_student_none')}</p>
       )}
-      <ul className="mt-2">
-        {matches.map((person) => (
-          <li key={person.id} className="flex items-center justify-between gap-2 py-1">
-            <span className="text-sm text-on-surface">{person.name}</span>
-            <button
-              type="button"
-              onClick={() => {
-                onAdd(person.id);
-                setQuery('');
-              }}
-              className="h-8 px-3 rounded-[10px] bg-primary text-on-primary text-[13px] font-medium hover:opacity-90"
-            >
-              {t('semester_review.add')}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {matches.length > 0 && (
+        <ul className="mt-2 divide-y divide-outline-variant">
+          {matches.map((person) => (
+            <li key={person.id} className="flex items-center justify-between gap-2 py-1.5">
+              <span className="min-w-0">
+                <span className="block text-sm text-on-surface truncate">{person.name}</span>
+                {person.stage && <span className="block text-xs text-on-surface-variant">{person.stage}</span>}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onAdd(person.id);
+                  setQuery('');
+                }}
+                className="h-8 px-3 rounded-[10px] bg-primary text-on-primary text-[13px] font-medium hover:opacity-90"
+              >
+                {t('semester_review.add')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-on-surface-variant mt-2">{t('semester_review.add_student_hint')}</p>
     </div>
   );
 }
@@ -994,26 +1302,31 @@ function PeopleAside({
   action: string;
   onAction: (contactId: string) => void;
 }) {
+  const { t } = useLanguage();
   return (
-    <details className="mt-4 rounded-[14px] border border-outline-variant p-3 print:hidden">
-      <summary className="cursor-pointer text-sm font-medium text-on-surface">{title}</summary>
+    <div className="rounded-[20px] bg-background p-4" data-testid="semester-aside">
+      <h3 className="text-sm font-semibold text-on-surface">{title}</h3>
       {sub && <p className="text-xs text-on-surface-variant mt-1">{sub}</p>}
-      <ul className="mt-2 divide-y divide-outline-variant">
-        {people.map((person) => (
-          <li key={person.id} className="flex items-center justify-between gap-2 py-1.5">
-            <Link to={`/people/${person.id}`} className="text-sm text-on-surface hover:underline">
-              {person.name}
-            </Link>
-            <button
-              type="button"
-              onClick={() => onAction(person.id)}
-              className="h-8 px-3 rounded-[10px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
-            >
-              {action}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </details>
+      {people.length === 0 ? (
+        <p className="text-sm text-on-surface-variant mt-2">{t('semester_review.detail_none')}</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-outline-variant">
+          {people.map((person) => (
+            <li key={person.id} className="flex items-center justify-between gap-2 py-1.5">
+              <Link to={`/people/${person.id}`} className="text-sm text-on-surface hover:underline">
+                {person.name}
+              </Link>
+              <button
+                type="button"
+                onClick={() => onAction(person.id)}
+                className="h-8 px-3 rounded-[10px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
+              >
+                {action}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
