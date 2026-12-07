@@ -42,6 +42,7 @@ import { DataLoadError } from '../components/ui/DataLoadError';
 import Select from '../components/ui/Select';
 import MenuSelect from '../components/ui/MenuSelect';
 import PageContainer from '../components/layout/PageContainer';
+import PeopleTabs from '../components/directory/PeopleTabs';
 import TagGenderModal from '../components/modals/TagGenderModal';
 import QuickAddModal from '../components/modals/QuickAddModal';
 import MovingUpAYearModal from '../components/modals/MovingUpAYearModal';
@@ -705,6 +706,7 @@ export default function Directory() {
       <header className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end justify-between gap-4">
         <div className="flex-1 min-w-64">
           <h1 className="font-serif page-title text-on-surface">{t('directory.title')}</h1>
+          {role === 'admin' && <PeopleTabs />}
         </div>
         {/* Desktop actions (sm and up): three-across secondary actions + primary Add someone */}
         <div className="hidden sm:flex flex-wrap items-center gap-2 shrink-0">

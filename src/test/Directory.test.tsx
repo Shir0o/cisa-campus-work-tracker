@@ -23,6 +23,11 @@ const mockCommit = vi.fn().mockResolvedValue(undefined);
 const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }));
 vi.mock('react-router-dom', () => ({
   useNavigate: () => mockNavigate,
+  NavLink: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string | ((s: { isActive: boolean }) => string) }) => (
+    <a href={to} className={typeof className === 'function' ? className({ isActive: to === '/directory' }) : className}>
+      {children}
+    </a>
+  ),
 }));
 
 vi.mock('../components/AuthProvider', () => ({
@@ -867,6 +872,18 @@ describe('Directory', () => {
 
     fireEvent.click(combineContactsBtn);
     expect(mockNavigate).toHaveBeenCalledWith('/directory/combine-contacts');
+  });
+
+  it('gives a Full-timer the Trainees by step tab beside Everyone', async () => {
+    (useAuth as any).mockReturnValue({
+      user: { uid: 'u-admin', displayName: 'Admin User' },
+      role: 'admin',
+      effectiveUserId: 'u-admin',
+    });
+    render(<Directory />);
+    await waitFor(() => expect(screen.getByText('Alice Johnson')).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'Trainees by step' })).toHaveAttribute('href', '/directory/trainees');
+    expect(screen.getByRole('link', { name: 'Everyone' })).toHaveAttribute('href', '/directory');
   });
 
   it('does not render Combine contacts button for non-admin', async () => {

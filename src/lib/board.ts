@@ -165,18 +165,25 @@ export const canViewBoard = (role: AppRole | string | null): boolean => role ===
 export const canEditBoard = (isAdmin: boolean): boolean => isAdmin;
 
 // The list groups, in order (Pinned float to their own section at top).
-export const DOC_GROUPS = ['Pinned', 'This week', 'Earlier'] as const;
+export const DOC_GROUPS = ['Pinned', 'This week', 'Semester reviews', 'Earlier'] as const;
 export type DocGroup = (typeof DOC_GROUPS)[number];
 
+/** A team or semester review page ("Semester review: Fall '26", "SA Team
+ *  Review S26 - College Students"), kept together in their own group. */
+export const isSemesterReviewTitle = (title: string | undefined | null): boolean =>
+  /\b(team|semester)\s+review\b/i.test(title ?? '');
+
 // A page is "Pinned" if its pinned flag is true;
+// "Semester reviews" if its title says it is a team or semester review;
 // "This week" if its date falls in the current week (Mon–Sun);
 // everything else is filed under "Earlier".
 export const docGroup = (
-  dateOrDoc: string | { date: string; pinned?: boolean },
+  dateOrDoc: string | { date: string; pinned?: boolean; title?: string },
   pinned?: boolean,
 ): DocGroup => {
   const isPinned = typeof dateOrDoc === 'object' ? !!dateOrDoc.pinned : !!pinned;
   if (isPinned) return 'Pinned';
+  if (typeof dateOrDoc === 'object' && isSemesterReviewTitle(dateOrDoc.title)) return 'Semester reviews';
   const date = typeof dateOrDoc === 'object' ? dateOrDoc.date : dateOrDoc;
   const d = parseISO(date);
   return isValid(d) && isThisWeek(d, { weekStartsOn: 1 }) ? 'This week' : 'Earlier';

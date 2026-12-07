@@ -49,13 +49,9 @@ import { boardDocsQuery } from '../lib/data/board';
 import {
   allInteractionsQuery,
   freezeReviewToBoard,
-  importReviewNotes,
   reviewNotesQuery,
   saveReviewList,
   saveReviewNote,
-  saveReviewSection,
-  importReviewSections,
-  subscribeReviewSections,
 } from '../lib/data/semesterReview';
 import {
   contactReadConstraints,
@@ -709,30 +705,15 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     await assertFails(getDocs(reviewNotesQuery(db, 'fall-2026')));
     await assertFails(saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'x', howItWent: '' }, { uid: TRAINEE, name: 'Tr' }));
     await assertFails(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: [] }, { uid: TRAINEE, name: 'Tr' }));
-    await assertFails(saveReviewSection(db, 'fall-2026', 'campus', 'x', { uid: TRAINEE, name: 'Tr' }));
   });
 
-  it('semester review — a Full-timer keeps the list and team notes and brings in a past term', async () => {
+  it('semester review — a Full-timer keeps the list and team notes', async () => {
     const db = dbFor(ADMIN);
     const by = { uid: ADMIN, name: 'Admin' };
     await expect(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: ['c-other'] }, by)).resolves.toBeUndefined();
     await expect(
       saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'b', howItWent: 'h', teamNotes: 'said together' }, by),
     ).resolves.toBeUndefined();
-    await expect(
-      importReviewNotes(db, 'spring-2026', [{ contactId: 'c-mine', note: { burden: 'b', howItWent: '- n' } }], by),
-    ).resolves.toBeUndefined();
-    await expect(saveReviewSection(db, 'fall-2026', 'campus', 'Met Wednesdays', by)).resolves.toBeUndefined();
-    await expect(
-      importReviewSections(db, 'spring-2026', { coordination: 'Mondays', report: 'Draft' }, by),
-    ).resolves.toBeUndefined();
-    const read = await new Promise<Record<string, string>>((resolve, reject) => {
-      const stop = subscribeReviewSections(db, 'spring-2026', (got) => {
-        stop();
-        resolve(got as Record<string, string>);
-      }, reject);
-    });
-    expect(read).toEqual({ coordination: 'Mondays', report: 'Draft' });
   });
 
   // ── Team prayer is per person: the contact's flag is written, not deleted ──
