@@ -96,10 +96,7 @@ export default function MenuSelect({
     const spaceBelow = viewportHeight - rect.bottom - 8;
     const spaceAbove = rect.top - 8;
     const above = spaceBelow < 220 && spaceAbove > spaceBelow;
-    const maxHeight = Math.max(
-      120,
-      Math.min(320, above ? spaceAbove : spaceBelow),
-    );
+    const maxHeight = Math.max(0, Math.min(320, above ? spaceAbove : spaceBelow));
     setPosition(
       above
         ? {
@@ -120,6 +117,10 @@ export default function MenuSelect({
   useLayoutEffect(() => {
     if (open) updatePosition();
   }, [open]);
+
+  useEffect(() => {
+    if (open && position) menuRef.current?.focus();
+  }, [open, position]);
 
   useEffect(() => {
     if (!open) return;
@@ -187,6 +188,7 @@ export default function MenuSelect({
       if (option) choose(option);
     } else if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       close(true);
     } else if (event.key === 'Tab') {
       close();
@@ -213,8 +215,15 @@ export default function MenuSelect({
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
-            openMenu();
+            if (open) move(event.key === 'ArrowDown' ? 1 : -1);
+            else openMenu();
+          } else if (event.key === 'Enter' && open) {
+            event.preventDefault();
+            const option = options[active];
+            if (option) choose(option);
           } else if (event.key === 'Escape' && open) {
+            event.preventDefault();
+            event.stopPropagation();
             close();
           }
         }}
@@ -250,6 +259,7 @@ export default function MenuSelect({
             id={listId}
             role="listbox"
             aria-label={ariaLabel}
+            aria-activedescendant={`${listId}-${active}`}
             tabIndex={-1}
             onKeyDown={onMenuKeyDown}
             style={{
@@ -280,6 +290,7 @@ export default function MenuSelect({
                 className={cn(
                   'flex w-full min-h-10 items-center gap-2 px-3 py-2 text-left text-sm',
                   'transition-colors hover:bg-surface-variant disabled:cursor-not-allowed disabled:opacity-40',
+                  index === active && 'bg-surface-variant',
                   index === selectedIndex && 'font-semibold text-accent',
                 )}
               >
