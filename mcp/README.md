@@ -38,17 +38,29 @@ it. Each entry records the actor, tool, action, target and a short change summar
 
 | Tool | Access | Description |
 | --- | --- | --- |
-| `list_contacts` | read | Free-text, stage and tag filters; sorted page of people |
+| `list_contacts` | read | Free-text, stage, tag, owner, carer, kind, how-met, team-prayer, added and last-reached filters |
 | `get_contact` | read | One person, optionally with interactions and prayers |
 | `create_contact` | write | Add a person in the app's record shape; audits |
 | `update_contact` | write | Patch only the supplied fields; audits |
+| `delete_contact` | write | Delete a person (needs `confirmName`), as the app does; before-image in the audit |
+| `find_duplicate_contacts` | read | Likely duplicates by the Combine contacts rule (email, phone, name); marked pairs skipped |
 | `log_interaction` | write | Append an interaction and stamp `lastSeen` / `reachedAt`; audits |
-| `list_tasks` | read | Status, priority, assignee and person filters; soonest first |
+| `list_interactions` | read | Interaction log for one person or everyone; type, teammate, date and text filters |
+| `interaction_stats` | read | Report numbers: contacts per person, steady, follow-up speed, gone quiet, weekly load |
+| `update_interaction` | write | Edit an interaction's content, dateTime or type; audits |
+| `delete_interaction` | write | Delete an interaction; before-image in the audit |
+| `list_tasks` | read | Status, priority, assignee, creator, person and due-range filters; soonest first |
+| `get_task` | read | One to-do |
 | `create_task` | write | Create a to-do, resolving the person's display name; audits |
 | `update_task` | write | Complete, reschedule or reassign a to-do; audits |
-| `list_gatherings` | read | Gatherings in a date range, cancelled excluded by default |
+| `delete_task` | write | Delete a to-do; before-image in the audit |
+| `list_gatherings` | read | Gatherings in a date range, by Rhythm or person; cancelled excluded by default |
 | `get_gathering` | read | One gathering with attendance and its resolved Rhythm |
 | `list_prayers` | read | Burdens/answers by person, status, team visibility or text |
+| `get_prayer` | read | One burden with the person's name |
+| `create_prayer` | write | Add a burden; `teamPrayer: true` also flags the person, as the app does; audits |
+| `update_prayer` | write | Edit the burden or record status and answer; audits |
+| `delete_prayer` | write | Delete a burden; before-image in the audit |
 | `list_stages` | read | Stage labels in display order |
 | `list_coordination_notes` | read | The retired Board notes archive, with archived/deleted hidden |
 | `list_coordination_docs` | read | The Board's dated pages, newest first; optional date, audience and text filters |
@@ -63,8 +75,20 @@ Coordination-doc edits are Firestore writes, not Yjs merges. Pass the exact
 the page changed. Do not edit while someone has the page open in The Board — the
 live editor can save over the MCP change on its next flush.
 
-`create_contact` fills `visibleTo` from `createdById`; without an owner tie the
+`create_contact` and `update_contact` recompute `visibleTo` from every tie (creator,
+adder, co-creators, founders, carers), as `visibleToOf` does in the app; without a tie the
 person is visible only to full-timers, matching the app's contact-visibility rules.
+
+Deletes match the app: `delete_contact` removes the person record only (their
+interaction log and other references stay), and every delete stores the full record
+in its `mcp_audit_logs` entry so it can be restored by hand. There is no merge tool:
+combining duplicates re-points about fourteen collections and keeps an undo record
+(ADR 0038), so it stays in the app's Combine contacts screen. `find_duplicate_contacts`
+lists the pairs to combine there.
+
+`list_interactions` and `interaction_stats` read every person's `interactions`
+subcollection with one collection-group query (up to 20,000 rows; `scanLimitReached`
+says when the cap was hit) and filter in memory, so they need no new index.
 
 ## Credentials
 

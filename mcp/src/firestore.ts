@@ -167,6 +167,13 @@ async function createAdminBackend(
       return snapshot.docs.map(toDoc);
     },
 
+    async listCollectionGroup(collectionId, options = {}) {
+      let query: AdminQuery = db.collectionGroup(collectionId);
+      if (options.limit) query = query.limit(options.limit);
+      const snapshot = await query.get();
+      return snapshot.docs.map((snapshotDoc) => ({ ...toDoc(snapshotDoc), path: snapshotDoc.ref.path }));
+    },
+
     async addDoc(collectionPath, data) {
       const docRef = await db.collection(collectionPath).add(data);
       return docRef.id;
@@ -184,6 +191,9 @@ async function createAdminBackend(
           },
           set(path, data) {
             transaction.set(db.doc(path), data);
+          },
+          delete(path) {
+            transaction.delete(db.doc(path));
           },
         })
       );

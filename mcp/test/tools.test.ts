@@ -556,3 +556,389 @@ describe('coordination notes', () => {
     expect(learnings.body.total).toBe(1);
   });
 });
+
+// ─── Interactions read, stats, edit and delete ──────────────────────────────
+
+async function seedInteraction(
+  backend: MemoryBackend,
+  contactId: string,
+  id: string,
+  data: Record<string, unknown>
+) {
+  await backend.runTransaction(async (tx) => {
+    tx.set(`contacts/${contactId}/interactions/${id}`, data);
+  });
+}
+
+describe('list_interactions', () => {
+  it('reads across everyone with type, teammate and date filters, naming each person', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada Lovelace' });
+    const ben = await backend.addDoc('contacts', { name: 'Ben Ortiz' });
+    await seedInteraction(backend, ada, 'i1', {
+      type: 'meeting',
+      dateTime: '2026-11-02T18:00:00.000Z',
+      content: 'Read Romans 8',
+      userId: 'uid-1',
+    });
+    await seedInteraction(backend, ada, 'i2', {
+      type: 'chat',
+      dateTime: '2026-11-05T18:00:00.000Z',
+      content: 'Texted about Friday',
+      userId: 'uid-1',
+    });
+    await seedInteraction(backend, ben, 'i3', {
+      type: 'meeting',
+      dateTime: '2026-11-09T18:00:00.000Z',
+      content: 'Lunch',
+      userId: 'uid-2',
+      reachedById: 'uid-1',
+      reachedByName: 'Tony',
+    });
+    await seedInteraction(backend, ben, 'i4', {
+      type: 'meeting',
+      dateTime: '2026-10-01T18:00:00.000Z',
+      content: 'Old',
+      userId: 'uid-1',
+    });
+
+    const res = await call(backend, 'list_interactions', {
+      type: 'meeting',
+      byId: 'uid-1',
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+
+    expect(res.body.total).toBe(2);
+    expect(res.body.interactions.map((row: { id: string }) => row.id)).toEqual(['i3', 'i1']);
+    expect(res.body.interactions[0]).toMatchObject({ contactId: ben, contactName: 'Ben Ortiz', byName: 'Tony' });
+    expect(res.body.interactions[1]).toMatchObject({ contactId: ada, contactName: 'Ada Lovelace' });
+    expect(res.body.scanLimitReached).toBe(false);
+  });
+
+  it('reads one person, oldest first, with truncated content', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada Lovelace' });
+    await seedInteraction(backend, ada, 'i1', { type: 'chat', dateTime: '2026-11-05', content: 'abcdefghij' });
+    await seedInteraction(backend, ada, 'i2', { type: 'call', dateTime: '2026-11-01', content: 'short' });
+
+    const res = await call(backend, 'list_interactions', {
+      contactId: ada,
+      sortDirection: 'asc',
+      contentChars: 4,
+    });
+
+    expect(res.body.interactions.map((row: { id: string }) => row.id)).toEqual(['i2', 'i1']);
+    expect(res.body.interactions[1]).toMatchObject({ content: 'abcd…', contentTruncated: true });
+  });
+});
+
+describe('interaction_stats', () => {
+  it('computes contacts per person, steady, follow-up, quiet and weekly load', async () => {
+    const backend = new MemoryBackend();
+    const steady = await backend.addDoc('contacts', { name: 'Steady Sam', isStudent: true, stage: 'Walking' });
+    const once = await backend.addDoc('contacts', { name: 'Once Olu', isStudent: true, stage: 'New' });
+    const quiet = await backend.addDoc('contacts', { name: 'Quiet Quinn', isStudent: true, stage: 'New' });
+    await backend.addDoc('contacts', { name: 'Never Nia', isStudent: true, stage: 'New' });
+    await backend.addDoc('contacts', { name: 'Local Lee', isStudent: false });
+
+    for (const [id, day] of [
+      ['s1', '2026-11-02'],
+      ['s2', '2026-11-09'],
+      ['s3', '2026-11-20'],
+      ['s4', '2026-11-28'],
+    ]) {
+      await seedInteraction(backend, steady, id!, { type: 'meeting', dateTime: `${day}T18:00:00.000Z` });
+    }
+    await seedInteraction(backend, once, 'o1', { type: 'chat', dateTime: '2026-11-25T18:00:00.000Z' });
+    await seedInteraction(backend, quiet, 'q1', { type: 'meeting', dateTime: '2026-09-01T18:00:00.000Z' });
+    await seedInteraction(backend, quiet, 'q2', { type: 'meeting', dateTime: '2026-09-10T18:00:00.000Z' });
+
+    const res = await call(backend, 'interaction_stats', {
+      from: '2026-11-01',
+      to: '2026-11-30',
+      asOf: '2026-12-01',
+      isStudent: true,
+    });
+    const body = res.body;
+
+    expect(body.people).toBe(4);
+    expect(body.interactionsCounted).toBe(5);
+    expect(body.contactsPerPerson).toEqual({ none: 2, one: 1, twoToThree: 0, fourPlus: 1 });
+    expect(body.steady.count).toBe(1);
+    expect(body.followUp).toMatchObject({
+      firstContactedInWindow: 2,
+      withSecondContact: 1,
+      noSecondContactYet: 1,
+      medianDays: 7,
+      withinSevenDays: 1,
+    });
+    expect(body.quiet.count).toBe(1);
+    expect(body.quiet.neverContacted).toBe(1);
+    expect(body.quiet.people[0]).toMatchObject({ name: 'Quiet Quinn', lastContact: '2026-09-10', daysSinceLast: 82 });
+    expect(body.weeklyLoad.byWeek[0]).toEqual({ weekStart: '2026-11-02', total: 1, byType: { meeting: 1 } });
+    expect(body.weeklyLoad.weeks).toBe(4);
+    expect(body.perPerson[0]).toMatchObject({ name: 'Steady Sam', contactsInWindow: 4, maxGapDays: 11, steady: true });
+  });
+
+  it('counts only the chosen types', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada' });
+    await seedInteraction(backend, ada, 'i1', { type: 'meeting', dateTime: '2026-11-02' });
+    await seedInteraction(backend, ada, 'i2', { type: 'chat', dateTime: '2026-11-03' });
+
+    const res = await call(backend, 'interaction_stats', {
+      from: '2026-11-01',
+      to: '2026-11-30',
+      asOf: '2026-11-30',
+      types: ['meeting'],
+    });
+    expect(res.body.interactionsCounted).toBe(1);
+    expect(res.body.contactsPerPerson.one).toBe(1);
+  });
+});
+
+describe('update_interaction and delete_interaction', () => {
+  it('edits only content, dateTime and type, and deletes with a before-image in the audit', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada', lastSeen: '2026-11-02' });
+    await seedInteraction(backend, ada, 'i1', {
+      type: 'chat',
+      dateTime: '2026-11-02',
+      content: 'Coffee',
+      userId: 'uid-1',
+    });
+
+    const edited = await call(backend, 'update_interaction', {
+      contactId: ada,
+      interactionId: 'i1',
+      type: 'meeting',
+      content: 'Coffee and Romans 8',
+    });
+    expect(edited.body.interaction).toMatchObject({ type: 'meeting', content: 'Coffee and Romans 8', userId: 'uid-1' });
+
+    const removed = await call(backend, 'delete_interaction', { contactId: ada, interactionId: 'i1' });
+    expect(removed.body.ok).toBe(true);
+    expect(await backend.getDoc(`contacts/${ada}/interactions/i1`)).toBeNull();
+    expect((await backend.getDoc(`contacts/${ada}`))?.data.lastSeen).toBe('2026-11-02');
+
+    const log = await audits(backend);
+    expect(log.at(-1)?.data).toMatchObject({
+      tool: 'delete_interaction',
+      action: 'delete',
+      changes: { before: { content: 'Coffee and Romans 8', type: 'meeting' } },
+    });
+  });
+
+  it('refuses an edit with nothing to change, and a missing interaction', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada' });
+    await expect(call(backend, 'update_interaction', { contactId: ada, interactionId: 'x' })).rejects.toThrow();
+    await expect(
+      call(backend, 'delete_interaction', { contactId: ada, interactionId: 'x' })
+    ).rejects.toThrow(/No interaction/);
+  });
+});
+
+// ─── Contacts: filters, profile fields, delete and duplicates ───────────────
+
+describe('list_contacts filters', () => {
+  it('filters by owner, carer, kind, added date and last reached', async () => {
+    const backend = new MemoryBackend();
+    await backend.addDoc('contacts', {
+      name: 'Ada',
+      createdBy: 'uid-1',
+      carers: ['uid-2'],
+      isStudent: true,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      lastContactedDate: '2026-10-01T00:00:00.000Z',
+    });
+    await backend.addDoc('contacts', {
+      name: 'Ben',
+      createdBy: 'uid-2',
+      isStudent: false,
+      createdAt: '2026-11-01T00:00:00.000Z',
+      lastContactedDate: '2026-11-20T00:00:00.000Z',
+    });
+    await backend.addDoc('contacts', { name: 'Cal', isStudent: true, createdAt: '2026-11-10T00:00:00.000Z' });
+
+    const names = async (args: Record<string, unknown>) =>
+      (await call(backend, 'list_contacts', args)).body.contacts.map((c: { name: string }) => c.name);
+
+    expect(await names({ createdById: 'uid-1' })).toEqual(['Ada']);
+    expect(await names({ carerId: 'uid-2' })).toEqual(['Ada']);
+    expect(await names({ isStudent: true })).toEqual(['Ada', 'Cal']);
+    expect(await names({ createdFrom: '2026-10-15' })).toEqual(['Ben', 'Cal']);
+    expect(await names({ lastContactedTo: '2026-11-01' })).toEqual(['Ada']);
+    expect(await names({ neverContacted: true })).toEqual(['Cal']);
+    expect(await names({ sortBy: 'lastContacted', sortDirection: 'desc', neverContacted: false })).toEqual([
+      'Ben',
+      'Ada',
+    ]);
+  });
+});
+
+describe('contact profile fields', () => {
+  it('writes carers with a recomputed visibleTo and puts someone on team prayer', async () => {
+    const backend = new MemoryBackend();
+    const created = await call(backend, 'create_contact', {
+      name: 'Ada',
+      createdById: 'uid-1',
+      carers: ['uid-2'],
+      major: 'Physics',
+    });
+    expect(created.body.contact.visibleTo).toEqual(['uid-1', 'uid-2']);
+    expect(created.body.contact.major).toBe('Physics');
+
+    const contactId = created.body.contactId;
+    await backend.runTransaction(async (tx) => {
+      tx.update(`contacts/${contactId}`, { founders: ['uid-3'], prayerListRemoved: { at: 'x', by: 'y' } });
+    });
+    const updated = await call(backend, 'update_contact', { contactId, carers: [], teamPrayer: true, year: 'Junior' });
+    expect(updated.body.contact.visibleTo).toEqual(['uid-1', 'uid-3']);
+    expect(updated.body.contact).toMatchObject({ teamPrayer: true, prayerListRemoved: null, year: 'Junior' });
+  });
+});
+
+describe('delete_contact', () => {
+  it('needs the matching name and keeps the record in the audit', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada Lovelace', stage: 'New' });
+    await seedInteraction(backend, ada, 'i1', { type: 'chat', dateTime: '2026-11-02' });
+    await backend.addDoc('tasks', { title: 'Call Ada', contactId: ada });
+
+    await expect(call(backend, 'delete_contact', { contactId: ada, confirmName: 'Ada' })).rejects.toThrow(
+      /does not match/
+    );
+    expect(await backend.getDoc(`contacts/${ada}`)).not.toBeNull();
+
+    const res = await call(backend, 'delete_contact', { contactId: ada, confirmName: 'ada lovelace' });
+    expect(res.body).toMatchObject({ ok: true, leftBehind: { interactions: 1, prayers: 0, tasks: 1 } });
+    expect(await backend.getDoc(`contacts/${ada}`)).toBeNull();
+    expect((await audits(backend)).at(-1)?.data).toMatchObject({
+      tool: 'delete_contact',
+      changes: { before: { name: 'Ada Lovelace', stage: 'New' } },
+    });
+  });
+
+  it('refuses while the person is in an unfinished combine', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada' });
+    await backend.addDoc('combineRecords', { status: 'pending', keptId: 'other', combinedInId: ada });
+
+    await expect(call(backend, 'delete_contact', { contactId: ada, confirmName: 'Ada' })).rejects.toThrow(
+      /unfinished combine/
+    );
+    expect(await backend.getDoc(`contacts/${ada}`)).not.toBeNull();
+  });
+});
+
+describe('find_duplicate_contacts', () => {
+  it('pairs by email, phone, then name, skipping marked pairs, keeping the one with more history', async () => {
+    const backend = new MemoryBackend();
+    const a1 = await backend.addDoc('contacts', { name: 'Ada', email: 'ADA@x.com', createdAt: '2026-01-01' });
+    const a2 = await backend.addDoc('contacts', { name: 'Ada L', email: 'ada@x.com ', createdAt: '2026-02-01' });
+    const b1 = await backend.addDoc('contacts', { name: 'Ben', phone: '(555) 123-4567' });
+    const b2 = await backend.addDoc('contacts', { name: 'Benny', phone: '555.123.4567' });
+    const c1 = await backend.addDoc('contacts', { name: 'Cal' });
+    const c2 = await backend.addDoc('contacts', { name: 'cal ' });
+    await seedInteraction(backend, a2, 'i1', { type: 'chat', dateTime: '2026-11-02' });
+    await backend.runTransaction(async (tx) => {
+      tx.set(`notSamePersonMarks/${[c1, c2].sort().join('|')}`, { contactIds: [c1, c2].sort() });
+    });
+
+    const res = await call(backend, 'find_duplicate_contacts', {});
+    expect(res.body.total).toBe(2);
+    expect(res.body.pairs[0]).toMatchObject({
+      reason: 'Matching email',
+      suggestedKeep: { id: a2, interactions: 1 },
+      suggestedCombineIn: { id: a1 },
+    });
+    expect(res.body.pairs[1]).toMatchObject({
+      reason: 'Matching phone',
+      suggestedKeep: { id: b1 },
+      suggestedCombineIn: { id: b2 },
+    });
+  });
+});
+
+// ─── To-dos, prayers and gathering filters ──────────────────────────────────
+
+describe('to-do get, due range and delete', () => {
+  it('reads one, filters by due range and creator, and deletes with an audit', async () => {
+    const backend = new MemoryBackend();
+    const t1 = await backend.addDoc('tasks', { title: 'A', dueDate: '2026-12-01', createdById: 'uid-1' });
+    await backend.addDoc('tasks', { title: 'B', dueDate: '2026-12-20', createdById: 'uid-2' });
+    await backend.addDoc('tasks', { title: 'C', dueDate: null, createdById: 'uid-1' });
+
+    expect((await call(backend, 'get_task', { taskId: t1 })).body.task.title).toBe('A');
+    const due = await call(backend, 'list_tasks', { dueFrom: '2026-11-30', dueTo: '2026-12-10' });
+    expect(due.body.tasks.map((task: { title: string }) => task.title)).toEqual(['A']);
+    const mine = await call(backend, 'list_tasks', { createdById: 'uid-1' });
+    expect(mine.body.total).toBe(2);
+
+    await call(backend, 'delete_task', { taskId: t1 });
+    expect(await backend.getDoc(`tasks/${t1}`)).toBeNull();
+    expect((await audits(backend)).at(-1)?.data).toMatchObject({ tool: 'delete_task', changes: { before: { title: 'A' } } });
+  });
+});
+
+describe('prayer create, get, update and delete', () => {
+  it('adds a team prayer and flags the person in one write, then answers and deletes it', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada', prayerListRemoved: { at: 'x', by: 'y' } });
+
+    const created = await call(backend, 'create_prayer', { contactId: ada, burden: ' Her exams ', teamPrayer: true });
+    expect(created.body.prayer).toMatchObject({ burden: 'Her exams', status: 'pending', teamPrayer: true });
+    expect((await backend.getDoc(`contacts/${ada}`))?.data).toMatchObject({ teamPrayer: true, prayerListRemoved: null });
+
+    const prayerId = created.body.prayerId;
+    expect((await call(backend, 'get_prayer', { prayerId })).body.contactName).toBe('Ada');
+
+    const answered = await call(backend, 'update_prayer', {
+      prayerId,
+      status: 'answered',
+      answer: 'She passed',
+      answeredAt: '2026-12-01',
+    });
+    expect(answered.body.prayer).toMatchObject({ status: 'answered', answer: 'She passed', burden: 'Her exams' });
+
+    await call(backend, 'delete_prayer', { prayerId });
+    expect(await backend.getDoc(`prayers/${prayerId}`)).toBeNull();
+  });
+
+  it('keeps a private prayer off the person and refuses an unknown person', async () => {
+    const backend = new MemoryBackend();
+    const ada = await backend.addDoc('contacts', { name: 'Ada' });
+    await call(backend, 'create_prayer', { contactId: ada, burden: 'Rest', teamPrayer: false });
+    expect((await backend.getDoc(`contacts/${ada}`))?.data.teamPrayer).toBeUndefined();
+    await expect(
+      call(backend, 'create_prayer', { contactId: 'missing', burden: 'Rest', teamPrayer: false })
+    ).rejects.toThrow(/No contact/);
+    expect(await backend.listCollection('prayers')).toHaveLength(1);
+  });
+});
+
+describe('list_gatherings rhythm and person filters', () => {
+  it('filters by Rhythm and by attendance or roster', async () => {
+    const backend = new MemoryBackend();
+    await backend.addDoc('events', { name: 'Study', date: '2026-11-04', rhythmId: 'r1', attendance: { present: ['ada'] } });
+    await backend.addDoc('events', { name: 'Dinner', date: '2026-11-05', roster: ['ada'] });
+    await backend.addDoc('events', { name: 'Study', date: '2026-11-11', rhythmId: 'r1', attendance: { absent: ['ben'] } });
+
+    const rhythm = await call(backend, 'list_gatherings', { rhythmId: 'r1' });
+    expect(rhythm.body.total).toBe(2);
+    const ada = await call(backend, 'list_gatherings', { contactId: 'ada' });
+    expect(ada.body.gatherings.map((g: { date: string }) => g.date)).toEqual(['2026-11-04', '2026-11-05']);
+  });
+});
+
+describe('memory backend collection groups', () => {
+  it('lists every same-named subcollection with full paths', async () => {
+    const backend = new MemoryBackend();
+    await seedInteraction(backend, 'c1', 'i1', { content: 'a' });
+    await seedInteraction(backend, 'c2', 'i2', { content: 'b' });
+    const docs = await backend.listCollectionGroup('interactions');
+    expect(docs.map((doc) => doc.path).sort()).toEqual(['contacts/c1/interactions/i1', 'contacts/c2/interactions/i2']);
+  });
+});

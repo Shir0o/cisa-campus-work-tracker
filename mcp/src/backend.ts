@@ -15,6 +15,8 @@ export type FirestoreData = Record<string, unknown>;
 export interface FirestoreDoc {
   id: string;
   data: FirestoreData;
+  /** Full document path (e.g. `contacts/c1/interactions/i1`). Set by collection-group reads. */
+  path?: string;
 }
 
 export interface CollectionQuery {
@@ -27,6 +29,7 @@ export interface TransactionContext {
   get(path: string): Promise<FirestoreDoc | null>;
   update(path: string, data: FirestoreData): void;
   set(path: string, data: FirestoreData): void;
+  delete(path: string): void;
 }
 
 export interface FirestoreBackend {
@@ -36,6 +39,8 @@ export interface FirestoreBackend {
   getDoc(path: string): Promise<FirestoreDoc | null>;
   getDocsWhere(collectionPath: string, field: string, value: unknown, max?: number): Promise<FirestoreDoc[]>;
   listCollection(collectionPath: string, options?: CollectionQuery): Promise<FirestoreDoc[]>;
+  /** Every document in any collection named `collectionId` (e.g. all `interactions`), each with its `path`. */
+  listCollectionGroup(collectionId: string, options?: { limit?: number }): Promise<FirestoreDoc[]>;
   addDoc(collectionPath: string, data: FirestoreData): Promise<string>;
   runTransaction<T>(worker: (tx: TransactionContext) => Promise<T>): Promise<T>;
   serverTimestamp(): unknown;

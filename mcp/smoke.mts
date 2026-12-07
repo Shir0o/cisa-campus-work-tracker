@@ -49,6 +49,18 @@ try {
     'list_prayers',
     'list_stages',
     'list_coordination_notes',
+    'list_interactions',
+    'interaction_stats',
+    'update_interaction',
+    'delete_interaction',
+    'delete_contact',
+    'find_duplicate_contacts',
+    'get_task',
+    'delete_task',
+    'get_prayer',
+    'create_prayer',
+    'update_prayer',
+    'delete_prayer',
   ];
   const missing = expected.filter((name) => !tools.some((tool) => tool.name === name));
   if (missing.length > 0) throw new Error(`Missing tools: ${missing.join(', ')}`);

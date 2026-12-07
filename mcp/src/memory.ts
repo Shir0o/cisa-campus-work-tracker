@@ -83,6 +83,20 @@ export class MemoryBackend implements FirestoreBackend {
     return docs;
   }
 
+  async listCollectionGroup(
+    collectionId: string,
+    options: { limit?: number } = {}
+  ): Promise<FirestoreDoc[]> {
+    const docs: FirestoreDoc[] = [];
+    for (const [collectionPath, collection] of this.collections) {
+      if (collectionPath.split('/').pop() !== collectionId) continue;
+      for (const [id, data] of collection) {
+        docs.push({ id, data: clone(data), path: `${collectionPath}/${id}` });
+      }
+    }
+    return options.limit ? docs.slice(0, options.limit) : docs;
+  }
+
   async addDoc(collectionPath: string, data: FirestoreData): Promise<string> {
     const id = `mem_${++this.sequence}`;
     this.collection(collectionPath).set(id, clone(data));
@@ -90,20 +104,24 @@ export class MemoryBackend implements FirestoreBackend {
   }
 
   async runTransaction<T>(worker: (tx: TransactionContext) => Promise<T>): Promise<T> {
-    const pending = new Map<string, FirestoreData>();
+    const pending = new Map<string, FirestoreData | null>();
     const tx: TransactionContext = {
       get: async (path) => {
         const { collectionPath, id } = splitPath(path);
-        const data = pending.get(path) ?? this.collection(collectionPath).get(id);
+        const data = pending.has(path) ? pending.get(path) : this.collection(collectionPath).get(id);
         return data ? { id, data: clone(data) } : null;
       },
       update: (path, data) => {
         const { collectionPath, id } = splitPath(path);
-        const current = pending.get(path) ?? this.collection(collectionPath).get(id) ?? {};
+        const current =
+          (pending.has(path) ? pending.get(path) : this.collection(collectionPath).get(id)) ?? {};
         pending.set(path, { ...current, ...clone(data) });
       },
       set: (path, data) => {
         pending.set(path, clone(data));
+      },
+      delete: (path) => {
+        pending.set(path, null);
       },
     };
 
@@ -111,7 +129,8 @@ export class MemoryBackend implements FirestoreBackend {
 
     for (const [path, data] of pending) {
       const { collectionPath, id } = splitPath(path);
-      this.collection(collectionPath).set(id, data);
+      if (data === null) this.collection(collectionPath).delete(id);
+      else this.collection(collectionPath).set(id, data);
     }
     return result;
   }

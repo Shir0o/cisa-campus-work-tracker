@@ -17,6 +17,11 @@ import type { FirestoreBackend, FirestoreData, FirestoreDoc } from './backend.ts
 
 const MAX_SCAN = 2000;
 const MAX_INTERACTIONS = 500;
+/** Cap on interactions read across every person in one call. */
+const MAX_INTERACTION_SCAN = 20000;
+const INTERACTION_TYPES = ['chat', 'email', 'call', 'meeting'] as const;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PRAYER_STATUSES = ['pending', 'answered', 'ongoing', 'unanswered'] as const;
 const AUDIT_COLLECTION = 'mcp_audit_logs';
 const DEFAULT_ACTOR = 'cisa-team';
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -123,6 +128,55 @@ function textOf(value: unknown): string {
   return JSON.stringify(serialize(value) ?? '').toLowerCase();
 }
 
+/** Whole days from one YYYY-MM-DD to another. */
+function daysBetween(fromDay: string, toDay: string): number {
+  return Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${fromDay}T00:00:00Z`)) / DAY_MS);
+}
+
+/** The Monday (YYYY-MM-DD) of the week a day falls in. */
+function weekStartOf(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  const offset = (date.getUTCDay() + 6) % 7;
+  return new Date(date.getTime() - offset * DAY_MS).toISOString().slice(0, 10);
+}
+
+function todayDay(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+function truncate(text: string, chars: number): { text: string; truncated: boolean } {
+  if (chars <= 0 || text.length <= chars) return { text, truncated: false };
+  return { text: `${text.slice(0, chars)}…`, truncated: true };
+}
+
+/** Mirrors `visibleToOf` in packages/core/src/permissions.ts: every persisted tie. */
+function visibleToOf(contact: FirestoreData): string[] {
+  const ids = [
+    contact.createdBy,
+    contact.addedBy,
+    ...asStringArray(contact.coCreators),
+    ...asStringArray(contact.founders),
+    ...asStringArray(contact.carers),
+  ];
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+}
+
+/** The day a person was last reached, from the app's activity stamps; '' when never. */
+function lastContactedDayOf(contact: Record<string, unknown>): string {
+  for (const value of [contact.lastContactedDate, contact.reachedAt]) {
+    const day = dayOf(value);
+    if (DATE_PATTERN.test(day)) return day;
+  }
+  return '';
+}
+
 async function contactNameOf(backend: FirestoreBackend, contactId: string): Promise<string | null> {
   const contact = await backend.getDoc(`contacts/${contactId}`);
   return contact ? asString(contact.data.name) || null : null;
@@ -204,6 +258,46 @@ function normalizePrayer(doc: FirestoreDoc): Record<string, unknown> {
   };
 }
 
+/** `contacts/{id}/interactions/{id}` → the person's id. */
+function contactIdOfPath(path: string | undefined): string | null {
+  const parts = (path ?? '').split('/');
+  return parts.length === 4 && parts[0] === 'contacts' && parts[2] === 'interactions'
+    ? parts[1] ?? null
+    : null;
+}
+
+function normalizeInteraction(doc: FirestoreDoc, contactId?: string): Record<string, unknown> {
+  const data = asRecord(doc.data);
+  const reachedById = asString(data.reachedById) || null;
+  return {
+    ...data,
+    id: doc.id,
+    contactId: contactId ?? contactIdOfPath(doc.path) ?? (asString(data.contactId) || null),
+    type: asString(data.type, 'chat') || 'chat',
+    dateTime: asString(data.dateTime) || asString(data.createdAt) || null,
+    content: asString(data.content),
+    // Who reached the person: the named reacher when a Full-timer logged it for them (#1288).
+    byId: reachedById ?? (asString(data.userId) || null),
+    byName: (reachedById ? asString(data.reachedByName) : asString(data.userName)) || null,
+  };
+}
+
+/** Interactions for one person, or across everyone (a collection-group read). */
+async function fetchInteractions(
+  backend: FirestoreBackend,
+  contactId?: string
+): Promise<{ interactions: Record<string, unknown>[]; scanLimitReached: boolean }> {
+  const docs = contactId
+    ? await backend.listCollection(`contacts/${contactId}/interactions`, { limit: MAX_INTERACTION_SCAN })
+    : (await backend.listCollectionGroup('interactions', { limit: MAX_INTERACTION_SCAN })).filter(
+        (doc) => contactIdOfPath(doc.path) !== null
+      );
+  return {
+    interactions: docs.map((doc) => normalizeInteraction(doc, contactId)),
+    scanLimitReached: docs.length >= MAX_INTERACTION_SCAN,
+  };
+}
+
 async function fetchContacts(backend: FirestoreBackend): Promise<FirestoreDoc[]> {
   return backend.listCollection('contacts', { limit: MAX_SCAN });
 }
@@ -211,9 +305,12 @@ async function fetchContacts(backend: FirestoreBackend): Promise<FirestoreDoc[]>
 function compareContacts(
   left: Record<string, unknown>,
   right: Record<string, unknown>,
-  sortBy: 'name' | 'lastSeen' | 'createdAt'
+  sortBy: 'name' | 'lastSeen' | 'createdAt' | 'lastContacted'
 ): number {
   if (sortBy === 'lastSeen') return timeOf(left.lastSeen) - timeOf(right.lastSeen);
+  if (sortBy === 'lastContacted') {
+    return lastContactedDayOf(left).localeCompare(lastContactedDayOf(right));
+  }
   if (sortBy === 'createdAt') return timeOf(left.createdAt) - timeOf(right.createdAt);
   return asString(left.name).localeCompare(asString(right.name));
 }
@@ -229,8 +326,27 @@ const ListContactsInput = z.object({
     .describe('Free-text filter over name, email, phone, notes and tags. All terms must match.'),
   stage: z.string().trim().min(1).optional().describe('Stage label filter, e.g. "New" or "Walking".'),
   tag: z.string().trim().min(1).optional().describe('Tag filter (case-insensitive).'),
+  createdById: z.string().trim().min(1).optional().describe('Only people this teammate (uid) brought in.'),
+  carerId: z.string().trim().min(1).optional().describe('Only people this teammate (uid) has taken on (carers).'),
+  isStudent: z.boolean().optional(),
+  inChurchLife: z.boolean().optional(),
+  metVia: z.string().trim().min(1).optional().describe('How we first met (case-insensitive).'),
+  teamPrayer: z.boolean().optional().describe('true: only people on the team prayer list.'),
+  createdFrom: z.string().regex(DATE_PATTERN).optional().describe('Added on or after (YYYY-MM-DD).'),
+  createdTo: z.string().regex(DATE_PATTERN).optional().describe('Added on or before (YYYY-MM-DD).'),
+  lastContactedFrom: z
+    .string()
+    .regex(DATE_PATTERN)
+    .optional()
+    .describe('Last reached on or after (YYYY-MM-DD). Never-reached people are excluded.'),
+  lastContactedTo: z
+    .string()
+    .regex(DATE_PATTERN)
+    .optional()
+    .describe('Last reached on or before (YYYY-MM-DD), e.g. to find people gone quiet. Never-reached people are excluded.'),
+  neverContacted: z.boolean().optional().describe('true: only people with no reach recorded; false: only people reached.'),
   limit: z.number().int().min(1).max(500).default(50),
-  sortBy: z.enum(['name', 'lastSeen', 'createdAt']).default('name'),
+  sortBy: z.enum(['name', 'lastSeen', 'createdAt', 'lastContacted']).default('name'),
   sortDirection: z.enum(['asc', 'desc']).default('asc'),
 });
 
@@ -238,8 +354,9 @@ const listContacts: ToolDef = {
   name: 'list_contacts',
   title: 'List people',
   description:
-    'List people in the CISA Campus Work Tracker with optional free-text, stage and tag filters. ' +
-    'Returns the total match count plus the requested page.',
+    'List people in the CISA Campus Work Tracker with optional free-text, stage, tag, owner, carer, ' +
+    'kind, how-met, team-prayer, added-date and last-reached filters. "Last reached" is the app\'s ' +
+    'lastContactedDate stamp. Returns the total match count plus the requested page.',
   inputSchema: ListContactsInput.shape,
   annotations: { readOnlyHint: true, openWorldHint: false },
   async run(ctx, args) {
@@ -256,6 +373,46 @@ const listContacts: ToolDef = {
       contacts = contacts.filter((contact) =>
         asStringArray(contact.tags).some((tag) => tag.toLowerCase() === wanted)
       );
+    }
+    if (input.createdById) {
+      contacts = contacts.filter((contact) => asString(contact.createdBy) === input.createdById);
+    }
+    if (input.carerId) {
+      contacts = contacts.filter((contact) => asStringArray(contact.carers).includes(input.carerId!));
+    }
+    if (input.isStudent !== undefined) {
+      contacts = contacts.filter((contact) => (contact.isStudent === true) === input.isStudent);
+    }
+    if (input.inChurchLife !== undefined) {
+      contacts = contacts.filter((contact) => (contact.inChurchLife === true) === input.inChurchLife);
+    }
+    if (input.metVia) {
+      const wanted = input.metVia.toLowerCase();
+      contacts = contacts.filter((contact) => asString(contact.metVia).toLowerCase() === wanted);
+    }
+    if (input.teamPrayer !== undefined) {
+      contacts = contacts.filter(
+        (contact) => (contact.teamPrayer === true && !contact.prayerListRemoved) === input.teamPrayer
+      );
+    }
+    if (input.createdFrom) contacts = contacts.filter((contact) => dayOf(contact.createdAt) >= input.createdFrom!);
+    if (input.createdTo) {
+      contacts = contacts.filter((contact) => {
+        const day = dayOf(contact.createdAt);
+        return day !== '' && day <= input.createdTo!;
+      });
+    }
+    if (input.lastContactedFrom || input.lastContactedTo) {
+      contacts = contacts.filter((contact) => {
+        const day = lastContactedDayOf(contact);
+        if (!day) return false;
+        if (input.lastContactedFrom && day < input.lastContactedFrom) return false;
+        if (input.lastContactedTo && day > input.lastContactedTo) return false;
+        return true;
+      });
+    }
+    if (input.neverContacted !== undefined) {
+      contacts = contacts.filter((contact) => (lastContactedDayOf(contact) === '') === input.neverContacted);
     }
     if (input.query) {
       const terms = input.query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -330,6 +487,29 @@ const getContact: ToolDef = {
   },
 };
 
+const PROFILE_TEXT_FIELDS = ['pronouns', 'gender', 'year', 'major', 'instagram'] as const;
+
+/** Writes the optional profile fields shared by create_contact and update_contact. */
+function applyProfileFields(
+  target: FirestoreData,
+  input: Partial<Record<(typeof PROFILE_TEXT_FIELDS)[number], string>> & {
+    interests?: string[];
+    carers?: string[];
+    teamPrayer?: boolean;
+  }
+): void {
+  for (const field of PROFILE_TEXT_FIELDS) {
+    if (input[field] !== undefined) target[field] = input[field]!.trim();
+  }
+  if (input.interests !== undefined) target.interests = normalizeTags(input.interests);
+  if (input.carers !== undefined) target.carers = normalizeTags(input.carers);
+  if (input.teamPrayer !== undefined) {
+    target.teamPrayer = input.teamPrayer;
+    // Bringing someone to the team also puts them back on the list, as the app does.
+    if (input.teamPrayer) target.prayerListRemoved = null;
+  }
+}
+
 const CreateContactInput = z.object({
   name: z.string().trim().min(1).max(128).describe('Full name.'),
   email: z.string().trim().max(128).optional(),
@@ -347,6 +527,18 @@ const CreateContactInput = z.object({
     .describe('How we first met: Sign-up form, Outreach, A friend brought them, Gathering, Met on campus.'),
   inChurchLife: z.boolean().optional(),
   isStudent: z.boolean().optional(),
+  pronouns: z.string().trim().max(64).optional(),
+  gender: z.string().trim().max(64).optional(),
+  year: z.string().trim().max(64).optional().describe('School year, e.g. "Freshman".'),
+  major: z.string().trim().max(128).optional(),
+  instagram: z.string().trim().max(128).optional(),
+  interests: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  carers: z
+    .array(z.string().trim().min(1).max(128))
+    .max(50)
+    .optional()
+    .describe('Firebase uids of the teammates who have taken them on. visibleTo is recomputed from every tie.'),
+  teamPrayer: z.boolean().optional().describe('Whether the team carries this person on "On our hearts".'),
   createdById: z
     .string()
     .trim()
@@ -381,7 +573,6 @@ const createContact: ToolDef = {
       serverCreatedAt: ctx.backend.serverTimestamp(),
       createdBy,
       createdByName: input.createdByName?.trim() ?? null,
-      visibleTo: createdBy ? [createdBy] : [],
     };
 
     if (input.notes) payload.notes = input.notes;
@@ -390,6 +581,9 @@ const createContact: ToolDef = {
     if (input.metVia) payload.metVia = input.metVia;
     if (input.inChurchLife !== undefined) payload.inChurchLife = input.inChurchLife;
     if (input.isStudent !== undefined) payload.isStudent = input.isStudent;
+    applyProfileFields(payload, input);
+    if (payload.prayerListRemoved === null) delete payload.prayerListRemoved;
+    payload.visibleTo = visibleToOf(payload);
 
     const id = await ctx.backend.addDoc('contacts', payload);
     await appendAudit(ctx.backend, ctx, {
@@ -423,6 +617,18 @@ const UpdateContactInput = z.object({
   metVia: z.string().trim().max(64).optional(),
   inChurchLife: z.boolean().optional(),
   isStudent: z.boolean().optional(),
+  pronouns: z.string().trim().max(64).optional(),
+  gender: z.string().trim().max(64).optional(),
+  year: z.string().trim().max(64).optional().describe('School year, e.g. "Freshman".'),
+  major: z.string().trim().max(128).optional(),
+  instagram: z.string().trim().max(128).optional(),
+  interests: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  carers: z
+    .array(z.string().trim().min(1).max(128))
+    .max(50)
+    .optional()
+    .describe('Firebase uids of the teammates who have taken them on. visibleTo is recomputed from every tie.'),
+  teamPrayer: z.boolean().optional().describe('Whether the team carries this person on "On our hearts".'),
   updatedById: z.string().trim().max(128).optional(),
   updatedByName: z.string().trim().max(128).optional(),
 });
@@ -455,6 +661,7 @@ const updateContact: ToolDef = {
     if (input.metVia !== undefined) patch.metVia = input.metVia;
     if (input.inChurchLife !== undefined) patch.inChurchLife = input.inChurchLife;
     if (input.isStudent !== undefined) patch.isStudent = input.isStudent;
+    applyProfileFields(patch, input);
 
     const changed = Object.keys(patch);
     if (changed.length > 0) {
@@ -466,6 +673,7 @@ const updateContact: ToolDef = {
     const merged = await ctx.backend.runTransaction(async (tx) => {
       const current = await tx.get(`contacts/${input.contactId}`);
       if (!current) throw new Error(`No contact with id "${input.contactId}".`);
+      if (patch.carers !== undefined) patch.visibleTo = visibleToOf({ ...current.data, ...patch });
       if (changed.length > 0) tx.update(`contacts/${input.contactId}`, patch);
       return { ...current.data, ...patch };
     });
@@ -490,7 +698,7 @@ const updateContact: ToolDef = {
 const LogInteractionInput = z.object({
   contactId: z.string().trim().min(1),
   content: z.string().trim().min(1).max(10000).describe('What was said or done.'),
-  type: z.enum(['chat', 'email', 'call', 'meeting']).default('chat'),
+  type: z.enum(INTERACTION_TYPES).default('chat'),
   dateTime: z
     .string()
     .trim()
@@ -571,6 +779,505 @@ const logInteraction: ToolDef = {
   },
 };
 
+const ListInteractionsInput = z.object({
+  contactId: z.string().trim().min(1).optional().describe('Only this person. Omit to read across everyone.'),
+  type: z.enum(INTERACTION_TYPES).optional(),
+  byId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe('Only interactions this teammate (uid) had: the named reacher, else the logger.'),
+  from: z.string().regex(DATE_PATTERN).optional().describe('Inclusive start day of dateTime (YYYY-MM-DD).'),
+  to: z.string().regex(DATE_PATTERN).optional().describe('Inclusive end day of dateTime (YYYY-MM-DD).'),
+  query: z.string().trim().min(1).optional().describe('Free-text filter over the content.'),
+  sortDirection: z.enum(['asc', 'desc']).default('desc'),
+  limit: z.number().int().min(1).max(1000).default(100),
+  contentChars: z
+    .number()
+    .int()
+    .min(0)
+    .max(20000)
+    .default(500)
+    .describe('Truncate each content to this many characters (0 returns the whole text).'),
+});
+
+const listInteractions: ToolDef = {
+  name: 'list_interactions',
+  title: 'List interactions',
+  description:
+    'Read the interaction log (chats, emails, calls, meetings), for one person or across everyone, ' +
+    'filtered by type, teammate, date range and text. Each row carries the person\'s id and name. ' +
+    'For counts and report numbers use interaction_stats instead of paging through rows.',
+  inputSchema: ListInteractionsInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = ListInteractionsInput.parse(args);
+    const { interactions: all, scanLimitReached } = await fetchInteractions(ctx.backend, input.contactId);
+    let interactions = all;
+
+    if (input.type) interactions = interactions.filter((row) => row.type === input.type);
+    if (input.byId) interactions = interactions.filter((row) => row.byId === input.byId);
+    if (input.from) interactions = interactions.filter((row) => dayOf(row.dateTime) >= input.from!);
+    if (input.to) {
+      interactions = interactions.filter((row) => {
+        const day = dayOf(row.dateTime);
+        return day !== '' && day <= input.to!;
+      });
+    }
+    if (input.query) {
+      const terms = input.query.toLowerCase().split(/\s+/).filter(Boolean);
+      interactions = interactions.filter((row) => {
+        const haystack = textOf(row.content);
+        return terms.every((term) => haystack.includes(term));
+      });
+    }
+
+    const factor = input.sortDirection === 'desc' ? -1 : 1;
+    interactions.sort((left, right) => (timeOf(left.dateTime) - timeOf(right.dateTime)) * factor);
+
+    const names = new Map<string, string>();
+    if (input.contactId) {
+      const name = await contactNameOf(ctx.backend, input.contactId);
+      if (name) names.set(input.contactId, name);
+    } else {
+      for (const doc of await fetchContacts(ctx.backend)) names.set(doc.id, asString(doc.data.name));
+    }
+
+    const page = interactions.slice(0, input.limit).map((row) => {
+      const content = truncate(asString(row.content), input.contentChars);
+      return {
+        ...row,
+        contactName: names.get(asString(row.contactId)) || asString(row.contactName) || null,
+        content: content.text,
+        contentTruncated: content.truncated,
+      };
+    });
+
+    return json({
+      total: interactions.length,
+      returned: page.length,
+      limit: input.limit,
+      scanLimitReached,
+      interactions: page,
+    });
+  },
+};
+
+const InteractionStatsInput = z.object({
+  from: z.string().regex(DATE_PATTERN).optional().describe('Window start (YYYY-MM-DD), e.g. the first day of the semester.'),
+  to: z.string().regex(DATE_PATTERN).optional().describe('Window end (YYYY-MM-DD). Defaults to asOf.'),
+  asOf: z.string().regex(DATE_PATTERN).optional().describe('The day "quiet" is measured from. Defaults to today (UTC).'),
+  types: z
+    .array(z.enum(INTERACTION_TYPES))
+    .min(1)
+    .optional()
+    .describe('Which interaction types count, e.g. ["meeting"]. Defaults to every type.'),
+  byId: z.string().trim().min(1).optional().describe('Only interactions this teammate (uid) had.'),
+  stage: z.string().trim().min(1).optional().describe('Only people in this stage.'),
+  isStudent: z.boolean().optional().describe('true: only students; false: only non-students.'),
+  contactIds: z.array(z.string().trim().min(1)).max(500).optional().describe('Only these people.'),
+  quietDays: z.number().int().min(1).max(365).default(30).describe('No contact for more than this many days counts as gone quiet.'),
+  steadyMaxGapDays: z
+    .number()
+    .int()
+    .min(1)
+    .max(120)
+    .default(21)
+    .describe('Steady means at least two contacts in the window and no gap longer than this, up to the window end.'),
+  peopleLimit: z.number().int().min(0).max(1000).default(100).describe('How many per-person rows to return (0 for none).'),
+});
+
+const interactionStats: ToolDef = {
+  name: 'interaction_stats',
+  title: 'Interaction report numbers',
+  description:
+    'Report numbers computed from the interaction log for a set of people over a date window: contacts per ' +
+    'person (0, 1, 2-3, 4+), steady people (met at least every steadyMaxGapDays), follow-up speed (days from ' +
+    'first contact to the next one on a later day, for people first contacted in the window), people gone quiet (no contact in ' +
+    'quietDays as of asOf), and weekly load by type. Days are the YYYY-MM-DD part of each dateTime.',
+  inputSchema: InteractionStatsInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = InteractionStatsInput.parse(args);
+    const asOf = input.asOf ?? todayDay();
+    const windowEnd = input.to ?? asOf;
+    const windowStart = input.from ?? '';
+
+    let people = (await fetchContacts(ctx.backend)).map(normalizeContact);
+    if (input.stage) {
+      const wanted = input.stage.toLowerCase();
+      people = people.filter((person) => asString(person.stage).toLowerCase() === wanted);
+    }
+    if (input.isStudent !== undefined) {
+      people = people.filter((person) => (person.isStudent === true) === input.isStudent);
+    }
+    if (input.contactIds) {
+      const wanted = new Set(input.contactIds);
+      people = people.filter((person) => wanted.has(asString(person.id)));
+    }
+
+    const { interactions, scanLimitReached } = await fetchInteractions(ctx.backend);
+    const types = input.types ? new Set<string>(input.types) : null;
+    const daysByPerson = new Map<string, string[]>();
+    for (const person of people) daysByPerson.set(asString(person.id), []);
+    const counted: { day: string; type: string }[] = [];
+
+    for (const row of interactions) {
+      const days = daysByPerson.get(asString(row.contactId));
+      if (!days) continue;
+      if (types && !types.has(asString(row.type))) continue;
+      if (input.byId && row.byId !== input.byId) continue;
+      const day = dayOf(row.dateTime);
+      if (!DATE_PATTERN.test(day) || day > asOf) continue;
+      days.push(day);
+      if (day >= windowStart && day <= windowEnd) counted.push({ day, type: asString(row.type) });
+    }
+
+    const buckets = { none: 0, one: 0, twoToThree: 0, fourPlus: 0 };
+    const followUpDays: number[] = [];
+    let firstContactedInWindow = 0;
+    let noSecondContactYet = 0;
+    let steady = 0;
+    const quiet: Record<string, unknown>[] = [];
+    let neverContacted = 0;
+    const rows: Record<string, unknown>[] = [];
+
+    for (const person of people) {
+      const all = (daysByPerson.get(asString(person.id)) ?? []).sort();
+      const inWindow = all.filter((day) => day >= windowStart && day <= windowEnd);
+
+      if (inWindow.length === 0) buckets.none++;
+      else if (inWindow.length === 1) buckets.one++;
+      else if (inWindow.length <= 3) buckets.twoToThree++;
+      else buckets.fourPlus++;
+
+      let firstToSecondDays: number | null = null;
+      const first = all[0];
+      if (first && first >= windowStart && first <= windowEnd) {
+        firstContactedInWindow++;
+        const second = all.find((day, index) => index > 0 && day > first);
+        if (second) {
+          firstToSecondDays = daysBetween(first, second);
+          followUpDays.push(firstToSecondDays);
+        } else {
+          noSecondContactYet++;
+        }
+      }
+
+      let maxGapDays: number | null = null;
+      if (inWindow.length >= 2) {
+        maxGapDays = daysBetween(inWindow[inWindow.length - 1]!, windowEnd);
+        for (let index = 1; index < inWindow.length; index++) {
+          maxGapDays = Math.max(maxGapDays, daysBetween(inWindow[index - 1]!, inWindow[index]!));
+        }
+      }
+      const isSteady = maxGapDays !== null && maxGapDays <= input.steadyMaxGapDays;
+      if (isSteady) steady++;
+
+      const last = all[all.length - 1] ?? null;
+      const daysSinceLast = last ? daysBetween(last, asOf) : null;
+      if (!last) neverContacted++;
+      else if (daysSinceLast! > input.quietDays) {
+        quiet.push({ id: person.id, name: person.name, stage: person.stage, lastContact: last, daysSinceLast });
+      }
+
+      rows.push({
+        id: person.id,
+        name: person.name,
+        stage: person.stage,
+        contactsInWindow: inWindow.length,
+        firstContact: first ?? null,
+        lastContact: last,
+        daysSinceLast,
+        firstToSecondDays,
+        maxGapDays,
+        steady: isSteady,
+      });
+    }
+
+    const weekly = new Map<string, { total: number; byType: Record<string, number> }>();
+    for (const { day, type } of counted) {
+      const week = weekStartOf(day);
+      const entry = weekly.get(week) ?? { total: 0, byType: {} };
+      entry.total++;
+      entry.byType[type] = (entry.byType[type] ?? 0) + 1;
+      weekly.set(week, entry);
+    }
+    const weeks = [...weekly.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([weekStart, entry]) => ({ weekStart, ...entry }));
+
+    quiet.sort((left, right) => Number(right.daysSinceLast) - Number(left.daysSinceLast));
+    rows.sort((left, right) => Number(right.contactsInWindow) - Number(left.contactsInWindow));
+    const average = followUpDays.length
+      ? Math.round((followUpDays.reduce((sum, days) => sum + days, 0) / followUpDays.length) * 10) / 10
+      : null;
+
+    return json({
+      window: { from: input.from ?? null, to: windowEnd, asOf },
+      people: people.length,
+      interactionsCounted: counted.length,
+      scanLimitReached,
+      contactsPerPerson: buckets,
+      steady: { count: steady, maxGapDays: input.steadyMaxGapDays },
+      followUp: {
+        firstContactedInWindow,
+        withSecondContact: followUpDays.length,
+        noSecondContactYet,
+        medianDays: median(followUpDays),
+        averageDays: average,
+        withinSevenDays: followUpDays.filter((days) => days <= 7).length,
+      },
+      quiet: { days: input.quietDays, count: quiet.length, neverContacted, people: quiet.slice(0, input.peopleLimit) },
+      weeklyLoad: {
+        weeks: weeks.length,
+        averagePerWeek: weeks.length ? Math.round((counted.length / weeks.length) * 10) / 10 : 0,
+        byWeek: weeks,
+      },
+      perPerson: rows.slice(0, input.peopleLimit),
+    });
+  },
+};
+
+const UpdateInteractionInput = z
+  .object({
+    contactId: z.string().trim().min(1),
+    interactionId: z.string().trim().min(1),
+    content: z.string().trim().min(1).max(10000).optional(),
+    dateTime: z.string().trim().min(1).max(64).optional().describe('ISO date or datetime.'),
+    type: z.enum(INTERACTION_TYPES).optional(),
+  })
+  .refine((input) => input.content !== undefined || input.dateTime !== undefined || input.type !== undefined, {
+    message: 'Give at least one of content, dateTime or type.',
+  });
+
+const updateInteraction: ToolDef = {
+  name: 'update_interaction',
+  title: 'Edit an interaction',
+  description:
+    'Edit an interaction\'s content, dateTime or type: the same fields the app lets a person edit. ' +
+    'The person\'s activity stamps are left alone, as in the app. Writes an mcp_audit_logs entry.',
+  inputSchema: UpdateInteractionInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = UpdateInteractionInput.parse(args);
+    const path = `contacts/${input.contactId}/interactions/${input.interactionId}`;
+    const patch: FirestoreData = {};
+    if (input.content !== undefined) patch.content = input.content.trim();
+    if (input.dateTime !== undefined) patch.dateTime = input.dateTime.trim();
+    if (input.type !== undefined) patch.type = input.type;
+
+    const merged = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No interaction "${input.interactionId}" on contact "${input.contactId}".`);
+      tx.update(path, patch);
+      return { ...current.data, ...patch };
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'update_interaction',
+      action: 'update',
+      targetType: 'interaction',
+      targetId: input.interactionId,
+      summary: `Updated ${Object.keys(patch).join(', ')}`,
+      changes: { contactId: input.contactId, ...patch },
+    });
+
+    return json({
+      ok: true,
+      interaction: normalizeInteraction({ id: input.interactionId, data: merged }, input.contactId),
+    });
+  },
+};
+
+const DeleteInteractionInput = z.object({
+  contactId: z.string().trim().min(1),
+  interactionId: z.string().trim().min(1),
+});
+
+const deleteInteraction: ToolDef = {
+  name: 'delete_interaction',
+  title: 'Delete an interaction',
+  description:
+    'Delete one interaction from a person\'s log. The full record is kept in the mcp_audit_logs entry so it ' +
+    'can be restored by hand. The person\'s activity stamps are left alone, as in the app.',
+  inputSchema: DeleteInteractionInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = DeleteInteractionInput.parse(args);
+    const path = `contacts/${input.contactId}/interactions/${input.interactionId}`;
+    const before = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No interaction "${input.interactionId}" on contact "${input.contactId}".`);
+      tx.delete(path);
+      return current.data;
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'delete_interaction',
+      action: 'delete',
+      targetType: 'interaction',
+      targetId: input.interactionId,
+      summary: `Deleted ${asString(before.type, 'chat')} from ${asString(before.dateTime)} on ${input.contactId}`,
+      changes: { path, before },
+    });
+
+    return json({ ok: true, deleted: path });
+  },
+};
+
+const DeleteContactInput = z.object({
+  contactId: z.string().trim().min(1),
+  confirmName: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('The person\'s current name, exactly as get_contact returns it (case-insensitive). A mismatch is refused.'),
+});
+
+const deleteContact: ToolDef = {
+  name: 'delete_contact',
+  title: 'Delete a person',
+  description:
+    'Delete a person record, as the app\'s Delete action does: their interaction log and other references are ' +
+    'left as they are. To merge a duplicate instead, use Combine contacts in the app, which moves history ' +
+    'and can be undone. The full record is kept in the mcp_audit_logs entry. Refused while the person is in ' +
+    'an unfinished combine.',
+  inputSchema: DeleteContactInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = DeleteContactInput.parse(args);
+    const path = `contacts/${input.contactId}`;
+
+    const unfinished = [
+      ...(await ctx.backend.getDocsWhere('combineRecords', 'status', 'pending', 500)),
+      ...(await ctx.backend.getDocsWhere('combineRecords', 'status', 'undoing', 500)),
+    ];
+    if (unfinished.some((record) => [record.data.keptId, record.data.combinedInId].includes(input.contactId))) {
+      throw new Error('This person is in an unfinished combine. Finish or undo it in the app first.');
+    }
+
+    const [interactions, prayers, tasks] = await Promise.all([
+      ctx.backend.listCollection(`${path}/interactions`, { limit: MAX_INTERACTION_SCAN }),
+      ctx.backend.getDocsWhere('prayers', 'contactId', input.contactId, MAX_SCAN),
+      ctx.backend.getDocsWhere('tasks', 'contactId', input.contactId, MAX_SCAN),
+    ]);
+
+    const before = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No contact with id "${input.contactId}".`);
+      const name = asString(current.data.name);
+      if (name.trim().toLowerCase() !== input.confirmName.trim().toLowerCase()) {
+        throw new Error(`confirmName "${input.confirmName}" does not match this person's name "${name}".`);
+      }
+      tx.delete(path);
+      return current.data;
+    });
+
+    const leftBehind = {
+      interactions: interactions.length,
+      prayers: prayers.length,
+      tasks: tasks.length,
+    };
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'delete_contact',
+      action: 'delete',
+      targetType: 'contact',
+      targetId: input.contactId,
+      summary: `Deleted ${asString(before.name)}`,
+      changes: { before, leftBehind },
+    });
+
+    return json({ ok: true, deleted: input.contactId, name: asString(before.name), leftBehind });
+  },
+};
+
+const FindDuplicateContactsInput = z.object({
+  limit: z.number().int().min(1).max(500).default(50),
+});
+
+function normalizeEmail(value: unknown): string {
+  return asString(value).trim().toLowerCase();
+}
+
+function normalizePhone(value: unknown): string {
+  return asString(value).replace(/\D/g, '');
+}
+
+const findDuplicateContacts: ToolDef = {
+  name: 'find_duplicate_contacts',
+  title: 'Find duplicate people',
+  description:
+    'Pairs of people who look like the same person, by the app\'s Combine contacts rule: same email, then ' +
+    'same phone (digits only), then exactly the same name. Pairs marked Not the same person are skipped, and ' +
+    'each person is paired at most once. The suggested kept record has more interactions, then is older. ' +
+    'Combine them in the app (Combine contacts), which moves their history and can be undone.',
+  inputSchema: FindDuplicateContactsInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = FindDuplicateContactsInput.parse(args);
+    const contacts = (await fetchContacts(ctx.backend)).map(normalizeContact);
+    const marked = new Set(
+      (await ctx.backend.listCollection('notSamePersonMarks', { limit: MAX_SCAN })).map((doc) => doc.id)
+    );
+    const interactionCounts = new Map<string, number>();
+    for (const row of (await fetchInteractions(ctx.backend)).interactions) {
+      const id = asString(row.contactId);
+      interactionCounts.set(id, (interactionCounts.get(id) ?? 0) + 1);
+    }
+
+    const reasonFor = (a: Record<string, unknown>, b: Record<string, unknown>): string | null => {
+      const emailA = normalizeEmail(a.email);
+      if (emailA && emailA === normalizeEmail(b.email)) return 'Matching email';
+      const phoneA = normalizePhone(a.phone);
+      if (phoneA && phoneA === normalizePhone(b.phone)) return 'Matching phone';
+      const nameA = asString(a.name).trim().toLowerCase();
+      if (nameA && nameA === asString(b.name).trim().toLowerCase()) return 'Matching name';
+      return null;
+    };
+    const summary = (person: Record<string, unknown>) => ({
+      id: person.id,
+      name: person.name,
+      email: person.email,
+      phone: person.phone,
+      stage: person.stage,
+      createdAt: person.createdAt ?? null,
+      interactions: interactionCounts.get(asString(person.id)) ?? 0,
+    });
+
+    const pairs: Record<string, unknown>[] = [];
+    const claimed = new Set<string>();
+    for (let i = 0; i < contacts.length; i++) {
+      const a = contacts[i]!;
+      const aId = asString(a.id);
+      if (claimed.has(aId)) continue;
+      for (let j = i + 1; j < contacts.length; j++) {
+        const b = contacts[j]!;
+        const bId = asString(b.id);
+        if (claimed.has(bId) || marked.has([aId, bId].sort().join('|'))) continue;
+        const reason = reasonFor(a, b);
+        if (!reason) continue;
+        const scoreA = interactionCounts.get(aId) ?? 0;
+        const scoreB = interactionCounts.get(bId) ?? 0;
+        const timeA = timeOf(a.createdAt);
+        const timeB = timeOf(b.createdAt);
+        const keepB = scoreA !== scoreB ? scoreB > scoreA : timeB !== 0 && (timeA === 0 || timeB < timeA);
+        pairs.push({
+          reason,
+          suggestedKeep: summary(keepB ? b : a),
+          suggestedCombineIn: summary(keepB ? a : b),
+        });
+        claimed.add(aId);
+        claimed.add(bId);
+        break;
+      }
+    }
+
+    return json({ total: pairs.length, returned: Math.min(pairs.length, input.limit), pairs: pairs.slice(0, input.limit) });
+  },
+};
+
 // ─── Tasks ──────────────────────────────────────────────────────────────────
 
 const ListTasksInput = z.object({
@@ -578,6 +1285,9 @@ const ListTasksInput = z.object({
   priority: z.enum(['low', 'medium', 'high']).optional(),
   assigneeId: z.string().trim().min(1).optional(),
   contactId: z.string().trim().min(1).optional(),
+  createdById: z.string().trim().min(1).optional().describe('Only to-dos this teammate (uid) made.'),
+  dueFrom: z.string().regex(DATE_PATTERN).optional().describe('Due on or after (YYYY-MM-DD). Undated to-dos are excluded.'),
+  dueTo: z.string().regex(DATE_PATTERN).optional().describe('Due on or before (YYYY-MM-DD). Undated to-dos are excluded.'),
   query: z.string().trim().min(1).optional().describe('Free-text filter over title and contact name.'),
   limit: z.number().int().min(1).max(500).default(50),
 });
@@ -586,8 +1296,8 @@ const listTasks: ToolDef = {
   name: 'list_tasks',
   title: 'List to-dos',
   description:
-    'List to-dos from the shared tasks collection with optional status, priority, assignee, person and ' +
-    'free-text filters. Soonest due date first, undated last.',
+    'List to-dos from the shared tasks collection with optional status, priority, assignee, creator, person, ' +
+    'due-date range and free-text filters. Soonest due date first, undated last.',
   inputSchema: ListTasksInput.shape,
   annotations: { readOnlyHint: true, openWorldHint: false },
   async run(ctx, args) {
@@ -602,6 +1312,18 @@ const listTasks: ToolDef = {
     }
     if (input.contactId) {
       tasks = tasks.filter((task) => asString(task.contactId) === input.contactId);
+    }
+    if (input.createdById) {
+      tasks = tasks.filter((task) => asString(task.createdById) === input.createdById);
+    }
+    if (input.dueFrom || input.dueTo) {
+      tasks = tasks.filter((task) => {
+        const due = dayOf(task.dueDate);
+        if (!DATE_PATTERN.test(due)) return false;
+        if (input.dueFrom && due < input.dueFrom) return false;
+        if (input.dueTo && due > input.dueTo) return false;
+        return true;
+      });
     }
     if (input.query) {
       const terms = input.query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -756,12 +1478,68 @@ const updateTask: ToolDef = {
   },
 };
 
+const GetTaskInput = z.object({ taskId: z.string().trim().min(1) });
+
+const getTask: ToolDef = {
+  name: 'get_task',
+  title: 'Get one to-do',
+  description: 'Fetch one to-do by id.',
+  inputSchema: GetTaskInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = GetTaskInput.parse(args);
+    const task = await ctx.backend.getDoc(`tasks/${input.taskId}`);
+    if (!task) throw new Error(`No task with id "${input.taskId}".`);
+    return json({ task: normalizeTask(task) });
+  },
+};
+
+const DeleteTaskInput = z.object({ taskId: z.string().trim().min(1) });
+
+const deleteTask: ToolDef = {
+  name: 'delete_task',
+  title: 'Delete a to-do',
+  description:
+    'Delete a to-do, as the app\'s delete does. To close one out, prefer update_task with status ' +
+    '"completed" or "canceled". The full record is kept in the mcp_audit_logs entry.',
+  inputSchema: DeleteTaskInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = DeleteTaskInput.parse(args);
+    const path = `tasks/${input.taskId}`;
+    const before = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No task with id "${input.taskId}".`);
+      tx.delete(path);
+      return current.data;
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'delete_task',
+      action: 'delete',
+      targetType: 'task',
+      targetId: input.taskId,
+      summary: `Deleted to-do "${asString(before.title)}"`,
+      changes: { before },
+    });
+
+    return json({ ok: true, deleted: input.taskId });
+  },
+};
+
 // ─── Gatherings ─────────────────────────────────────────────────────────────
 
 const ListGatheringsInput = z.object({
   from: z.string().regex(DATE_PATTERN).optional().describe('Inclusive start date (YYYY-MM-DD).'),
   to: z.string().regex(DATE_PATTERN).optional().describe('Inclusive end date (YYYY-MM-DD).'),
   includeCancelled: z.boolean().default(false),
+  rhythmId: z.string().trim().min(1).optional().describe('Only occasions of this Rhythm.'),
+  contactId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe('Only gatherings where this person was marked present or absent, or is on the occasion\'s own roster.'),
   sortDirection: z.enum(['asc', 'desc']).default('asc'),
   limit: z.number().int().min(1).max(200).default(50),
 });
@@ -770,8 +1548,9 @@ const listGatherings: ToolDef = {
   name: 'list_gatherings',
   title: 'List gatherings',
   description:
-    'List gatherings and Rhythm occasions from the events collection, with an inclusive date range and ' +
-    'cancelled occasions excluded by default.',
+    'List gatherings and Rhythm occasions from the events collection, with an inclusive date range, ' +
+    'Rhythm and person filters, and cancelled occasions excluded by default. The person filter reads ' +
+    'attendance marks and the occasion\'s own roster, not the Rhythm\'s standing roster.',
   inputSchema: ListGatheringsInput.shape,
   annotations: { readOnlyHint: true, openWorldHint: false },
   async run(ctx, args) {
@@ -784,6 +1563,17 @@ const listGatherings: ToolDef = {
     }
     if (input.from) gatherings = gatherings.filter((gathering) => dayOf(gathering.date) >= input.from!);
     if (input.to) gatherings = gatherings.filter((gathering) => dayOf(gathering.date) <= input.to!);
+    if (input.rhythmId) {
+      gatherings = gatherings.filter((gathering) => asString(gathering.rhythmId) === input.rhythmId);
+    }
+    if (input.contactId) {
+      gatherings = gatherings.filter((gathering) => {
+        const attendance = (gathering.attendance ?? {}) as { present?: unknown; absent?: unknown };
+        return [attendance.present, attendance.absent, gathering.roster, gathering.rosterOverride].some((list) =>
+          asStringArray(list).includes(input.contactId!)
+        );
+      });
+    }
 
     gatherings.sort((left, right) => {
       const factor = input.sortDirection === 'desc' ? -1 : 1;
@@ -849,7 +1639,7 @@ const getGathering: ToolDef = {
 
 const ListPrayersInput = z.object({
   contactId: z.string().trim().min(1).optional().describe('Only this person\'s prayers.'),
-  status: z.enum(['pending', 'answered', 'ongoing', 'unanswered']).optional(),
+  status: z.enum(PRAYER_STATUSES).optional(),
   teamOnly: z
     .boolean()
     .default(false)
@@ -895,6 +1685,171 @@ const listPrayers: ToolDef = {
       limit: input.limit,
       prayers: prayers.slice(0, input.limit),
     });
+  },
+};
+
+const GetPrayerInput = z.object({ prayerId: z.string().trim().min(1) });
+
+const getPrayer: ToolDef = {
+  name: 'get_prayer',
+  title: 'Get one prayer',
+  description: 'Fetch one prayer burden by id, with the person\'s name.',
+  inputSchema: GetPrayerInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = GetPrayerInput.parse(args);
+    const prayer = await ctx.backend.getDoc(`prayers/${input.prayerId}`);
+    if (!prayer) throw new Error(`No prayer with id "${input.prayerId}".`);
+    const contactId = asString(prayer.data.contactId);
+    return json({
+      prayer: normalizePrayer(prayer),
+      contactName: contactId ? await contactNameOf(ctx.backend, contactId) : null,
+    });
+  },
+};
+
+const CreatePrayerInput = z.object({
+  contactId: z.string().trim().min(1),
+  burden: z.string().trim().min(1).max(10000),
+  teamPrayer: z
+    .boolean()
+    .describe('true also puts the person on the team prayer list ("On our hearts"); false keeps it private.'),
+  byId: z.string().trim().max(128).optional().describe('Firebase uid of the teammate recording it.'),
+  byName: z.string().trim().max(128).optional(),
+});
+
+const createPrayer: ToolDef = {
+  name: 'create_prayer',
+  title: 'Add a prayer burden',
+  description:
+    'Add a prayer burden for a person, in the app\'s shape (status "pending"). teamPrayer must be chosen: ' +
+    'true also flags the person for the team prayer list in the same write, as the app does. ' +
+    'Writes an mcp_audit_logs entry.',
+  inputSchema: CreatePrayerInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = CreatePrayerInput.parse(args);
+    const now = new Date().toISOString();
+    const by = { updatedAt: now, updatedBy: input.byId?.trim() || null, updatedByName: input.byName?.trim() || ctx.actor };
+    const prayerId = crypto.randomUUID();
+    const prayer: FirestoreData = {
+      contactId: input.contactId,
+      date: now,
+      burden: input.burden.trim(),
+      status: 'pending',
+      teamPrayer: input.teamPrayer,
+      ...by,
+    };
+
+    await ctx.backend.runTransaction(async (tx) => {
+      const contact = await tx.get(`contacts/${input.contactId}`);
+      if (!contact) throw new Error(`No contact with id "${input.contactId}".`);
+      tx.set(`prayers/${prayerId}`, prayer);
+      if (input.teamPrayer) {
+        tx.update(`contacts/${input.contactId}`, { teamPrayer: true, prayerListRemoved: null, ...by });
+      }
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'create_prayer',
+      action: 'create',
+      targetType: 'prayer',
+      targetId: prayerId,
+      summary: `Added a ${input.teamPrayer ? 'team' : 'private'} prayer for ${input.contactId}`,
+      changes: { contactId: input.contactId, teamPrayer: input.teamPrayer },
+    });
+
+    return json({ ok: true, prayerId, prayer: normalizePrayer({ id: prayerId, data: prayer }) });
+  },
+};
+
+const UpdatePrayerInput = z
+  .object({
+    prayerId: z.string().trim().min(1),
+    burden: z.string().trim().min(1).max(10000).optional(),
+    status: z.enum(PRAYER_STATUSES).optional(),
+    answer: z.string().trim().max(10000).nullable().optional().describe('How it was answered; null clears it.'),
+    answeredAt: z.string().trim().max(64).nullable().optional().describe('ISO date; null clears it.'),
+    byId: z.string().trim().max(128).optional(),
+    byName: z.string().trim().max(128).optional(),
+  })
+  .refine(
+    (input) =>
+      input.burden !== undefined || input.status !== undefined || input.answer !== undefined || input.answeredAt !== undefined,
+    { message: 'Give at least one of burden, status, answer or answeredAt.' }
+  );
+
+const updatePrayer: ToolDef = {
+  name: 'update_prayer',
+  title: 'Update a prayer',
+  description:
+    'Edit a prayer\'s burden, or record its status and answer. Only the fields you pass change; null clears ' +
+    'answer or answeredAt. To put a person on or off the team list use update_contact teamPrayer. ' +
+    'Writes an mcp_audit_logs entry.',
+  inputSchema: UpdatePrayerInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = UpdatePrayerInput.parse(args);
+    const path = `prayers/${input.prayerId}`;
+    const patch: FirestoreData = {};
+    if (input.burden !== undefined) patch.burden = input.burden.trim();
+    if (input.status !== undefined) patch.status = input.status;
+    if (input.answer !== undefined) patch.answer = input.answer;
+    if (input.answeredAt !== undefined) patch.answeredAt = input.answeredAt;
+    const changed = Object.keys(patch);
+    patch.updatedAt = new Date().toISOString();
+    patch.updatedBy = input.byId?.trim() || null;
+    patch.updatedByName = input.byName?.trim() || ctx.actor;
+
+    const merged = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No prayer with id "${input.prayerId}".`);
+      tx.update(path, patch);
+      return { ...current.data, ...patch };
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'update_prayer',
+      action: 'update',
+      targetType: 'prayer',
+      targetId: input.prayerId,
+      summary: `Updated ${changed.join(', ')}`,
+      changes: Object.fromEntries(changed.map((key) => [key, patch[key]])),
+    });
+
+    return json({ ok: true, prayer: normalizePrayer({ id: input.prayerId, data: merged }) });
+  },
+};
+
+const DeletePrayerInput = z.object({ prayerId: z.string().trim().min(1) });
+
+const deletePrayer: ToolDef = {
+  name: 'delete_prayer',
+  title: 'Delete a prayer',
+  description:
+    'Delete a prayer burden, as the app\'s delete does. The full record is kept in the mcp_audit_logs entry.',
+  inputSchema: DeletePrayerInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = DeletePrayerInput.parse(args);
+    const path = `prayers/${input.prayerId}`;
+    const before = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No prayer with id "${input.prayerId}".`);
+      tx.delete(path);
+      return current.data;
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'delete_prayer',
+      action: 'delete',
+      targetType: 'prayer',
+      targetId: input.prayerId,
+      summary: `Deleted a prayer for ${asString(before.contactId)}`,
+      changes: { before },
+    });
+
+    return json({ ok: true, deleted: input.prayerId });
   },
 };
 
@@ -1207,13 +2162,25 @@ export const TOOLS: readonly ToolDef[] = [
   getContact,
   createContact,
   updateContact,
+  deleteContact,
+  findDuplicateContacts,
   logInteraction,
+  listInteractions,
+  interactionStats,
+  updateInteraction,
+  deleteInteraction,
   listTasks,
+  getTask,
   createTask,
   updateTask,
+  deleteTask,
   listGatherings,
   getGathering,
   listPrayers,
+  getPrayer,
+  createPrayer,
+  updatePrayer,
+  deletePrayer,
   listStages,
   listCoordinationNotes,
   listCoordinationDocs,
@@ -1233,7 +2200,8 @@ export function createMcpServer(backend: FirestoreBackend, actor = DEFAULT_ACTOR
         'Read and manage the CISA Campus Work Tracker: people, interactions, to-dos, gatherings, ' +
         'prayers, directory stages, the Board\'s coordination docs and its legacy coordination notes. Every write is appended to ' +
         'mcp_audit_logs. Prefer list_contacts / list_tasks before creating anything, and confirm a ' +
-        'person\'s id with get_contact before updating them.',
+        'person\'s id with get_contact before updating or deleting them. For report numbers from the ' +
+        'interaction log use interaction_stats. Combining duplicate people is done in the app.',
     }
   );
 
