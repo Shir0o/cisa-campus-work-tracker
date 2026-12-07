@@ -109,12 +109,19 @@ export function isBibleStudy(gathering: Gathering, rhythms: Pick<Rhythm, 'id' | 
 
 export type ContactKind = 'inPerson' | 'messages' | 'calls' | 'other';
 
+// The composer's types, plus the older ones still in the log from before it
+// was narrowed (text, phone, meet, appointment, gathering).
 const KIND_BY_TYPE: Record<string, ContactKind> = {
   meeting: 'inPerson',
   visit: 'inPerson',
+  meet: 'inPerson',
+  appointment: 'inPerson',
+  gathering: 'inPerson',
   chat: 'messages',
   email: 'messages',
+  text: 'messages',
   call: 'calls',
+  phone: 'calls',
 };
 
 export interface ReviewInput {
@@ -173,7 +180,8 @@ export interface StudentRow {
 }
 
 export interface ServingGroup {
-  /** The names of who serves these students; null when nobody does yet. */
+  /** Who serves these students: whoever claims them, else whoever has logged
+   *  the most contact with them. Null when no one has done either. */
   label: string | null;
   rows: StudentRow[];
 }
@@ -188,15 +196,48 @@ export interface SemesterReview {
   groups: ServingGroup[];
 }
 
-function servingLabel(contact: Contact, nameByUid: Record<string, string | undefined>): string | null {
-  const names = (ids: string[] | undefined) =>
-    [...new Set((ids ?? []).map((uid) => nameByUid[uid]?.trim()).filter((n): n is string => Boolean(n)))].sort();
-  const carers = names(contact.carers);
+/** Who reached the person: the named reacher when a Full-timer logged it on
+ *  their behalf, else the logger. */
+function reacherOf(row: Interaction): string {
+  return row.reachedById || row.userId || '';
+}
+
+/** Per person, how many contacts each teammate logged with them up to `end`,
+ *  and the day of their latest one. */
+function contactsByReacher(input: ReviewInput, end: string): Map<string, Map<string, { count: number; last: string }>> {
+  const byContact = new Map<string, Map<string, { count: number; last: string }>>();
+  for (const row of input.interactions) {
+    const day = dayOf(row.dateTime);
+    const uid = reacherOf(row);
+    if (!row.contactId || !uid || !day || day > end) continue;
+    const reachers = byContact.get(row.contactId) ?? new Map<string, { count: number; last: string }>();
+    const entry = reachers.get(uid) ?? { count: 0, last: '' };
+    entry.count++;
+    if (day > entry.last) entry.last = day;
+    reachers.set(uid, entry);
+    byContact.set(row.contactId, reachers);
+  }
+  return byContact;
+}
+
+/** Who serves a student, by the team's rule: whoever has claimed them as their
+ *  own (every claimer, when several have); if no one has, the teammate who has
+ *  logged the most contact with them, ties going to the latest contact. Who
+ *  first added the person does not count. */
+function servingLabel(
+  contact: Contact,
+  reachers: Map<string, { count: number; last: string }> | undefined,
+  nameByUid: Record<string, string | undefined>,
+): string | null {
+  const carers = [
+    ...new Set((contact.carers ?? []).map((uid) => nameByUid[uid]?.trim()).filter((n): n is string => Boolean(n))),
+  ].sort();
   if (carers.length) return carers.join(' & ');
-  const founders = names(contact.founders);
-  if (founders.length) return founders.join(' & ');
-  const creator = (contact.createdBy && nameByUid[contact.createdBy]?.trim()) || contact.createdByName?.trim();
-  return creator || null;
+  const ranked = [...(reachers ?? new Map()).entries()]
+    .map(([uid, entry]) => ({ name: nameByUid[uid]?.trim() ?? '', ...entry }))
+    .filter((r) => r.name)
+    .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last) || a.name.localeCompare(b.name));
+  return ranked[0]?.name ?? null;
 }
 
 /** The numbers at the top, for one term. Split out so the page can compare
@@ -337,6 +378,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   }
 
   // ── Students, by who serves them ──
+  const reachersByContact = contactsByReacher(input, end);
   const groupMap = new Map<string | null, StudentRow[]>();
   for (const person of input.contacts) {
     if (person.isStudent !== true) continue;
@@ -363,7 +405,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       bibleStudy.sort((a, b) => a.weekday - b.weekday);
     }
 
-    const label = servingLabel(person, input.nameByUid);
+    const label = servingLabel(person, reachersByContact.get(person.id), input.nameByUid);
     const rows = groupMap.get(label) ?? [];
     rows.push({
       id: person.id,

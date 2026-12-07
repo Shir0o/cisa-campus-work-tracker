@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import SemesterReview from '../views/SemesterReview';
 import { todayISO } from '../lib/board';
-import { termTag, termForDay, termWindow } from '../lib/semesterReview';
+import { termTag, termForDay, termWindow, termLabel, previousTerm } from '../lib/semesterReview';
 
 vi.mock('../lib/firebase', () => ({
   db: {},
@@ -68,6 +68,16 @@ describe('Semester review page', () => {
     expect(within(screen.getByTestId('semester-stat-reached')).getByText('1')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kevin' })).toBeInTheDocument();
     expect(screen.getByDisplayValue('Read John')).toBeInTheDocument();
+  });
+
+  it('offers only the semester now and the one before', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    const now = termForDay(todayISO());
+    const before = previousTerm(now);
+    expect(screen.getByRole('button', { name: termLabel(now) })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: termLabel(before) })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: termLabel(previousTerm(before)) })).not.toBeInTheDocument();
   });
 
   it('saves an edited note when the box loses focus', async () => {
