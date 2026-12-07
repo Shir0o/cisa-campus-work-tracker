@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.17.3...v1.18.0) (2026-12-07)
+
+
+### Features
+
+* remove Google Sheet attendance reading from the app ([#2110](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2110)) ([0804bb6](https://github.com/Shir0o/cisa-campus-work-tracker/commit/0804bb6e9f4b4d66e1469d69ea4d9bbc67c65310))
+
 ## [1.17.3](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.17.2...v1.17.3) (2026-12-03)
 
 
