@@ -160,6 +160,44 @@ describe('update_contact', () => {
     expect(log[0].data.action).toBe('update');
     expect(log[0].data.changes).toEqual({ stage: 'Walking', tags: ['housed'] });
   });
+  it('hand-sets or clears last seen and last reached, recording the old values', async () => {
+    const backend = new MemoryBackend();
+    const contactId = await backend.addDoc('contacts', {
+      name: 'Ricky',
+      createdAt: '2026-08-13T22:12:50.143Z',
+      lastSeen: '2026-03-04',
+      lastContactedDate: '2026-03-04',
+      reachedAt: '2026-03-04',
+    });
+
+    const res = await call(backend, 'update_contact', {
+      contactId,
+      lastSeen: '2026-08-13',
+      lastContactedDate: '',
+      reachedAt: '',
+    });
+
+    expect(res.body.contact.lastSeen).toBe('2026-08-13');
+    const stored = await backend.getDoc(`contacts/${contactId}`);
+    expect(stored?.data.lastSeen).toBe('2026-08-13');
+    expect(stored?.data.lastContactedDate).toBeNull();
+    expect(stored?.data.reachedAt).toBeNull();
+
+    const log = await audits(backend);
+    expect(log[0].data.changes).toMatchObject({
+      lastSeen: '2026-08-13',
+      lastContactedDate: null,
+      reachedAt: null,
+      before: { lastSeen: '2026-03-04', lastContactedDate: '2026-03-04', reachedAt: '2026-03-04' },
+    });
+  });
+
+  it('refuses an activity stamp that is not a date', async () => {
+    const backend = new MemoryBackend();
+    const contactId = await backend.addDoc('contacts', { name: 'Ada' });
+    await expect(call(backend, 'update_contact', { contactId, lastSeen: 'Just now' })).rejects.toThrow();
+    await expect(call(backend, 'update_contact', { contactId, reachedAt: '2026-13-45' })).rejects.toThrow();
+  });
 });
 
 describe('log_interaction', () => {
