@@ -283,6 +283,25 @@ export function calAwayWho(
   );
 }
 
+/** A one-off on the shared calendar: a single event, not a series and not
+ *  someone's travel, with the day it falls on and where it was. */
+export interface CalOneOff {
+  id: string;
+  title: string;
+  /** ISO yyyy-mm-dd. */
+  day: string;
+  location: string;
+}
+
+/** The calendar's one-offs, for the term's sections to report. A recurring
+ *  series stays a Rhythm in this app (ADR 0016), and travel is away rather
+ *  than an event, so neither is a one-off. */
+export function calOneOffs(events: CalRawEvent[]): CalOneOff[] {
+  return events
+    .filter((ev) => !ev.rrule && ev.cat !== 'travel')
+    .map((ev) => ({ id: ev.id, title: ev.title, day: calISO(ev.start), location: ev.loc ?? '' }));
+}
+
 // Only context/away items come from the calendar now — the calendar→Gathering
 // merge (ADR 0016 decision 2) is gone: nothing here becomes a Gathering
 // anymore, since the kind taxonomy it depended on is retired too.

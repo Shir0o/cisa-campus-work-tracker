@@ -13,6 +13,7 @@ import {
   calAwayWho,
   calAwaySentence,
   calItemsBetween,
+  calOneOffs,
   useCalendarSync,
   subscribeLiveCalendarEvents,
   type CalRawEvent,
@@ -295,6 +296,34 @@ describe('calendarSync domain engine', () => {
         'ev-stamp#2026-08-08',
         'ev-stamp#2026-08-15',
       ]);
+    });
+  });
+
+  describe('One-off events', () => {
+    it('keeps a single event that is not travel, with its day and place', () => {
+      const events: CalRawEvent[] = [
+        {
+          id: 'rush',
+          title: '[Campus] Club Rush',
+          cat: 'social',
+          start: new Date('2026-09-14T10:00:00'),
+          loc: 'Quad',
+        },
+      ];
+
+      expect(calOneOffs(events)).toEqual([
+        { id: 'rush', title: '[Campus] Club Rush', day: '2026-09-14', location: 'Quad' },
+      ]);
+    });
+
+    it('leaves out a recurring series and an away/travel event, which the term does not count', () => {
+      const events: CalRawEvent[] = [
+        { id: 'weekly', title: 'Bible Study', cat: 'meeting', start: new Date('2026-09-01T19:00:00'), rrule: { freq: 'weekly' } },
+        { id: 'trip', title: 'Kevin in Denver', cat: 'travel', start: new Date('2026-09-03T08:00:00') },
+        { id: 'nct', title: 'National College Training', cat: 'holiday', start: new Date('2026-11-20T08:00:00') },
+      ];
+
+      expect(calOneOffs(events).map((ev) => ev.id)).toEqual(['nct']);
     });
   });
 

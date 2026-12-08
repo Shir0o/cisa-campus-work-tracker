@@ -38,8 +38,11 @@ covers the page's layout and navigation.
 - **Regular events** (Bible study, singing, small groups…) are Rhythms in the
   tracker, with attendance.
 - **One-off events** come from the shared calendar, which holds Campus, Church
-  life and Community saints events. Each goes to its section by calendar
-  category; the rest go to Miscellaneous.
+  life and Community saints events. Each goes to its section by the tag its
+  title opens with (`[Campus]`, `[Church life]`, `[Community]`); the calendar
+  has no field for the area, so the tag carries it. The rest, and anything
+  untagged, go to Miscellaneous. A recurring event is a Rhythm the tracker
+  already holds, and travel is away, so neither is a one-off.
 
 ## Insights
 

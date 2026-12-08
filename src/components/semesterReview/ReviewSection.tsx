@@ -6,7 +6,7 @@ import { saveReviewSection } from '../../lib/data/semesterReview';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
 import { insightSentence } from '../../lib/semesterReviewInsights';
-import type { Insight, MeetingArea, SectionFacts, SectionKey } from '../../lib/semesterReviewSections';
+import type { Insight, MeetingArea, OneOffSection, SectionFacts, SectionKey } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import SectionNotesEditor from './SectionNotesEditor';
@@ -93,6 +93,27 @@ export default function ReviewSection({
     ));
   };
 
+  // The one-offs the shared calendar gave this section this term, by the tag
+  // on their titles; nothing when the calendar had none.
+  const oneOffRows = (section: OneOffSection) => {
+    const list = facts.oneOffs.filter((ev) => ev.section === section);
+    if (!list.length) return null;
+    return (
+      <ul className="text-sm text-on-surface px-3 space-y-1" data-testid={`semester-oneoffs-${section}`}>
+        {list.map((ev) => (
+          <li key={ev.id}>
+            <span className="font-medium">{ev.title}</span>
+            <span className="text-on-surface-variant">
+              {' · '}
+              {new Date(`${ev.day}T00:00:00`).toLocaleDateString(language, { month: 'short', day: 'numeric' })}
+              {ev.location ? ` · ${ev.location}` : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  };
+
   let known: React.ReactNode = null;
   if (sectionKey === 'coordination') {
     known = facts.schedule.length ? (
@@ -112,11 +133,17 @@ export default function ReviewSection({
       <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_rhythms')}</p>
     );
   } else if (sectionKey === 'campus') {
-    known = meetingRows('campus');
+    known = (
+      <>
+        {meetingRows('campus')}
+        {oneOffRows('campus')}
+      </>
+    );
   } else if (sectionKey === 'churchLife') {
     known = (
       <>
         {meetingRows('churchLife')}
+        {oneOffRows('churchLife')}
         <button
           type="button"
           className={rowButton}
@@ -144,23 +171,32 @@ export default function ReviewSection({
       <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_trainee_contacts')}</p>
     );
   } else if (sectionKey === 'community') {
-    known = facts.community.length ? (
-      <button
-        type="button"
-        className={rowButton}
-        onClick={() => onShow({ kind: 'contacts', title, subtitle: termLabel(term), items: facts.communityItems })}
-      >
-        {fill(t('semester_review.community_row'), { n: facts.community.length })}
-        <span className="block text-xs text-on-surface-variant">
-          {facts.community
-            .slice(0, 8)
-            .map((r) => `${r.name} (${r.contacts})`)
-            .join(', ')}
-        </span>
-      </button>
-    ) : (
-      <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_community')}</p>
+    known = (
+      <>
+        {facts.community.length ? (
+          <button
+            type="button"
+            className={rowButton}
+            onClick={() => onShow({ kind: 'contacts', title, subtitle: termLabel(term), items: facts.communityItems })}
+          >
+            {fill(t('semester_review.community_row'), { n: facts.community.length })}
+            <span className="block text-xs text-on-surface-variant">
+              {facts.community
+                .slice(0, 8)
+                .map((r) => `${r.name} (${r.contacts})`)
+                .join(', ')}
+            </span>
+          </button>
+        ) : (
+          <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_community')}</p>
+        )}
+        {oneOffRows('community')}
+      </>
     );
+  } else if (sectionKey === 'misc') {
+    // The calendar's one-offs that belong to no other section, above the notes
+    // the team keeps (spring break trip, newsletter, the month's activities).
+    known = oneOffRows('misc');
   }
 
   const last = lastNotes?.trim();
