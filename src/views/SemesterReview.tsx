@@ -37,9 +37,16 @@ import {
   saveReviewNote,
   subscribeReviewList,
   subscribeReviewNotes,
+  subscribeReviewSections,
   type ReviewData,
   type ReviewList,
 } from '../lib/data/semesterReview';
+import {
+  buildSectionFacts,
+  fullReviewMarkdown,
+  SECTION_KEYS,
+  type SectionKey,
+} from '../lib/semesterReviewSections';
 import {
   normalizeName,
   pastReviewNotes,
@@ -48,6 +55,7 @@ import {
   type HistoryEntry,
 } from '../lib/semesterReviewSources';
 import ReviewDetail, { KIND_KEY, type DetailPerson, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
+import ReviewSection from '../components/semesterReview/ReviewSection';
 
 // Semester review (Full-timers only): how the semester went with the
 // students, from the tracker's own record, with a burden and a "how it went"
@@ -62,8 +70,9 @@ import ReviewDetail, { KIND_KEY, type DetailPerson, type ReviewDetailContent } f
 // itself. Everything is on the page; printing prints all of it.
 //
 // The doc's other sections (Coordination, Campus, Trainees, Church life,
-// Community saints, Misc, the Report) are written on Coordination notes, and
-// trainee numbers are on People → Trainees by step.
+// Community saints, Misc, the Report) sit after the students, each with the
+// numbers the app holds and one rich-text notes box like Coordination notes;
+// trainee numbers are also on People → Trainees by step.
 
 /** How many terms back a student's history reaches. */
 const HISTORY_TERMS = 2;
@@ -113,6 +122,7 @@ export default function SemesterReview() {
   const [listFor, setListFor] = useState<{ termId: string; list: ReviewList } | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
+  const [sections, setSections] = useState<Record<string, Partial<Record<SectionKey, string>>>>({});
   const [boardPages, setBoardPages] = useState<BoardDoc[]>([]);
   const [adding, setAdding] = useState(false);
   const [adminFilter, setAdminFilter] = useState('all');
@@ -185,6 +195,22 @@ export default function SemesterReview() {
     [listFor, id],
   );
 
+  // The term before this one: its section notes read beside this term's.
+  const lastTerm = useMemo(() => previousTerm(term), [term]);
+  const lastTermKey = termId(lastTerm);
+  useEffect(() => {
+    const stops = [id, lastTermKey].map((key) =>
+      subscribeReviewSections(
+        db,
+        key,
+        (got) => setSections((current) => ({ ...current, [key]: got })),
+        () => setSections((current) => ({ ...current, [key]: {} })),
+      ),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [id, lastTermKey]);
+  const sectionNotes = sections[id] ?? {};
+
   // The terms before this one, newest first, each with the app's saved notes.
   const historyTerms = useMemo(() => {
     const out: Term[] = [];
@@ -229,10 +255,14 @@ export default function SemesterReview() {
         .sort((a, b) => a.name.localeCompare(b.name)),
     [users],
   );
-  const trainees = useMemo(
-    () => users.filter((u) => u.role === 'manager' && u.approved !== false).length,
+  const traineeUsers = useMemo(
+    () =>
+      users
+        .filter((u) => u.role === 'manager' && u.approved !== false)
+        .map((u) => ({ uid: u.uid, name: u.displayName || u.email || u.uid })),
     [users],
   );
+  const trainees = traineeUsers.length;
 
   const nameByUid = useMemo(() => {
     const map: Record<string, string> = {};
@@ -303,11 +333,28 @@ export default function SemesterReview() {
     [review],
   );
 
+  // The numbers the doc's other sections are about, from the same review data.
+  const facts = useMemo(() => {
+    if (!data || !review) return null;
+    return buildSectionFacts({
+      window: review.window,
+      contacts: data.contacts,
+      interactions: data.interactions,
+      gatherings: data.gatherings,
+      rhythms: data.rhythms,
+      trainees: traineeUsers,
+      nameByUid,
+      studentIds: listedIds,
+    });
+  }, [data, review, traineeUsers, nameByUid, listedIds]);
+
   const freeze = async () => {
     if (!review || !user) return;
     setFreezeState('working');
     try {
-      const md = reviewMarkdown(review, notes, (key) => t(key));
+      const md = facts
+        ? fullReviewMarkdown(review, notes, facts, sectionNotes, (key) => t(key))
+        : reviewMarkdown(review, notes, (key) => t(key));
       const title = fill(t('semester_review.board_title'), { term: termLabel(term) });
       const docId = await freezeReviewToBoard(db, { date: today, title, md }, { uid: user.uid, name: effectiveUserName });
       setFreezeState({ docId });
@@ -350,6 +397,21 @@ export default function SemesterReview() {
   );
 
   const showDetail = (content: ReviewDetailContent) => setDetail(content);
+  // The doc's other sections, each with its numbers and its team notes.
+  const section = (key: SectionKey) =>
+    review && facts ? (
+      <ReviewSection
+        key={key}
+        sectionKey={key}
+        term={term}
+        lastTerm={lastTerm}
+        facts={facts}
+        notes={sectionNotes[key]}
+        lastNotes={sections[lastTermKey]?.[key]}
+        by={by}
+        onShow={showDetail}
+      />
+    ) : null;
 
   const adminLabels = review
     ? review.groups.flatMap((group) => (group.label ? [group.label] : []))
@@ -483,6 +545,10 @@ export default function SemesterReview() {
               <BibleStudyChart review={review} onShow={showDetail} />
             </div>
           </section>
+
+          <div className="mb-8" data-testid="semester-sections-before">
+            {section('coordination')}
+          </div>
 
           <section className="mb-8" data-testid="semester-section-students">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -629,6 +695,10 @@ export default function SemesterReview() {
               />
             </div>
           </section>
+
+          <div className="mt-8 space-y-6" data-testid="semester-sections-after">
+            {SECTION_KEYS.filter((key) => key !== 'coordination').map(section)}
+          </div>
 
           <p className="mt-6 text-sm text-on-surface-variant print:hidden" data-testid="semester-moved-note">
             {t('semester_review.moved_note_before')}{' '}

@@ -47,8 +47,10 @@ import {
   moveContactCarer,
   saveReviewList,
   saveReviewNote,
+  saveReviewSection,
   subscribeReviewList,
   subscribeReviewNotes,
+  subscribeReviewSections,
 } from '../lib/data/semesterReview';
 
 const db = {} as Firestore;
@@ -119,6 +121,20 @@ describe('subscriptions', () => {
     expect(cb).toHaveBeenCalledWith({ c1: { burden: 'b', howItWent: '', teamNotes: '', notes: '' } });
   });
 
+  it('maps the doc\'s section notes, and only the sections the app keeps', () => {
+    const cb = vi.fn();
+    subscribeReviewSections(db, 'fall-2026', cb);
+    expect(fs.snapshots[0].target).toEqual({ path: 'semester_reviews/fall-2026/sections' });
+    fs.snapshots[0].next(
+      snap([
+        { id: 'campus', data: { notes: '## Campus\n\nSinging grew' } },
+        { id: 'report', data: { notes: 'Sent' } },
+        { id: 'gossip', data: { notes: 'no' } },
+      ]),
+    );
+    expect(cb).toHaveBeenCalledWith({ campus: '## Campus\n\nSinging grew', report: 'Sent' });
+  });
+
   it('keeps only string ids in the hand-made list', () => {
     const cb = vi.fn();
     subscribeReviewList(db, 'fall-2026', cb);
@@ -154,6 +170,17 @@ describe('writes', () => {
     await saveReviewNote(db, 't', 'c1', { burden: '', howItWent: '', teamNotes: 'n' }, { uid: 'u1' });
     expect(fs.set[1].data).not.toHaveProperty('updatedByName');
     expect(fs.set[1].data.teamNotes).toBe('n');
+  });
+
+  it('saves a section\'s Markdown with who wrote it, capped at the rules\' limit', async () => {
+    await saveReviewSection(db, 't', 'campus', '**Grew**', by);
+    expect(fs.set[0]).toEqual({
+      path: 'semester_reviews/t/sections/campus',
+      data: { notes: '**Grew**', updatedAt: 'ts', updatedBy: 'u1', updatedByName: 'Pat' },
+    });
+    await saveReviewSection(db, 't', 'misc', 'x'.repeat(25000), { uid: 'u1' });
+    expect((fs.set[1].data.notes as string)).toHaveLength(20000);
+    expect(fs.set[1].data).not.toHaveProperty('updatedByName');
   });
 
   it('freezes a page to the Board for the team', async () => {

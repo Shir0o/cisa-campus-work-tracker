@@ -25,6 +25,13 @@ vi.mock('../lib/announcements', () => ({
 }));
 
 vi.mock('../lib/data/board', () => ({ boardDocsQuery: vi.fn(() => ({})) }));
+/** What the standalone editor hands the page; stubbed as a textarea below. */
+type SectionSaver = { (md: string): Promise<void> };
+vi.mock('../components/semesterReview/SectionNotesEditor', () => ({
+  default: ({ value, onSave, testId }: { value: string; onSave: SectionSaver; testId?: string }) => (
+    <textarea data-testid={testId} defaultValue={value} onBlur={(e) => void onSave(e.target.value)} />
+  ),
+}));
 vi.mock('firebase/firestore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('firebase/firestore')>()),
   getDocs: vi.fn(async () => ({ docs: boardPages.map((p) => ({ id: p.id, data: () => p })) })),
@@ -32,6 +39,7 @@ vi.mock('firebase/firestore', async (importOriginal) => ({
 
 const saveReviewNote = vi.fn().mockResolvedValue(undefined);
 const saveReviewList = vi.fn().mockResolvedValue(undefined);
+const saveReviewSection = vi.fn().mockResolvedValue(undefined);
 const moveContactCarer = vi.fn(async (_db: unknown, _contact: unknown, targetUid: string) => ({
   carers: [targetUid],
   visibleTo: [targetUid],
@@ -92,6 +100,12 @@ vi.mock('../lib/data/semesterReview', () => ({
     cb({ added: [], removed: [] });
     return () => {};
   }),
+  subscribeReviewSections: vi.fn((_db, termKey: string, cb) => {
+    const now = termForDay(todayISO());
+    cb(termKey === `${now.season}-${now.year}` ? { coordination: 'Plan Mondays', campus: 'Singing grew' } : {});
+    return () => {};
+  }),
+  saveReviewSection: (...args: unknown[]) => saveReviewSection(...args),
   saveReviewList: (...args: unknown[]) => saveReviewList(...args),
   saveReviewNote: (...args: unknown[]) => saveReviewNote(...args),
   moveContactCarer: (...args: unknown[]) => moveContactCarer(...(args as [unknown, unknown, string])),
@@ -118,6 +132,7 @@ describe('Semester review page', () => {
   beforeEach(() => {
     saveReviewNote.mockClear();
     saveReviewList.mockClear();
+    saveReviewSection.mockClear();
     moveContactCarer.mockClear();
     freezeReviewToBoard.mockClear();
     notesCallback = null;
@@ -229,8 +244,9 @@ describe('Semester review page', () => {
     const [, page] = freezeReviewToBoard.mock.calls[0];
     expect(page.md).toContain('Sam Rivera');
     expect(page.md).toContain('Read John');
-    // The other sections are written on Coordination notes now.
-    expect(page.md).not.toContain('## Coordination');
+    // The other sections are back on the page, and on the frozen page.
+    expect(page.md).toContain('## Coordination');
+    expect(page.md).toContain('Plan Mondays');
     expect(await screen.findByRole('link', { name: 'Open the page' })).toHaveAttribute(
       'href',
       '/coordination?focusDoc=page-1',
@@ -300,12 +316,36 @@ describe('Semester review page', () => {
     expect(within(detail).getByTestId('semester-detail-summary')).toHaveTextContent(`vs ${termLabel(lastTerm)}`);
   });
 
-  it('points to where the other sections and the trainee numbers live now', async () => {
+  it('points to the team pages and the trainee numbers', async () => {
     renderPage();
     await screen.findByText('Sam Rivera');
     const note = screen.getByTestId('semester-moved-note');
     expect(within(note).getByRole('link', { name: 'Coordination notes' })).toHaveAttribute('href', '/coordination');
     expect(within(note).getByRole('link', { name: 'Trainees by step' })).toHaveAttribute('href', '/trainees');
-    expect(screen.queryByTestId('semester-section-campus')).toBeNull();
+  });
+
+  it('brings back the review doc\'s sections, with their notes saved as Markdown', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+
+    for (const key of ['coordination', 'campus', 'trainees', 'churchLife', 'community', 'misc', 'report']) {
+      expect(screen.getByTestId(`semester-section-${key}`)).toBeInTheDocument();
+    }
+    // The numbers the app has, and this term's saved notes.
+    expect(screen.getByTestId('semester-section-coordination')).toHaveTextContent('Bible Study');
+    expect(screen.getByTestId('semester-section-campus')).toHaveTextContent('Singing grew');
+
+    const box = screen.getByTestId('semester-editor-campus');
+    fireEvent.change(box, { target: { value: '- **Gospel night** grew' } });
+    fireEvent.blur(box);
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenCalledWith(
+        {},
+        expect.any(String),
+        'campus',
+        '- **Gospel night** grew',
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
   });
 });

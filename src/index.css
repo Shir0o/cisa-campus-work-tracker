@@ -621,6 +621,18 @@
   .bdoc-prose { max-width: 880px; }
 }
 .bdoc-prose:focus { outline: 0; }
+/* The same rendered Markdown inside a Semester review section: the Board's
+   typography without its page-sized gutters. */
+.bdoc-prose.bdoc-prose-section {
+  max-width: none;
+  margin: 0;
+  padding: 8px 10px 12px;
+  min-height: 9rem;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.bdoc-prose.bdoc-prose-section h2 { font-size: 17px; margin: 10px 0 6px; }
+.bdoc-prose.bdoc-prose-section h3 { font-size: 15px; margin: 8px 0 4px; }
 .bdoc-prose h1 { font-family: var(--font-serif); font-size: 27px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.2; margin: 4px 0 10px; }
 .bdoc-prose h2 { font-family: var(--font-serif); font-size: 21px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.25; margin: 26px 0 8px; }
 .bdoc-prose h3 { font-family: var(--font-serif); font-size: 17px; font-weight: 600; margin: 20px 0 6px; }
