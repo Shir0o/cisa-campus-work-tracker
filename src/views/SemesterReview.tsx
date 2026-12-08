@@ -700,6 +700,12 @@ export default function SemesterReview() {
     setPresenting(true);
   };
   const exitPresent = () => setPresenting(false);
+  // The meeting takes the keyboard: focus moves into it, so a screen reader
+  // reads the section on the wall rather than the page behind it.
+  const presentFrame = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (presenting) presentFrame.current?.focus();
+  }, [presenting]);
   useEffect(() => {
     if (!presenting) return;
     const onKey = (e: KeyboardEvent) => {
@@ -932,10 +938,12 @@ export default function SemesterReview() {
 
       {presenting && (
         <div
+          ref={presentFrame}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={t('semester_review.present')}
-          className="absolute inset-0 z-[70] flex flex-col bg-background"
+          className="absolute inset-0 z-[70] flex flex-col bg-background outline-none"
           data-testid="semester-present"
         >
           <header className="flex flex-wrap items-center gap-2 border-b border-outline-variant px-3 py-2 sm:px-4">
@@ -946,8 +954,8 @@ export default function SemesterReview() {
             >
               {t('semester_review.exit')}
             </button>
-            <p className="ml-auto text-sm tabular-nums text-on-surface-variant" data-testid="semester-present-progress">
-              {fill(t('semester_review.position_of'), { n: presentOrder + 1, m: POSITIONS.length })}
+            <p className="ml-auto text-sm font-medium text-on-surface-variant">
+              {t('semester_review.title')} · {termLabel(term)}
             </p>
           </header>
           <nav
@@ -996,7 +1004,7 @@ export default function SemesterReview() {
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               {t('semester_review.previous')}
             </button>
-            <p className="text-sm tabular-nums text-on-surface-variant">
+            <p className="text-sm tabular-nums text-on-surface-variant" role="status" data-testid="semester-present-progress">
               {fill(t('semester_review.position_of'), { n: presentOrder + 1, m: POSITIONS.length })}
             </p>
             <button
