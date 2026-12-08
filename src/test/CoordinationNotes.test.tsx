@@ -1084,6 +1084,21 @@ describe('CoordinationNotes', () => {
       expect(screen.getByText(/add to-do/i)).toBeInTheDocument();
     });
 
+    it('keeps the to-do action out of the header wrap that pushes it onto its own line', () => {
+      setupSnapshots({ docs: mockDocs, notes: [], team: mockTeam, tasks: [] });
+      render(<CoordinationNotes />);
+
+      // #2128 — "Add to-do" sat detached at mid widths because it shared the
+      // header's wrap container with the long sub-line. Title + sub now shrink
+      // and wrap inside their own group; the action is a sibling of that group.
+      const sub = screen.getByText(/every to-do the team is carrying/i);
+      const action = screen.getByRole('button', { name: /add to-do/i }).parentElement!;
+
+      expect(sub.parentElement).not.toBe(action.parentElement);
+      expect(sub.parentElement).toHaveClass('min-w-0');
+      expect(action).toHaveClass('shrink-0');
+    });
+
     it('renders the "Everyone" filter pill and per-person filter pills', () => {
       setupSnapshots({ docs: mockDocs, notes: [], team: mockTeam, tasks: mockTasks });
       render(<CoordinationNotes />);

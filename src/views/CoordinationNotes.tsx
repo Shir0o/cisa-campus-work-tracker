@@ -154,10 +154,15 @@ export interface TeamMember {
 }
 
 const SectionHead = ({ title, sub, action }: { title: string; sub?: string; action?: React.ReactNode }) => (
-  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-4">
-    <h2 className="font-serif text-2xl text-on-surface">{title}</h2>
-    {sub && <span className="text-sm text-on-surface-variant">{sub}</span>}
-    {action && <div className="ml-auto self-center">{action}</div>}
+  // Title + sub share one shrinkable group so a long sub-line wraps inside it
+  // instead of pushing the action onto a detached line at mid widths (#2128);
+  // same shape as the shared `SectionHead` in components/landing/primitives.
+  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-x-3 gap-y-1 mb-4">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+      <h2 className="font-serif text-2xl text-on-surface shrink-0">{title}</h2>
+      {sub && <span className="text-sm text-on-surface-variant">{sub}</span>}
+    </div>
+    {action && <div className="flex items-center shrink-0 self-start sm:self-baseline">{action}</div>}
   </div>
 );
 
