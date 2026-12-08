@@ -23,6 +23,7 @@ import {
   BookOpen,
   MessageCircleQuestion,
   GraduationCap,
+  Kanban,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -51,6 +52,8 @@ import { sectionHrefFor } from '../../lib/navTrail';
 const NAV_ICONS: Record<string, LucideIcon> = {
   '/': Sunrise,
   '/directory': Contact,
+  '/board/stages': Kanban,
+  '/trainees': GraduationCap,
   '/history': HistoryIcon,
   '/semester-review': GraduationCap,
   '/attendance': CalendarCheck,

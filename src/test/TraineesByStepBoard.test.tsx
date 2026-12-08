@@ -22,10 +22,6 @@ const contacts = [
 const renderBoard = (onOpenContact = vi.fn()) => {
   render(
     <TraineesByStepBoard
-      pairings={[
-        { id: 'p1', members: ['u1', 'u2'], startDate: '2026-01-01' },
-        { id: 'p2', members: ['u3', 'u4'], startDate: '2026-08-01' },
-      ]}
       stages={stages}
       contacts={contacts}
       names={{ u1: 'Sam', u2: 'Will', u3: 'Abel', u4: 'Matthew' }}
@@ -39,29 +35,29 @@ const renderBoard = (onOpenContact = vi.fn()) => {
 };
 
 describe('TraineesByStepBoard', () => {
-  it('counts this term by pair, with the next step each pair needs', () => {
+  it('counts this term by trainee, with the next step each needs', () => {
     renderBoard();
     const table = screen.getByTestId('trainees-table');
-    const sam = within(table).getByText('Sam & Will').closest('tr')!;
-    expect(within(sam).getByRole('button', { name: 'Sam & Will: 2 at First Contact' })).toBeInTheDocument();
+    const sam = within(table).getByText('Sam').closest('tr')!;
+    expect(within(sam).getByRole('button', { name: 'Sam: 2 at First Contact' })).toBeInTheDocument();
     expect(within(sam).getByText('Needs Second Contact')).toBeInTheDocument();
-    const abel = within(table).getByText('Abel & Matthew').closest('tr')!;
+    const abel = within(table).getByText('Abel').closest('tr')!;
     expect(within(abel).getByText('Not on a step yet')).toBeInTheDocument();
     // Cy was found in June, before this term.
     expect(within(screen.getByTestId('trainees-summary')).getByText('3')).toBeInTheDocument();
   });
 
-  it('All time brings back earlier people and the pair reads as reaching every step', () => {
+  it('All time brings back earlier people and the trainee reads as reaching every step', () => {
     renderBoard();
     fireEvent.click(screen.getByRole('button', { name: 'All time' }));
-    const sam = within(screen.getByTestId('trainees-table')).getByText('Sam & Will').closest('tr')!;
+    const sam = within(screen.getByTestId('trainees-table')).getByText('Sam').closest('tr')!;
     expect(within(sam).getByText('Reached every step')).toBeInTheDocument();
     expect(within(screen.getByTestId('trainees-totals')).getByText('4 people')).toBeInTheDocument();
   });
 
   it('opens a cell’s own people beside the table', () => {
     const open = renderBoard();
-    fireEvent.click(screen.getByRole('button', { name: 'Sam & Will: 2 at First Contact' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sam: 2 at First Contact' }));
     const panel = screen.getByTestId('trainees-people');
     expect(within(panel).getByText('Ana')).toBeInTheDocument();
     expect(within(panel).getByText('Ben')).toBeInTheDocument();
@@ -74,16 +70,16 @@ describe('TraineesByStepBoard', () => {
     renderBoard();
     fireEvent.click(screen.getByRole('button', { name: /Needs next step only/ }));
     const table = screen.getByTestId('trainees-table');
-    expect(within(table).getByText('Sam & Will')).toBeInTheDocument();
-    expect(within(table).queryByText('Abel & Matthew')).toBeNull();
+    expect(within(table).getByText('Sam')).toBeInTheDocument();
+    expect(within(table).queryByText('Abel')).toBeNull();
   });
 
-  it('shows one row per trainee by trainee', () => {
+  it('shows one row per trainee and no pair view', () => {
     renderBoard();
-    fireEvent.click(screen.getByRole('button', { name: 'By trainee' }));
     const table = screen.getByTestId('trainees-table');
     for (const name of ['Sam', 'Will', 'Abel', 'Matthew']) {
       expect(within(table).getByText(name)).toBeInTheDocument();
     }
+    expect(screen.queryByRole('button', { name: 'By pair' })).toBeNull();
   });
 });

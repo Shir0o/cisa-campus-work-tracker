@@ -520,19 +520,29 @@ describe('App Component', () => {
     });
   });
 
-  // The Journey board is cut (cut-or-keep §22). Its old bookmark lands on the
-  // People directory — the surface that replaced it — for either role, rather
-  // than on Home.
-  it.each(['admin', 'manager'])('sends a %s who opens /board to the directory', async (role) => {
-    mockAuthValue.user = { uid: '123', email: 'someone@example.com' };
+  // The stage board is back on desktop. `/board` opens it for a Full-timer;
+  // a Trainee still falls back to their home route.
+  it('sends a Full-timer who opens /board to the stage board', async () => {
+    mockAuthValue.user = { uid: '123', email: 'admin@example.com' };
     mockAuthValue.isApproved = true;
-    mockAuthValue.role = role;
+    mockAuthValue.role = 'admin';
     window.history.replaceState(null, '', '/board');
 
     render(<App />);
     await waitFor(() => {
-      expect(window.location.pathname).toBe('/directory');
-      expect(screen.getByTestId('directory-view')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/board/stages');
+    });
+  });
+
+  it('sends a Trainee who opens /board home', async () => {
+    mockAuthValue.user = { uid: '123', email: 'someone@example.com' };
+    mockAuthValue.isApproved = true;
+    mockAuthValue.role = 'manager';
+    window.history.replaceState(null, '', '/board');
+
+    render(<App />);
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/');
     });
   });
 

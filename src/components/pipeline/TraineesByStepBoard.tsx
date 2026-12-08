@@ -1,22 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Contact, Stage } from '../../types';
-import type { PartnerPairing } from '../../lib/partnersModel';
 import { useLanguage } from '../LanguageProvider';
 import { cn } from '../../lib/utils';
 import {
-  computePipelineMetrics,
   computeTraineeMetrics,
   contactLastActivityDay,
   stageTotals,
 } from './pipelineLogic';
 import type { PipelineRowMetrics } from './types';
 
-export type TraineesMode = 'pair' | 'trainee';
 export type TraineesWindow = 'term' | 'all';
 
 interface Props {
-  pairings: PartnerPairing[];
   stages: Stage[];
   contacts: Contact[];
   names: Record<string, string>;
@@ -69,7 +65,6 @@ function Segmented<T extends string>({
 }
 
 export const TraineesByStepBoard: React.FC<Props> = ({
-  pairings,
   stages,
   contacts,
   names,
@@ -79,7 +74,6 @@ export const TraineesByStepBoard: React.FC<Props> = ({
   onOpenContact,
 }) => {
   const { t } = useLanguage();
-  const [mode, setMode] = useState<TraineesMode>('pair');
   const [span, setSpan] = useState<TraineesWindow>('term');
   const [gapsOnly, setGapsOnly] = useState(false);
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -88,11 +82,8 @@ export const TraineesByStepBoard: React.FC<Props> = ({
   const since = span === 'term' ? termStart : null;
 
   const rows: PipelineRowMetrics[] = useMemo(
-    () =>
-      mode === 'pair'
-        ? computePipelineMetrics(pairings, sortedStages, contacts, names, { today, since })
-        : computeTraineeMetrics(traineeIds, sortedStages, contacts, names, { today, since }),
-    [mode, pairings, sortedStages, contacts, names, traineeIds, today, since],
+    () => computeTraineeMetrics(traineeIds, sortedStages, contacts, names, { today, since }),
+    [sortedStages, contacts, names, traineeIds, today, since],
   );
   const byId = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
   const totals = useMemo(() => stageTotals(rows, sortedStages), [rows, sortedStages]);
@@ -144,9 +135,7 @@ export const TraineesByStepBoard: React.FC<Props> = ({
         : sortedStages.find((s) => s.id === selected.stageId)?.label ?? '';
   const quietIds = new Set(selectedRow?.quietContactIds ?? []);
 
-  const unit = mode === 'pair'
-    ? t('trainees_by_step.unit_pairs', 'pairs')
-    : t('trainees_by_step.unit_trainees', 'trainees');
+  const unit = t('trainees_by_step.unit_trainees', 'trainees');
   const tiles = [
     {
       label: t('trainees_by_step.tile_found', 'People found'),
@@ -211,18 +200,6 @@ export const TraineesByStepBoard: React.FC<Props> = ({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <Segmented
-          label={t('trainees_by_step.view', 'View')}
-          value={mode}
-          onChange={(m) => {
-            setMode(m);
-            setSelected(null);
-          }}
-          options={[
-            { key: 'pair', label: t('trainees_by_step.by_pair', 'By pair') },
-            { key: 'trainee', label: t('trainees_by_step.by_trainee', 'By trainee') },
-          ]}
-        />
-        <Segmented
           label={t('trainees_by_step.window', 'When')}
           value={span}
           onChange={(w) => {
@@ -275,7 +252,7 @@ export const TraineesByStepBoard: React.FC<Props> = ({
               <thead>
                 <tr className="text-xs text-on-surface-variant border-b border-outline-variant">
                   <th className="py-3 px-5 font-medium">
-                    {mode === 'pair' ? t('trainees_by_step.pair_col', 'Pair') : t('trainees_by_step.trainee_col', 'Trainee')}
+                    {t('trainees_by_step.trainee_col', 'Trainee')}
                   </th>
                   {sortedStages.map((s) => (
                     <th key={s.id} className="py-3 px-2 text-center font-medium min-w-[72px]">{s.label}</th>
@@ -290,9 +267,7 @@ export const TraineesByStepBoard: React.FC<Props> = ({
                 {shown.length === 0 ? (
                   <tr>
                     <td colSpan={sortedStages.length + 3} className="py-10 text-center text-on-surface-variant">
-                      {mode === 'pair'
-                        ? t('trainees_by_step.no_pairs', 'No pairs this term. Pairs are set in Settings.')
-                        : t('trainees_by_step.no_trainees', 'No trainees on the team yet.')}
+{t('trainees_by_step.no_trainees', 'No trainees on the team yet.')}
                     </td>
                   </tr>
                 ) : (
@@ -352,7 +327,7 @@ export const TraineesByStepBoard: React.FC<Props> = ({
                 <tfoot>
                   <tr className="border-t border-outline-variant text-xs text-on-surface-variant" data-testid="trainees-totals">
                     <td className="py-3 px-5 font-medium">
-                      {mode === 'pair' ? t('trainees_by_step.all_pairs', 'All pairs') : t('trainees_by_step.all_trainees', 'All trainees')}
+                      {t('trainees_by_step.all_trainees', 'All trainees')}
                     </td>
                     {sortedStages.map((s) => (
                       <td key={s.id} className="py-3 px-2 text-center font-semibold tabular-nums">{totals[s.id] ?? 0}</td>

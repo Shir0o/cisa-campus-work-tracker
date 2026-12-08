@@ -552,7 +552,7 @@ export default function SemesterReview() {
               {t('semester_review.moved_note_coordination')}
             </Link>
             {t('semester_review.moved_note_middle')}{' '}
-            <Link to="/directory/trainees" className="underline font-medium text-on-surface">
+            <Link to="/trainees" className="underline font-medium text-on-surface">
               {t('semester_review.moved_note_trainees')}
             </Link>
             .

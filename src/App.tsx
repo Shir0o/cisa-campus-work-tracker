@@ -53,6 +53,7 @@ const Attendance = lazyWithRetry(() => import("./views/Attendance"));
 const Directory = lazyWithRetry(() => import("./views/Directory"));
 const CombineContacts = lazyWithRetry(() => import("./views/CombineContacts"));
 const TraineesByStep = lazyWithRetry(() => import("./views/TraineesByStep"));
+const StageBoard = lazyWithRetry(() => import("./views/StageBoard"));
 const History = lazyWithRetry(() => import("./views/History"));
 const SemesterReview = lazyWithRetry(() => import("./views/SemesterReview"));
 const PrayerList = lazyWithRetry(() => import("./views/PrayerList"));
@@ -925,10 +926,23 @@ export default function App() {
                   }
                 />
 
-                {/* The Journey board is cut (cut-or-keep §22): the Directory's
-                    step filter replaced it, so an old bookmark lands there
-                    rather than on Home. */}
-                <Route path="/board" element={<Navigate to="/directory" replace />} />
+                <Route
+                  path="/board"
+                  element={<Navigate to="/board/stages" replace />}
+                />
+
+                <Route
+                  path="/board/stages"
+                  element={
+                    <ProtectedRoute>
+                      <RoleGuard minRole="admin">
+                        <DashboardLayout>
+                          <StageBoard />
+                        </DashboardLayout>
+                      </RoleGuard>
+                    </ProtectedRoute>
+                  }
+                />
 
                 <Route
                   path="/directory"
@@ -945,6 +959,11 @@ export default function App() {
 
                 <Route
                   path="/directory/trainees"
+                  element={<Navigate to="/trainees" replace />}
+                />
+
+                <Route
+                  path="/trainees"
                   element={
                     <ProtectedRoute>
                       <RoleGuard minRole="admin">

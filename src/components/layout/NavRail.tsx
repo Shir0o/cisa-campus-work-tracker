@@ -17,6 +17,7 @@ import {
   MessageCircleQuestion,
   ExternalLink,
   GraduationCap,
+  Kanban,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -36,6 +37,8 @@ import { SIGNUP_TITLE } from './SignupInvite';
 const NAV_ICONS: Record<string, LucideIcon> = {
   '/': Sunrise,
   '/directory': Contact,
+  '/board/stages': Kanban,
+  '/trainees': GraduationCap,
   '/history': HistoryIcon,
   '/semester-review': GraduationCap,
   '/attendance': CalendarCheck,

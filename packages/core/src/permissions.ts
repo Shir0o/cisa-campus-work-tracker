@@ -46,6 +46,8 @@ export const OWNER_VIEW_ROLES: OwnerViewRoleOption[] = [
 export const ROUTE_MIN_ROLE: Record<string, AppRole> = {
   '/': 'manager',
   '/directory': 'manager',
+  '/board/stages': 'admin',
+  '/trainees': 'admin',
   // Looking back is the whole team's record — every visit, note quote and
   // prayer burden in one stream — so it stays Full-timer-only. A Trainee takes
   // the allowlist path below and is not on it, so this entry is not what stops
