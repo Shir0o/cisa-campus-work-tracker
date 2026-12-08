@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getDocs } from 'firebase/firestore';
-import { ChevronRight, Plus, Printer, Snowflake, X } from 'lucide-react';
+import { Plus, Printer, Snowflake, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
@@ -58,8 +57,7 @@ import ReviewDetail, { KIND_KEY, type DetailPerson, type ReviewDetailContent } f
 // students beforehand, reading each student's history beside them; then the
 // team goes over each student together and writes what was said in Team
 // notes. This term's notes are next term's history, so it carries on by
-// itself. Every part starts folded so the page opens short; Open all unfolds
-// it, and printing prints all of it.
+// itself. Everything is on the page; printing prints all of it.
 //
 // The doc's other sections (Coordination, Campus, Trainees, Church life,
 // Community saints, Misc, the Report) are written on Coordination notes, and
@@ -95,8 +93,6 @@ const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '
 
 const written = (note: ReviewNote | undefined) => !!(note?.burden?.trim() || note?.howItWent?.trim());
 
-type FoldKey = 'numbers' | 'students' | 'aside';
-
 export default function SemesterReview() {
   const { user, effectiveUserName } = useAuth();
   const { t, language } = useLanguage();
@@ -115,13 +111,7 @@ export default function SemesterReview() {
   const [listFailed, setListFailed] = useState(false);
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
   const [boardPages, setBoardPages] = useState<BoardDoc[]>([]);
-  // Everything starts folded; a group or a student opens on its own.
-  const [open, setOpen] = useState<Record<FoldKey, boolean>>({ numbers: false, students: false, aside: false });
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const [openStudents, setOpenStudents] = useState<Record<string, boolean>>({});
   const [adding, setAdding] = useState(false);
-  const [printing, setPrinting] = useState(false);
-  const sectionRefs = useRef<Partial<Record<FoldKey, HTMLElement | null>>>({});
   const users = useTeamUsers(true);
   const by = user ? { uid: user.uid, name: effectiveUserName } : null;
 
@@ -160,22 +150,7 @@ export default function SemesterReview() {
     };
   }, []);
 
-  // Printing prints everything, folded or not.
-  useEffect(() => {
-    const before = () => setPrinting(true);
-    const after = () => setPrinting(false);
-    window.addEventListener('beforeprint', before);
-    window.addEventListener('afterprint', after);
-    return () => {
-      window.removeEventListener('beforeprint', before);
-      window.removeEventListener('afterprint', after);
-    };
-  }, []);
-  const print = () => {
-    flushSync(() => setPrinting(true));
-    window.print();
-    setPrinting(false);
-  };
+  const print = () => window.print();
 
   const id = termId(term);
   useEffect(
@@ -344,28 +319,11 @@ export default function SemesterReview() {
   );
 
   const showDetail = (content: ReviewDetailContent) => setDetail(content);
-  const isOpen = (key: FoldKey) => printing || open[key];
-  const toggle = (key: FoldKey) => setOpen((o) => ({ ...o, [key]: !o[key] }));
-  const anyOpen = open.numbers || open.students || open.aside || Object.values(openGroups).some(Boolean);
-  const toggleAll = () => {
-    if (anyOpen) {
-      setOpen({ numbers: false, students: false, aside: false });
-      setOpenGroups({});
-      return;
-    }
-    setOpen({ numbers: true, students: true, aside: true });
-    setOpenGroups(Object.fromEntries((review?.groups ?? []).map((g) => [g.label ?? '', true])));
-  };
-  const jump = (key: FoldKey) => {
-    setOpen((o) => ({ ...o, [key]: true }));
-    requestAnimationFrame(() => sectionRefs.current[key]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
-  };
 
   const studentCount = review ? review.groups.reduce((n, g) => n + g.rows.length, 0) : 0;
   const writtenCount = review
     ? review.groups.reduce((n, g) => n + g.rows.filter((r) => written(notes[r.id])).length, 0)
     : 0;
-  const asideCount = review ? review.removed.length + review.servedByOthers.length : 0;
 
   return (
     <PageContainer>
@@ -406,7 +364,6 @@ export default function SemesterReview() {
               onClick={() => {
                 setTerm(option);
                 setFreezeState('idle');
-                setOpenStudents({});
               }}
               className={cn(
                 'h-9 px-4 rounded-full text-sm font-medium border transition-colors',
@@ -451,52 +408,20 @@ export default function SemesterReview() {
 
       {review && before && (
         <>
-          <nav
-            className="flex flex-wrap items-center gap-2 mb-4 print:hidden"
-            aria-label={t('semester_review.jump_to')}
-            data-testid="semester-jump"
-          >
-            <span className="text-xs font-medium text-on-surface-variant mr-1">{t('semester_review.jump_to')}</span>
-            {(
-              [
-                ['numbers', t('semester_review.numbers')],
-                ['students', `${t('semester_review.students')} · ${studentCount}`],
-                ['aside', `${t('semester_review.not_on_list')} · ${asideCount}`],
-              ] as [FoldKey, string][]
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => jump(key)}
-                className="h-8 px-3 rounded-full text-[13px] font-medium border border-outline-variant text-on-surface hover:bg-surface-variant transition-colors"
-              >
-                {label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={toggleAll}
-              className="ml-auto h-8 px-3 rounded-[10px] text-[13px] font-medium text-on-surface hover:bg-surface-variant transition-colors"
-            >
-              {anyOpen ? t('semester_review.fold_all') : t('semester_review.open_all')}
-            </button>
-          </nav>
-
-          <div className="space-y-3">
-            <Fold
-              id="numbers"
-              refFn={(el) => (sectionRefs.current.numbers = el)}
-              title={t('semester_review.numbers_title')}
-              summary={[
-                `${review.stats.reached} ${t('semester_review.stat_reached').toLowerCase()}`,
-                `${review.stats.followedUp} ${t('semester_review.stat_followed_up').toLowerCase()}`,
-                `${review.stats.steady} ${t('semester_review.stat_steady').toLowerCase()}`,
-                `${review.stats.quiet} ${t('semester_review.quiet_short')}`,
-                `${review.stats.meetsInPerson} ${t('semester_review.in_person_short')}`,
-              ].join(' · ')}
-              open={isOpen('numbers')}
-              onToggle={() => toggle('numbers')}
-            >
+          <section className="rounded-3xl bg-surface-variant p-4 sm:p-5 mb-3" data-testid="semester-section-numbers">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-lg font-semibold text-on-surface">{t('semester_review.numbers_title')}</h2>
+              <p className="text-sm text-on-surface-variant">
+                {[
+                  `${review.stats.reached} ${t('semester_review.stat_reached').toLowerCase()}`,
+                  `${review.stats.followedUp} ${t('semester_review.stat_followed_up').toLowerCase()}`,
+                  `${review.stats.steady} ${t('semester_review.stat_steady').toLowerCase()}`,
+                  `${review.stats.quiet} ${t('semester_review.quiet_short')}`,
+                  `${review.stats.meetsInPerson} ${t('semester_review.in_person_short')}`,
+                ].join(' · ')}
+              </p>
+            </div>
+            <div className="mt-4">
               <StatCards review={review} before={before} term={term} onShow={showDetail} describe={describePeople} />
               <p className="text-sm text-on-surface-variant mb-6" data-testid="semester-report">
                 <span className="font-medium text-on-surface">{t('semester_review.report_title')}: </span>
@@ -516,137 +441,110 @@ export default function SemesterReview() {
                 <WeeklyChart review={review} onShow={showDetail} />
                 <BibleStudyChart review={review} onShow={showDetail} />
               </div>
-            </Fold>
+            </div>
+          </section>
 
-            <Fold
-              id="students"
-              refFn={(el) => (sectionRefs.current.students = el)}
-              title={t('semester_review.students')}
-              summary={fill(t('semester_review.students_summary'), { n: studentCount, written: writtenCount })}
-              open={isOpen('students')}
-              onToggle={() => toggle('students')}
-              action={
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdding(true);
-                    setOpen((o) => ({ ...o, students: true }));
-                  }}
-                  className="h-9 px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
-                >
-                  <Plus className="w-4 h-4" />
-                  {t('semester_review.add_student')}
-                </button>
-              }
-            >
-              {adding && (
-                <AddStudent
-                  contacts={data?.contacts ?? []}
-                  listed={listedIds}
-                  onAdd={addStudent}
-                  onClose={() => setAdding(false)}
-                />
-              )}
-              {listFailed && (
-                <p className="text-sm text-error mb-3" role="alert">
-                  {t('semester_review.list_failed')}
+          <section className="rounded-3xl bg-surface-variant p-4 sm:p-5 mb-3" data-testid="semester-section-students">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className="text-lg font-semibold text-on-surface">{t('semester_review.students')}</h2>
+                <p className="text-sm text-on-surface-variant">
+                  {fill(t('semester_review.students_summary'), { n: studentCount, written: writtenCount })}
                 </p>
-              )}
-              {review.groups.length === 0 && (
-                <p className="text-sm text-on-surface-variant">{t('semester_review.no_students')}</p>
-              )}
-              <div className="space-y-3">
-                {review.groups.map((group) => {
-                  const key = group.label ?? '';
-                  const label = group.label ?? t('semester_review.nobody_yet');
-                  const done = group.rows.filter((r) => written(notes[r.id])).length;
-                  const groupOpen = printing || !!openGroups[key];
-                  return (
-                    <div key={key || 'nobody'} className="rounded-[20px] bg-background break-inside-avoid" data-testid="semester-group">
-                      <button
-                        type="button"
-                        aria-expanded={groupOpen}
-                        onClick={() => setOpenGroups((g) => ({ ...g, [key]: !g[key] }))}
-                        className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left rounded-[20px] hover:bg-on-surface/[0.04] transition-colors"
-                      >
-                        <ChevronRight className={cn('w-4 h-4 text-on-surface-variant transition-transform', groupOpen && 'rotate-90')} />
-                        <h3 className="text-base font-semibold text-on-surface">{label}</h3>
-                        <span className="text-sm text-on-surface-variant">
-                          {fill(t('semester_review.n_students'), { n: group.rows.length })}
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdding(true)}
+                className="h-9 px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
+              >
+                <Plus className="w-4 h-4" />
+                {t('semester_review.add_student')}
+              </button>
+            </div>
+            {adding && (
+              <AddStudent
+                contacts={data?.contacts ?? []}
+                listed={listedIds}
+                onAdd={addStudent}
+                onClose={() => setAdding(false)}
+              />
+            )}
+            {listFailed && (
+              <p className="text-sm text-error mb-3" role="alert">
+                {t('semester_review.list_failed')}
+              </p>
+            )}
+            {review.groups.length === 0 && (
+              <p className="text-sm text-on-surface-variant">{t('semester_review.no_students')}</p>
+            )}
+            <div className="space-y-4">
+              {review.groups.map((group) => {
+                const key = group.label ?? '';
+                const label = group.label ?? t('semester_review.nobody_yet');
+                const done = group.rows.filter((r) => written(notes[r.id])).length;
+                return (
+                  <div key={key || 'nobody'} className="rounded-[20px] bg-background break-inside-avoid" data-testid="semester-group">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-4 pb-2">
+                      <h3 className="text-base font-semibold text-on-surface">{label}</h3>
+                      <span className="text-sm text-on-surface-variant">
+                        {fill(t('semester_review.n_students'), { n: group.rows.length })}
+                      </span>
+                      <span className="ml-auto flex items-center gap-2 text-xs text-on-surface-variant">
+                        {fill(t('semester_review.n_written'), { n: done, m: group.rows.length })}
+                        <span className="w-16 h-1.5 rounded-full bg-surface-variant overflow-hidden" aria-hidden>
+                          <span
+                            className="block h-full rounded-full bg-primary"
+                            style={{ width: `${group.rows.length ? Math.round((done / group.rows.length) * 100) : 0}%` }}
+                          />
                         </span>
-                        <span className="ml-auto flex items-center gap-2 text-xs text-on-surface-variant">
-                          {fill(t('semester_review.n_written'), { n: done, m: group.rows.length })}
-                          <span className="w-16 h-1.5 rounded-full bg-surface-variant overflow-hidden" aria-hidden>
-                            <span
-                              className="block h-full rounded-full bg-primary"
-                              style={{ width: `${group.rows.length ? Math.round((done / group.rows.length) * 100) : 0}%` }}
-                            />
-                          </span>
-                        </span>
-                      </button>
-                      {groupOpen && (
-                        <ul className="px-2 pb-2 space-y-1">
-                          {group.rows.map((row) => {
-                            const studentOpen = printing || !!openStudents[row.id];
-                            const history = historyOf(row.id);
-                            return studentOpen ? (
-                              <StudentCard
-                                key={row.id}
-                                row={row}
-                                note={notes[row.id]}
-                                termKey={id}
-                                term={term}
-                                by={by}
-                                history={history}
-                                onRemove={() => removeStudent(row.id)}
-                                onFold={() => setOpenStudents((s) => ({ ...s, [row.id]: false }))}
-                              />
-                            ) : (
-                              <StudentLine
-                                key={row.id}
-                                row={row}
-                                note={notes[row.id]}
-                                history={history}
-                                onOpen={() => setOpenStudents((s) => ({ ...s, [row.id]: true }))}
-                              />
-                            );
-                          })}
-                        </ul>
-                      )}
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
-            </Fold>
-
-            <Fold
-              id="aside"
-              refFn={(el) => (sectionRefs.current.aside = el)}
-              title={t('semester_review.not_on_list')}
-              summary={fill(t('semester_review.not_on_list_summary'), {
-                removed: review.removed.length,
-                others: review.servedByOthers.length,
+                    <ul className="px-2 pb-2 space-y-1">
+                      {group.rows.map((row) => (
+                        <StudentCard
+                          key={row.id}
+                          row={row}
+                          note={notes[row.id]}
+                          termKey={id}
+                          term={term}
+                          by={by}
+                          history={historyOf(row.id)}
+                          onRemove={() => removeStudent(row.id)}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                );
               })}
-              open={isOpen('aside')}
-              onToggle={() => toggle('aside')}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <PeopleAside
-                  title={fill(t('semester_review.removed_title'), { n: review.removed.length })}
-                  people={review.removed}
-                  action={t('semester_review.put_back')}
-                  onAction={putBack}
-                />
-                <PeopleAside
-                  title={fill(t('semester_review.others_title'), { n: review.servedByOthers.length })}
-                  sub={t('semester_review.others_sub')}
-                  people={review.servedByOthers}
-                  action={t('semester_review.add')}
-                  onAction={addStudent}
-                />
-              </div>
-            </Fold>
-          </div>
+            </div>
+          </section>
+
+          <section className="rounded-3xl bg-surface-variant p-4 sm:p-5 mb-3" data-testid="semester-section-aside">
+            <div className="mb-4">
+              <h2 className="text-lg font-semibold text-on-surface">{t('semester_review.not_on_list')}</h2>
+              <p className="text-sm text-on-surface-variant">
+                {fill(t('semester_review.not_on_list_summary'), {
+                  removed: review.removed.length,
+                  others: review.servedByOthers.length,
+                })}
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <PeopleAside
+                title={fill(t('semester_review.removed_title'), { n: review.removed.length })}
+                people={review.removed}
+                action={t('semester_review.put_back')}
+                onAction={putBack}
+              />
+              <PeopleAside
+                title={fill(t('semester_review.others_title'), { n: review.servedByOthers.length })}
+                sub={t('semester_review.others_sub')}
+                people={review.servedByOthers}
+                action={t('semester_review.add')}
+                onAction={addStudent}
+              />
+            </div>
+          </section>
 
           <p className="mt-6 text-sm text-on-surface-variant print:hidden" data-testid="semester-moved-note">
             {t('semester_review.moved_note_before')}{' '}
@@ -663,53 +561,6 @@ export default function SemesterReview() {
       )}
       <ReviewDetail detail={detail} onClose={() => setDetail(null)} />
     </PageContainer>
-  );
-}
-
-function Fold({
-  id,
-  refFn,
-  title,
-  summary,
-  open,
-  onToggle,
-  action,
-  children,
-}: {
-  id: string;
-  refFn: (el: HTMLElement | null) => void;
-  title: string;
-  summary: string;
-  open: boolean;
-  onToggle: () => void;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  const bodyId = `semester-fold-${id}`;
-  return (
-    <section ref={refFn} className="rounded-3xl bg-surface-variant scroll-mt-4" data-testid={`semester-fold-${id}`}>
-      <div className="flex flex-wrap items-center gap-3 pr-4">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={onToggle}
-          className="flex-1 min-w-0 flex items-center gap-3 px-5 py-4 text-left rounded-3xl hover:bg-on-surface/[0.04] transition-colors"
-        >
-          <ChevronRight className={cn('w-5 h-5 text-on-surface-variant transition-transform shrink-0', open && 'rotate-90')} />
-          <span className="min-w-0">
-            <span className="block text-lg font-semibold text-on-surface">{title}</span>
-            <span className="block text-sm text-on-surface-variant truncate">{summary}</span>
-          </span>
-        </button>
-        {action}
-      </div>
-      {open && (
-        <div id={bodyId} className="px-4 sm:px-5 pb-5">
-          {children}
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -982,51 +833,6 @@ const emptyNote = (note: ReviewNote | undefined): ReviewNote => ({
   teamNotes: note?.teamNotes ?? '',
 });
 
-/** A student folded to one line: their step, contacts, last contact and the
- *  newest thing written about them before. Tapping it opens the full card. */
-function StudentLine({
-  row,
-  note,
-  history,
-  onOpen,
-}: {
-  row: StudentRow;
-  note: ReviewNote | undefined;
-  history: HistoryEntry[];
-  onOpen: () => void;
-}) {
-  const { t, language } = useLanguage();
-  const latest = history[0];
-  const latestText = latest ? (latest.burden || latest.howItWent).split('\n')[0].replace(/^-\s*/, '') : '';
-  return (
-    <li data-testid="semester-student-line">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-expanded={false}
-        className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,12rem)_minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-2 rounded-[14px] text-left hover:bg-surface-variant transition-colors"
-      >
-        <span className="text-sm font-medium text-on-surface truncate">{row.name}</span>
-        <span className="hidden sm:block text-xs text-on-surface-variant truncate">{row.stage || t('semester_review.no_step')}</span>
-        <span className="col-span-2 sm:col-span-1 text-xs text-on-surface-variant truncate order-last sm:order-none">
-          {latest
-            ? `${termShort(latest.term)}: ${latestText}`
-            : t('semester_review.history_none_short')}
-        </span>
-        <span className="flex items-center gap-2 text-xs text-on-surface-variant tabular-nums">
-          {fill(t('semester_review.n_contacts'), { n: row.contacts })}
-          {row.lastContact && <span className="hidden md:inline">· {shortDate(row.lastContact, language)}</span>}
-          <span
-            className={cn('w-2 h-2 rounded-full', written(note) ? 'bg-primary' : 'border border-outline-variant')}
-            title={written(note) ? t('semester_review.written') : t('semester_review.not_written')}
-            aria-label={written(note) ? t('semester_review.written') : t('semester_review.not_written')}
-          />
-        </span>
-      </button>
-    </li>
-  );
-}
-
 function StudentCard({
   row,
   note,
@@ -1035,7 +841,6 @@ function StudentCard({
   by,
   history,
   onRemove,
-  onFold,
 }: {
   row: StudentRow;
   note: ReviewNote | undefined;
@@ -1044,7 +849,6 @@ function StudentCard({
   by: { uid: string; name: string | null } | null;
   history: HistoryEntry[];
   onRemove: () => void;
-  onFold: () => void;
 }) {
   const { t, language } = useLanguage();
   // An unsaved edit; null shows the saved note, so a teammate's save comes in
@@ -1099,15 +903,6 @@ function StudentCard({
   return (
     <li className="rounded-[20px] border border-outline-variant bg-background p-4 my-1 break-inside-avoid" data-testid="semester-student">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <button
-          type="button"
-          onClick={onFold}
-          aria-expanded
-          aria-label={fill(t('semester_review.fold_student'), { name: row.name })}
-          className="p-1 -ml-1 rounded-full text-on-surface-variant hover:bg-surface-variant print:hidden"
-        >
-          <ChevronRight className="w-4 h-4 rotate-90" />
-        </button>
         <Link to={`/people/${row.id}`} className="text-[15px] font-semibold text-on-surface hover:underline">
           {row.name}
         </Link>
