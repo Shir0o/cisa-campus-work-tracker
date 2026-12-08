@@ -115,6 +115,11 @@ export default function SemesterReview() {
   const navigate = useNavigate();
   // Which section the rail has open; the page shows one at a time.
   const [activePosition, setActivePosition] = useState<Position>('numbers');
+  // The rail's column is what scrolls; a new section starts at its top.
+  const column = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (column.current) column.current.scrollTop = 0;
+  }, [activePosition]);
   // The semester now and the one before, so it rolls forward on its own: Spring
   // and Fall '26 this year, Spring '27 and Fall '26 from January.
   const terms = useMemo(() => recentTerms(today, 2), [today]);
@@ -440,11 +445,10 @@ export default function SemesterReview() {
     numbers: Boolean(review),
     students: Boolean(review) && review.groups.every((group) => group.rows.every((row) => written(notes[row.id]))),
     notOnList: Boolean(review),
-    ...(Object.fromEntries(SECTION_KEYS.map((key) => [key, Boolean(sectionNotes[key]?.trim())])) as Record<
-      SectionKey,
-      boolean
-    >),
-  };
+  } as Record<Position, boolean>;
+  for (const key of SECTION_KEYS) {
+    writtenStates[key] = Boolean(sectionNotes[key]?.trim());
+  }
   const writtenCount = POSITIONS.filter((position) => writtenStates[position]).length;
 
   const positionLabel = (position: Position) =>
@@ -805,7 +809,7 @@ export default function SemesterReview() {
           </p>
         </nav>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8 print:overflow-visible">
+        <div ref={column} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8 print:overflow-visible">
           {loadFailed && <DataLoadError label={t('semester_review.load_label')} onRetry={retry} />}
           {!loadFailed && !review && (
             <div className="text-center py-16 text-on-surface-variant">{t('semester_review.loading')}</div>
