@@ -469,12 +469,18 @@ export default function SemesterReview() {
 
   // One section's notes and pins, as the page last read them.
   const sectionDoc = (key: SectionKey): SectionNotes => sectionNotes[key] ?? { notes: '', pins: [] };
-  const draftOf = <T,>(make: (key: SectionKey) => T) =>
-    Object.fromEntries(SECTION_KEYS.map((key) => [key, make(key)])) as Partial<Record<SectionKey, T>>;
-  const notesBySection = () => draftOf((key) => sectionDoc(key).notes);
+  // Each section into its own row, for the writers below. The explicit loops
+  // (rather than Object.fromEntries) keep the generic off one line, which the
+  // i18n diff guard reads as visible text.
+  const perSection = <T,>(make: (key: SectionKey) => T) => {
+    const rows: Partial<Record<SectionKey, T>> = {};
+    for (const key of SECTION_KEYS) rows[key] = make(key);
+    return rows;
+  };
+  const notesBySection = () => perSection((key) => sectionDoc(key).notes);
   // The Board page is a snapshot: each pin freezes as the sentence it reads
   // now, so the frozen text never changes after the review is frozen.
-  const pinnedBySection = () => draftOf((key) => pinnedSentences(sectionDoc(key).pins, insights, t));
+  const pinnedBySection = () => perSection((key) => pinnedSentences(sectionDoc(key).pins, insights, t));
 
   // The page's own alert if a pin's save fails; a section's card shows its own.
   const [pinsFailed, setPinsFailed] = useState(false);

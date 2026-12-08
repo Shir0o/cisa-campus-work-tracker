@@ -20,6 +20,9 @@ import SectionNotesEditor from './SectionNotesEditor';
 
 type By = { uid: string; name: string | null } | null;
 
+/** Pinning (or unpinning) writes the insight's section doc; the page owns where. */
+type PinAction = { (insight: Insight): Promise<void> };
+
 const fill = (text: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), text);
 
@@ -52,8 +55,8 @@ export default function ReviewSection({
   by: By;
   onShow: (detail: ReviewDetailContent) => void;
   onShowInsight: (insight: Insight) => void;
-  onPin: (insight: Insight) => Promise<void>;
-  onUnpin: (insight: Insight) => Promise<void>;
+  onPin: PinAction;
+  onUnpin: PinAction;
   /** Meeting mode folds last term's notes away until the team opens them. */
   foldLast?: boolean;
 }) {
