@@ -1,0 +1,94 @@
+# Semester review: team sections, insights and layout
+
+Status: design agreed, not built. Tracking issue: #2136. Design canvas (mockups, sample numbers only):
+https://claude.ai/artifact/PSd2CD7yvF1kH4d29fCqYk
+
+The review page already has the numbers block and the students. This spec
+covers everything after them, which comes from the team's past review docs
+(the S25, S26 and F26 Board pages): Coordination, College students, YP, Campus,
+Trainees, Church life, Community saints, Miscellaneous and Report. It also
+covers the page's layout and navigation.
+
+## Principles
+
+- **Text first.** Each section is mostly free-text team notes, so headings can
+  come and go each term. A value gets computed only when it is worth counting
+  every term.
+- **Numbers must say something.** A section shows a number when it backs an
+  insight. The overview figures stay at the top of the page.
+- **Linked, not copied.** Every figure and insight is derived from live data
+  (contacts, interactions, gatherings, visits, prayers, pairs, To ask signals),
+  so an edit in the tracker updates the review straight away.
+- **Freeze is the only snapshot.** Freeze to Board saves figures, insights and
+  the report text as they were; live chips become plain text.
+
+## Layout and navigation
+
+- **A: the overlay with a section rail** is the page. Top bar: close, term
+  switcher, "n of m sections written" progress, Present, Print, Freeze to Board.
+  Left rail: Review (Numbers, Students, Not on the list) and Team sections, each
+  with a written / not-started dot. Main column: section header with
+  Previous/Next, the notes editor, and a facts column (what the app knows, last
+  term's notes with "Read side by side" and "Start from these").
+- **B: meeting mode** opens from Present: one section at a time, large type, a
+  stepper of sections and a previous/next footer. Same data as A.
+
+## Where events come from
+
+- **Regular events** (Bible study, singing, small groups…) are Rhythms in the
+  tracker, with attendance.
+- **One-off events** come from the shared calendar, which holds Campus, Church
+  life and Community saints events. Each goes to its section by calendar
+  category; the rest go to Miscellaneous.
+
+## Insights
+
+A pure `buildInsights(facts, lastFacts)` next to `buildSectionFacts` in
+`src/lib/semesterReviewSections.ts`. Each insight: section, kind, an i18n
+sentence with values, and the ids of the rows behind it.
+
+| Kind | Compares | Example |
+|---|---|---|
+| Change | this term vs last | "Bible study averaged 6 a meeting, up from 3 in Spring." |
+| In-term trend | first half vs second half | "Thursday attendance halved after midterms." |
+| Drop-off | met → second contact → regular → church life | "Of 22 met on the gospel, 4 had a second contact." |
+| Effort vs return | times held vs new people who came back | "Singing met 14 times; nobody new came back." |
+| Concentration | share of a total | "One pair made 60% of Trainee contacts." |
+| Went quiet | regulars with no recent contact | "3 regulars stopped coming after midterms." |
+| Burden check (students and YP only) | last term's burden vs this term's activity | "Burden: invite Jairo to Bible study. Came 0 times." |
+
+Guardrails: under 5 people, counts only, never percentages; "no attendance
+taken" is never shown as zero; every insight opens its rows; ranked by size of
+change, two or three per section, the top three overall at the top of the page
+and offered to the Report. **Pin to notes** inserts a live chip, not text.
+
+## Sections
+
+| Section | Computed (live) | Notes only |
+|---|---|---|
+| Coordination | Schedule review: the term's one-off events from the shared calendar, across sections; to-dos still open. No Rhythms. | Weekly agenda, Lord's Day lunches, Fullerton coordination, way forward |
+| College students | Built. Plus the burden check. | Each person's notes and burden |
+| YP (new, after College students) | Same UI as College students, labelled YP, grouped by grade from `year`; burden check | Each person's notes and burden |
+| Campus | Per regular campus event: held, average, new and came back, regulars, takeaway; campus one-offs from the calendar; Club Rush report (sign-ups as people tagged Club Rush and linked to the day, second contact, came to an event); gospel follow-through; "No attendance taken" flags | Club officers, room, Bible study content, rides |
+| Trainees | Pairs by stage this term (same derivation as Trainees by step); follow-up speed per pair; share of contacts; went quiet; weekly checks moved from Coordination (contacts logged by Trainees, new people added, added and never followed up); To ask counts per pair from shared signals (not reached yet, asks open 3d+, questions unanswered, texts with no reply 7d, days to clear), never a private notepad | Work-time schedule, lunch arrangements, team-only times |
+| Church life | Small groups as Rhythms with Friday attendance: each student's group and how often they come; students in no small group; students who joined the church life this term; church-life one-offs | Lord's Day services and serving, prophesying, prayer meetings |
+| Community saints | With the visitation page back: visits this term, homes visited, who went; listed saints not visited this term; saints reached by contacts and by whom; prayer burdens and answers; community one-offs | Gospel prayer burden, way forward |
+| Miscellaneous | One-off calendar events not in another section | Spring break trip, newsletter, activities of the month, National College Training |
+| Report | Linked to a Claude doc: "Update figures from tracker" refreshes linked figures only; drafts a summary from the ticked top insights only while nobody has edited the wording; "Bring into review" copies the doc into the section | Final wording |
+
+## Data to set up
+
+Rhythms to create (the MCP connector cannot create a Rhythm today):
+
+| Rhythm | When | Section |
+|---|---|---|
+| Singing | Tue 12:40–1:30, JSC/Library | Campus |
+| Student coordination | Mon 1–2 pm | Campus |
+| College meeting (Fullerton) | Thu 6:30–9:30 pm | Campus |
+| Five Friday small groups | Fri 6:30 / 7 pm | Church life |
+
+The YP meeting is not tracked. Club Rush is a one-off gathering per day.
+
+Fall '26 Bible study gaps found on 2026-12-08: the Wednesday Rhythm has no
+occasion on Nov 11, 18, 25 and none present on Aug 26 and Sep 2; the Thursday
+Rhythm has no attendance on Aug 27, Sep 3, Sep 10, Oct 22, Oct 29 or Nov 5–26.
