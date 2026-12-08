@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   matchPerson,
+  isReviewPage,
   normalizeName,
+  parseOutlineReview,
   parsePastReview,
   pastReviewNotes,
   studentHistory,
@@ -125,7 +127,7 @@ describe('studentHistory', () => {
     { season: 'spring' as const, year: 2025 },
   ];
 
-  it('prefers the app’s own note, falls back to the Board, and skips empty terms', () => {
+  it('shows the app’s own note and the Board’s for a term, and skips empty terms', () => {
     const history = studentHistory(
       'ada',
       terms,
@@ -137,8 +139,102 @@ describe('studentHistory', () => {
     );
     expect(history.map((h) => [h.termKey, h.source, h.burden])).toEqual([
       ['spring-2026', 'app', 'conference'],
+      ['spring-2026', 'board', 'old words'],
       ['fall-2025', 'board', 'baptized'],
     ]);
-    expect(history[1].pageTitle).toBe('F25 review');
+    expect(history[2].pageTitle).toBe('F25 review');
+  });
+});
+
+// The older pages are one long numbered outline: the students sit under
+// "College Students", then who serves them, with the burden nested in bold.
+const OUTLINE = [
+  '1. **Coordination**',
+  '',
+  '   1. **Mondays**:',
+  '      1. Prep for Bible study',
+  '',
+  '2. **College Students (current)**',
+  '',
+  '   1. **Sam**',
+  '',
+  '      1. **Ada L**',
+  '',
+  '         1. Attends the college',
+  '         2. Goes to school with a friend',
+  '',
+  '            1. **BURDEN: learn to pray-read**',
+  '',
+  '      2. **Ben Q. (Freshman F25)**',
+  '',
+  '         1. Reads with a full-timer',
+  '',
+  '            1. **BURDEN:**',
+  '',
+  '      3. **Cal R**1. Part of ASG 2. Comes to singing',
+  '',
+  '         1. **BURDEN: Bible reading**',
+  '',
+  '3. **Lee & Kim**',
+  '',
+  '    1. **Dee S**',
+  '',
+  '       1. Studying at OCC',
+  '       2. **Burden: to care for someone**',
+  '          1. **co-laborer**',
+  '',
+  '    2. **Eve T**',
+  '',
+  '       1. Met at the table',
+  '',
+  '4. **Church life**',
+  '',
+  '   1. **Serving**',
+  '      1. Ushering',
+].join('\n');
+
+describe('parseOutlineReview', () => {
+  it('reads students nested in a numbered outline, with their burdens and notes', () => {
+    const students = parseOutlineReview(OUTLINE);
+    expect(students.map((s) => [s.servedBy, s.name])).toEqual([
+      ['Sam', 'Ada L'],
+      ['Sam', 'Ben Q.'],
+      ['Sam', 'Cal R'],
+      ['Lee & Kim', 'Dee S'],
+      ['Lee & Kim', 'Eve T'],
+    ]);
+    expect(students[0]).toMatchObject({
+      burdens: ['learn to pray-read'],
+      notes: ['Attends the college', 'Goes to school with a friend'],
+    });
+    expect(students[1].burdens).toEqual([]);
+    expect(students[2]).toMatchObject({ burdens: ['Bible reading'], notes: ['Part of ASG 2. Comes to singing'] });
+    expect(students[3]).toMatchObject({ burdens: ['to care for someone; co-laborer'], notes: ['Studying at OCC'] });
+    expect(students[4]).toMatchObject({ burdens: [], notes: ['Met at the table'] });
+  });
+
+  it('finds no students on a page with no burdens', () => {
+    expect(parseOutlineReview('1. **Coordination**\n   1. **Mondays**\n      1. Prep')).toEqual([]);
+  });
+});
+
+describe('outline review pages', () => {
+  const people = [
+    { id: 'ada', name: 'Ada Lovelace', isStudent: true },
+    { id: 'dee', name: 'Dee Sands', isStudent: true },
+  ];
+
+  it('counts as a review page and brings its students into their term', () => {
+    const page = { id: 'f25', title: 'SA Team Review F25 - Learnings, Improvements, Way Forward', date: '2026-12-07', md: OUTLINE };
+    expect(isReviewPage(page)).toBe(true);
+    const notes = pastReviewNotes([page], people);
+    expect(Object.keys(notes)).toEqual(['fall-2025']);
+    expect(notes['fall-2025'].ada).toEqual({
+      burden: 'learn to pray-read',
+      howItWent: '- Attends the college\n- Goes to school with a friend',
+      pageId: 'f25',
+      pageTitle: 'SA Team Review F25 - Learnings, Improvements, Way Forward',
+    });
+    expect(notes['fall-2025'].dee.burden).toBe('to care for someone; co-laborer');
   });
 });

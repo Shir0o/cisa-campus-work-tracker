@@ -64,7 +64,7 @@ import ReviewDetail, { KIND_KEY, type DetailPerson, type ReviewDetailContent } f
 // trainee numbers are on People → Trainees by step.
 
 /** How many terms back a student's history reaches. */
-const HISTORY_TERMS = 4;
+const HISTORY_TERMS = 2;
 
 const KIND_ORDER: (keyof Omit<WeekLoad, 'weekStart'>)[] = ['inPerson', 'messages', 'calls', 'other'];
 // Ink shades, darkest first: the kinds are not people or steps, so they stay
@@ -980,7 +980,7 @@ function StudentHistory({ history, term }: { history: HistoryEntry[]; term: Term
       ) : (
         <ol className="mt-2 space-y-3">
           {history.map((entry) => (
-            <li key={entry.termKey} className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-2">
+            <li key={`${entry.termKey}-${entry.source}`} className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-2">
               <span className="mt-1 w-2.5 h-2.5 rounded-full border-2 border-on-surface-variant" aria-hidden />
               <div className="min-w-0">
                 <div className="text-xs">
