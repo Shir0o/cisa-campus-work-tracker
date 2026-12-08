@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { buildSemesterReview, type ReviewInput } from '../lib/semesterReview';
 import {
+  buildInsights,
   buildSectionFacts,
   fullReviewMarkdown,
   isSectionKey,
   meetingArea,
   sectionMarkdown,
+  type Insight,
   type SectionInput,
 } from '../lib/semesterReviewSections';
 import en from '../locales/en.json';
@@ -27,10 +29,12 @@ const rhythm = (id: string, name: string, over: Partial<Rhythm> = {}): Rhythm =>
   ({ id, name, cadence: { type: 'weekly', days: [3] }, roster: [], ...over }) as Rhythm;
 
 const WINDOW = { start: '2026-08-01', end: '2026-12-31' };
+const SPRING = { start: '2026-01-01', end: '2026-05-31' };
 
 function input(over: Partial<SectionInput> = {}): SectionInput {
   return {
     window: WINDOW,
+    term: 'Fall 2026',
     contacts: [
       contact('stu-a', { name: 'Avery Stone', isStudent: true, inChurchLife: true }),
       contact('stu-b', { name: 'Blake Fern', isStudent: true }),
@@ -189,5 +193,193 @@ describe('the Board page', () => {
     expect(md).toContain('### Morgan');
     expect(md).not.toMatch(/\n{3,}/);
     expect(md.endsWith('\n')).toBe(true);
+  });
+});
+
+describe('buildInsights', () => {
+  const render = (i: Insight) =>
+    Object.entries(i.values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), t(i.key));
+  const days = (id: string, list: string[], userId = 'u-ft') => list.map((day) => touch(id, day, userId));
+  const campus = (over: Partial<SectionInput> = {}) => buildSectionFacts(input({ term: 'Fall 2026', ...over }));
+  const spring = (over: Partial<SectionInput> = {}) => buildSectionFacts(input({ window: SPRING, term: 'Spring 2026', ...over }));
+
+  it('compares a meeting with the term before, by its average', () => {
+    const last = spring({ gatherings: [meeting('g-s1', 'Bible Study', '2026-02-03', ['stu-a', 'stu-b', 'saint-c'])] });
+    const facts = campus({
+      gatherings: [
+        meeting('g-f1', 'Bible Study', '2026-09-01', ['stu-a', 'stu-b', 'saint-c', 'friend-d']),
+        meeting('g-f2', 'Bible Study', '2026-09-08', ['stu-a', 'stu-b', 'saint-c', 'friend-d', 'e1', 'e2', 'e3', 'e4']),
+      ],
+    });
+    const change = buildInsights(facts, last).find((i) => i.kind === 'change')!;
+    expect(change.section).toBe('campus');
+    expect(change.key).toBe('semester_review.insight_change_up');
+    expect(change.values).toEqual({ name: 'Bible Study', avg: 6, last: 3, term: 'Spring 2026' });
+    expect(render(change)).toBe('Bible Study averaged 6 a meeting, up from 3 in Spring 2026.');
+    expect(change.evidence).toEqual(expect.arrayContaining(['g-f1', 'g-f2', 'g-s1']));
+    expect(change.size).toBe(3);
+  });
+
+  it('never treats a meeting with no attendance taken as zero', () => {
+    const last = spring({ gatherings: [{ ...meeting('g-s1', 'Bible Study', '2026-02-03', []), attendance: undefined }] });
+    const facts = campus({ gatherings: [meeting('g-f1', 'Bible Study', '2026-09-01', ['stu-a'])] });
+    expect(buildInsights(facts, last).some((i) => i.kind === 'change')).toBe(false);
+    expect(buildInsights(facts, null).some((i) => i.kind === 'change')).toBe(false);
+  });
+
+  it('reads an in-term trend from the two halves of the term', () => {
+    const eight = ['stu-a', 'stu-b', 'saint-c', 'friend-d', 'e1', 'e2', 'e3', 'e4'];
+    const facts = campus({
+      gatherings: [
+        meeting('g1', 'Bible Study', '2026-09-01', eight),
+        meeting('g2', 'Bible Study', '2026-09-08', eight),
+        meeting('g3', 'Bible Study', '2026-11-02', ['stu-a', 'stu-b']),
+        meeting('g4', 'Bible Study', '2026-11-09', ['stu-a', 'stu-b']),
+      ],
+    });
+    const trend = buildInsights(facts, null).find((i) => i.kind === 'trend')!;
+    expect(trend.key).toBe('semester_review.insight_trend_down');
+    expect(trend.values).toEqual({ name: 'Bible Study', first: 8, second: 2 });
+    expect(trend.size).toBe(6);
+  });
+
+  it('wants a meeting or more in each half before calling a trend', () => {
+    const facts = campus({
+      gatherings: [
+        meeting('g1', 'Bible Study', '2026-09-01', ['stu-a', 'stu-b']),
+        meeting('g2', 'Bible Study', '2026-11-02', ['stu-a']),
+      ],
+    });
+    expect(buildInsights(facts, null).some((i) => i.kind === 'trend')).toBe(false);
+  });
+
+  it('counts the drop-off from met to second contact, regular and church life', () => {
+    const facts = campus({
+      interactions: [
+        ...days('friend-d', ['2026-09-01']),
+        ...days('saint-c', ['2026-09-01', '2026-09-08']),
+        ...days('stu-a', ['2026-09-01', '2026-09-08', '2026-09-15']),
+        ...days('stu-b', ['2026-09-02']),
+      ],
+    });
+    const found = buildInsights(facts, null).filter((i) => i.kind === 'dropOff');
+    const byKey = Object.fromEntries(found.map((i) => [i.key, i.values]));
+    expect(byKey['semester_review.insight_dropoff_second']).toEqual({ met: 4, n: 2 });
+    expect(byKey['semester_review.insight_dropoff_regular']).toEqual({ met: 4, n: 1 });
+    expect(byKey['semester_review.insight_dropoff_church']).toEqual({ met: 4, n: 2 });
+  });
+
+  it('sets the times a meeting was held against the new people who came back', () => {
+    const last = spring({ gatherings: [meeting('g-s1', 'Bible Study', '2026-02-03', ['stu-a'])] });
+    const facts = campus({
+      gatherings: [
+        meeting('g1', 'Bible Study', '2026-09-01', ['stu-a', 'stu-b']),
+        meeting('g2', 'Bible Study', '2026-09-08', ['stu-a', 'stu-b']),
+        meeting('g3', 'Bible Study', '2026-09-15', ['stu-a', 'stu-b']),
+      ],
+    });
+    const effort = buildInsights(facts, last).find((i) => i.kind === 'effort')!;
+    expect(effort.key).toBe('semester_review.insight_effort_some');
+    expect(effort.values).toEqual({ name: 'Bible Study', n: 3, people: 1 });
+  });
+
+  it('says so when a meeting met again and again and nobody new came back', () => {
+    const last = spring({ gatherings: [meeting('g-s1', 'Bible Study', '2026-02-03', ['stu-a'])] });
+    const facts = campus({
+      gatherings: [
+        meeting('g1', 'Bible Study', '2026-09-01', ['stu-a']),
+        meeting('g2', 'Bible Study', '2026-09-08', ['stu-a']),
+        meeting('g3', 'Bible Study', '2026-09-15', ['stu-a']),
+      ],
+    });
+    const effort = buildInsights(facts, last).find((i) => i.kind === 'effort')!;
+    expect(effort.key).toBe('semester_review.insight_effort_none');
+    expect(render(effort)).toBe('Bible Study met 3 times; nobody new came back.');
+  });
+
+  it('gives a share only when five or more people are behind it, and counts otherwise', () => {
+    const small = campus({
+      trainees: [{ uid: 'u1', name: 'A' }, { uid: 'u2', name: 'B' }, { uid: 'u3', name: 'C' }],
+      nameByUid: { u1: 'A', u2: 'B', u3: 'C' },
+      interactions: [
+        ...days('stu-a', ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-06'], 'u1'),
+        ...days('stu-b', ['2026-09-01', '2026-09-02', '2026-09-03'], 'u2'),
+        ...days('saint-c', ['2026-09-01'], 'u3'),
+      ],
+    });
+    const counted = buildInsights(small, null).find((i) => i.kind === 'concentration')!;
+    expect(counted.key).toBe('semester_review.insight_concentration_trainees_count');
+    expect(counted.values).toEqual({ n: 6, total: 10 });
+    expect(render(counted)).not.toContain('%');
+
+    const big = campus({
+      trainees: ['u1', 'u2', 'u3', 'u4', 'u5'].map((uid) => ({ uid, name: uid.toUpperCase() })),
+      nameByUid: { u1: 'U1', u2: 'U2', u3: 'U3', u4: 'U4', u5: 'U5' },
+      interactions: [
+        ...days('stu-a', ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-06', '2026-09-07', '2026-09-08'], 'u1'),
+        ...days('stu-b', ['2026-09-01'], 'u2'),
+        ...days('saint-c', ['2026-09-01'], 'u3'),
+        ...days('friend-d', ['2026-09-01'], 'u4'),
+        ...days('e1', ['2026-09-01'], 'u5'),
+      ],
+    });
+    const shared = buildInsights(big, null).find((i) => i.kind === 'concentration')!;
+    expect(shared.key).toBe('semester_review.insight_concentration_trainees');
+    expect(shared.values).toEqual({ pct: 67, total: 12 });
+  });
+
+  it('names the regulars who went quiet after midterms', () => {
+    const facts = campus({
+      interactions: [
+        ...days('stu-a', ['2026-09-01', '2026-09-08', '2026-09-15']),
+        ...days('stu-b', ['2026-09-01', '2026-09-08', '2026-09-15', '2026-11-02']),
+      ],
+    });
+    const quiet = buildInsights(facts, null).find((i) => i.kind === 'quiet')!;
+    expect(quiet.section).toBe('students');
+    expect(quiet.values).toEqual({ n: 1 });
+    expect(quiet.evidence).toEqual(['stu-a']);
+  });
+
+  it('checks last term\'s burden against this term\'s activity, for students and YP', () => {
+    const last = spring({
+      burdens: [
+        { id: 'stu-a', name: 'Avery Stone', section: 'students', burden: 'Invite to Bible study' },
+        { id: 'friend-d', name: 'Drew Pike', section: 'yp', burden: 'Read John' },
+      ],
+    });
+    const facts = campus({ gatherings: [meeting('g1', 'Bible Study', '2026-09-01', ['stu-b'])] });
+    const burdens = buildInsights(facts, last).filter((i) => i.kind === 'burden');
+    expect(burdens.map((i) => [i.section, i.values])).toEqual([
+      ['students', { burden: 'Invite to Bible study', n: 0 }],
+      ['yp', { burden: 'Read John', n: 0 }],
+    ]);
+    expect(burdens.flatMap((i) => i.evidence)).toEqual(['stu-a', 'friend-d']);
+  });
+
+  it('ranks by size, keeps at most three a section, and leaves the top three first', () => {
+    const last = spring({ gatherings: [meeting('g-s1', 'Bible Study', '2026-02-03', ['stu-a', 'stu-b', 'saint-c'])] });
+    const eight = ['stu-a', 'stu-b', 'saint-c', 'friend-d', 'e1', 'e2', 'e3', 'e4'];
+    const facts = campus({
+      gatherings: [
+        meeting('g1', 'Bible Study', '2026-09-01', eight),
+        meeting('g2', 'Bible Study', '2026-09-08', eight),
+        meeting('g3', 'Bible Study', '2026-11-02', ['stu-a']),
+        meeting('g4', 'Bible Study', '2026-11-09', ['stu-a']),
+      ],
+      interactions: [
+        ...days('friend-d', ['2026-09-01']),
+        ...days('saint-c', ['2026-09-01', '2026-09-08']),
+        ...days('stu-b', ['2026-09-02']),
+      ],
+    });
+    const all = buildInsights(facts, last);
+    const sizes = all.map((i) => i.size);
+    expect(sizes).toEqual([...sizes].sort((a, b) => b - a));
+    const inCampus = all.filter((i) => i.section === 'campus');
+    expect(inCampus).toHaveLength(3);
+    const counts = new Map<string, number>();
+    for (const i of all) counts.set(i.section, (counts.get(i.section) ?? 0) + 1);
+    expect([...counts.values()].every((n) => n <= 3)).toBe(true);
   });
 });

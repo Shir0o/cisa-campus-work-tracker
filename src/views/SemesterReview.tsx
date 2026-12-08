@@ -354,6 +354,7 @@ export default function SemesterReview() {
     if (!data || !review) return null;
     return buildSectionFacts({
       window: review.window,
+      term: termLabel(term),
       contacts: data.contacts,
       interactions: data.interactions,
       gatherings: data.gatherings,
@@ -362,7 +363,7 @@ export default function SemesterReview() {
       nameByUid,
       studentIds: listedIds,
     });
-  }, [data, review, traineeUsers, nameByUid, listedIds]);
+  }, [data, review, term, traineeUsers, nameByUid, listedIds]);
 
   const freeze = async () => {
     if (!review || !user) return;
