@@ -10,6 +10,7 @@ import MenuSelect from '../components/ui/MenuSelect';
 import { useTeamUsers } from '../lib/announcements';
 import { boardDocHref, todayISO, type BoardDoc } from '../lib/board';
 import { boardDocsQuery } from '../lib/data/board';
+import { calOneOffs, useCalendarSync } from '../lib/calendar/calendarSync';
 import { cn } from '../lib/utils';
 import {
   buildSemesterReview,
@@ -361,6 +362,9 @@ export default function SemesterReview() {
   // The numbers the doc's other sections are about, from the same review data.
   // The burdens the team writes for a term are carried by the next term's
   // review, so they are read back here as facts rather than as notes.
+  const { rawEvents: calendarEvents } = useCalendarSync();
+  const oneOffs = useMemo(() => calOneOffs(calendarEvents), [calendarEvents]);
+
   const burdensOf = useCallback(
     (written: Record<string, ReviewNote> | undefined): BurdenRow[] =>
       Object.entries(written ?? {}).flatMap(([id, note]) => {
@@ -384,8 +388,9 @@ export default function SemesterReview() {
       nameByUid,
       studentIds: listedIds,
       burdens: burdensOf(notes),
+      oneOffs,
     });
-  }, [data, review, term, traineeUsers, nameByUid, listedIds, notes, burdensOf]);
+  }, [data, review, term, traineeUsers, nameByUid, listedIds, notes, burdensOf, oneOffs]);
 
   // The term before, on the same data: the insights that compare two terms need
   // its numbers, and the burden check reads the burdens written then. The
@@ -403,8 +408,9 @@ export default function SemesterReview() {
       nameByUid,
       studentIds: listedIds,
       burdens: burdensOf(pastNotes[lastTermKey]),
+      oneOffs,
     });
-  }, [data, lastTerm, lastTermKey, traineeUsers, nameByUid, listedIds, pastNotes, burdensOf]);
+  }, [data, lastTerm, lastTermKey, traineeUsers, nameByUid, listedIds, pastNotes, burdensOf, oneOffs]);
 
   const insights = useMemo(() => (facts ? buildInsights(facts, lastFacts) : []), [facts, lastFacts]);
   // The three that lead the page: the list is already ranked by size of change.

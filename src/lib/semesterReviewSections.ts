@@ -48,6 +48,55 @@ export interface ScheduleItem {
   location: string;
 }
 
+/** Where a one-off on the shared calendar belongs in the doc. */
+export type OneOffSection = 'campus' | 'churchLife' | 'community' | 'misc';
+
+/** A one-off as the calendar hands it over: a single event inside the term,
+ *  with the team's tag still on its title. */
+export interface OneOffInput {
+  id: string;
+  title: string;
+  /** ISO yyyy-mm-dd. */
+  day: string;
+  location?: string;
+}
+
+/** A one-off placed in the doc. */
+export interface OneOffRow extends OneOffInput {
+  section: OneOffSection;
+}
+
+/** The tag the team opens a calendar event's title with, e.g. "[Campus] Club
+ *  Rush"; the shared calendar has no field for the area, so the tag carries
+ *  it. */
+const ONE_OFF_TAG = /^\s*\[([^\]]+)\]/;
+
+/** The section a tag means. The doc's own names come first, the team's
+ *  shorthand after. */
+const ONE_OFF_SECTIONS: Record<string, OneOffSection> = {
+  campus: 'campus',
+  church: 'churchLife',
+  churchlife: 'churchLife',
+  'church life': 'churchLife',
+  community: 'community',
+  'community saints': 'community',
+  saints: 'community',
+};
+
+/** The title without its leading tag: the tag says where the event goes, not
+ *  what it was. */
+function oneOffTitle(title: string): string {
+  return title.replace(ONE_OFF_TAG, '').trim() || title.trim();
+}
+
+/** The section a one-off belongs in, by its title's tag; a one-off with no
+ *  tag, or an unknown one, is Miscellaneous. */
+export function oneOffSection(title: string): OneOffSection {
+  const tag = ONE_OFF_TAG.exec(title)?.[1] ?? '';
+  const key = tag.trim().toLowerCase().replace(/\s+/g, ' ');
+  return ONE_OFF_SECTIONS[key] ?? 'misc';
+}
+
 export interface MeetingSummary {
   name: string;
   area: MeetingArea;
@@ -113,6 +162,8 @@ export interface SectionFacts {
   people: PersonFacts[];
   /** Burdens written this term for the students and the YP. */
   burdens: BurdenRow[];
+  /** This term's one-offs from the shared calendar, each in its section. */
+  oneOffs: OneOffRow[];
 }
 
 export interface SectionInput {
@@ -130,6 +181,8 @@ export interface SectionInput {
   studentIds: ReadonlySet<string>;
   /** The burdens written this term, which the next term's review reads back. */
   burdens?: BurdenRow[];
+  /** The shared calendar's one-offs; the term's window decides which count. */
+  oneOffs?: OneOffInput[];
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -281,6 +334,18 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     .map((p) => ({ ...p, attended: (attendedBy.get(p.id) ?? []).sort() }))
     .sort(byName);
 
+  // ── One-offs: the shared calendar's single events, by their title's tag ──
+  const oneOffs: OneOffRow[] = (input.oneOffs ?? [])
+    .filter((ev) => between(ev.day, start, end))
+    .map((ev) => ({
+      id: ev.id,
+      title: oneOffTitle(ev.title),
+      day: ev.day,
+      location: ev.location ?? '',
+      section: oneOffSection(ev.title),
+    }))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.title.localeCompare(b.title));
+
   return {
     window: { start, end },
     term: input.term,
@@ -292,6 +357,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     communityItems,
     people,
     burdens: input.burdens ?? [],
+    oneOffs,
   };
 }
 
@@ -566,6 +632,10 @@ export function sectionMarkdown(
     for (const r of facts.community) {
       add(fill('semester_review.community_line', { name: r.name, n: r.contacts, by: r.by.join(', ') || '-' }));
     }
+  }
+  // The one-offs the calendar gave this section, above its notes.
+  for (const ev of facts.oneOffs.filter((row) => row.section === key)) {
+    add([ev.title, ev.day, ev.location].filter(Boolean).join(' · '));
   }
   if (lines.length > 2 || pinned.length > 0) {
     // A pinned insight freezes as the sentence it read when the review was

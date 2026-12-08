@@ -6,6 +6,7 @@ import {
   fullReviewMarkdown,
   isSectionKey,
   meetingArea,
+  oneOffSection,
   sectionMarkdown,
   type Insight,
   type SectionInput,
@@ -137,6 +138,56 @@ describe('buildSectionFacts', () => {
       { id: 'saint-c', name: 'Casey Hollow', contacts: 2, inPerson: 1, last: '2026-10-10', by: ['Rowan', 'Morgan'] },
     ]);
     expect(facts.communityItems).toHaveLength(2);
+  });
+});
+
+describe('one-off calendar events (#2141)', () => {
+  it("puts a one-off in the section its title tag names, and anything else in Miscellaneous", () => {
+    expect(oneOffSection('[Campus] Club Rush')).toBe('campus');
+    expect(oneOffSection('[Church life] Fall retreat')).toBe('churchLife');
+    expect(oneOffSection('[church] Baptism')).toBe('churchLife');
+    expect(oneOffSection('[Community] Saints dinner')).toBe('community');
+    expect(oneOffSection('[Community saints] Visitation')).toBe('community');
+    expect(oneOffSection('Newsletter')).toBe('misc');
+    expect(oneOffSection('[Unknown] Something')).toBe('misc');
+  });
+
+  it("keeps this term's one-offs only, in day order, each in its section and without its tag", () => {
+    const facts = buildSectionFacts(
+      input({
+        oneOffs: [
+          { id: 'retreat', title: '[Church life] Fall retreat', day: '2026-10-02', location: 'Big Bear' },
+          { id: 'rush', title: '[Campus] Club Rush', day: '2026-09-14', location: 'Quad' },
+          { id: 'letter', title: 'Newsletter', day: '2026-09-21' },
+          { id: 'spring', title: '[Campus] Spring thing', day: '2026-02-10' },
+        ],
+      }),
+    );
+    expect(facts.oneOffs.map((ev) => [ev.id, ev.section, ev.title])).toEqual([
+      ['rush', 'campus', 'Club Rush'],
+      ['letter', 'misc', 'Newsletter'],
+      ['retreat', 'churchLife', 'Fall retreat'],
+    ]);
+  });
+
+  it("writes a section's one-offs above its notes, so a frozen page keeps them", () => {
+    const facts = buildSectionFacts(
+      input({
+        oneOffs: [
+          { id: 'rush', title: '[Campus] Club Rush', day: '2026-09-14', location: 'Quad' },
+          { id: 'letter', title: 'Newsletter', day: '2026-09-21' },
+        ],
+      }),
+    );
+    expect(sectionMarkdown('misc', facts, 'Spring break trip', t)).toEqual([
+      '## Miscellaneous',
+      '',
+      '- Newsletter · 2026-09-21',
+      '',
+      'Spring break trip',
+      '',
+    ]);
+    expect(sectionMarkdown('campus', facts, undefined, t)).toContain('- Club Rush · 2026-09-14 · Quad');
   });
 });
 

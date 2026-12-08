@@ -27,6 +27,18 @@ vi.mock('../lib/announcements', () => ({
 }));
 
 vi.mock('../lib/data/board', () => ({ boardDocsQuery: vi.fn(() => ({})) }));
+
+// The shared calendar this page reads for its one-offs (#2141): one tagged for
+// Campus, one with no tag at all, one from a term that is not this one.
+const calendarEvents = [
+  { id: 'rush', title: '[Campus] Club Rush', cat: 'social', start: new Date(`${termWindow(termForDay(todayISO())).start}T10:00:00`) },
+  { id: 'letter', title: 'Newsletter', cat: 'meeting', start: new Date(`${termWindow(termForDay(todayISO())).start}T12:00:00`) },
+  { id: 'long-ago', title: '[Campus] Spring thing', cat: 'social', start: new Date('2020-02-10T10:00:00') },
+];
+vi.mock('../lib/calendar/calendarSync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/calendar/calendarSync')>()),
+  useCalendarSync: () => ({ rawEvents: calendarEvents }),
+}));
 /** What the standalone editor hands the page; stubbed as a textarea below. */
 type SectionSaver = { (md: string): Promise<void> };
 vi.mock('../components/semesterReview/SectionNotesEditor', () => ({
@@ -529,6 +541,22 @@ describe('Semester review page', () => {
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
+  });
+
+  it('shows the calendar\'s one-offs in their section, and the untagged one in Miscellaneous (#2141)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    const campus = await screen.findByTestId('semester-oneoffs-campus');
+    expect(campus).toHaveTextContent('Club Rush');
+    // The tag is where the event goes, not part of its name.
+    expect(campus).not.toHaveTextContent('[Campus]');
+
+    openSection('Miscellaneous');
+    expect(screen.getByTestId('semester-oneoffs-misc')).toHaveTextContent('Newsletter');
+    // A one-off from another term is not this review's.
+    expect(screen.queryByText(/Spring thing/)).toBeNull();
   });
 
   it('offers last term\'s notes beside the editor, or to start this term from them', async () => {
