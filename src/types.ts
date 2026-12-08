@@ -217,6 +217,8 @@ export interface Interaction {
   dateTime: string;
   duration?: string;
   type?: string;
+  /** Entries written as one moment (a visit to a household) share this (#2034). */
+  groupId?: string;
   createdAt: string;
 }
 

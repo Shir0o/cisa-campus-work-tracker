@@ -236,6 +236,50 @@ describe('log_interaction', () => {
     });
   });
 
+  it('logs a visit, and two people seen at once can share a groupId (#2135)', async () => {
+    const backend = new MemoryBackend();
+    const ama = await backend.addDoc('contacts', { name: 'Ama' });
+    const kofi = await backend.addDoc('contacts', { name: 'Kofi' });
+    const groupId = 'visit-2026-11-02-dinner';
+
+    const first = await call(backend, 'log_interaction', {
+      contactId: ama,
+      content: 'Dinner with the family',
+      type: 'visit',
+      dateTime: '2026-11-02',
+      groupId,
+    });
+    await call(backend, 'log_interaction', {
+      contactId: kofi,
+      content: 'Dinner with the family',
+      type: 'visit',
+      dateTime: '2026-11-02',
+      groupId,
+    });
+
+    const stored = await backend.getDoc(`contacts/${ama}/interactions/${first.body.interactionId}`);
+    expect(stored?.data.type).toBe('visit');
+    expect(stored?.data.groupId).toBe(groupId);
+    expect(first.body.type).toBe('visit');
+
+    const listed = await call(backend, 'list_interactions', { type: 'visit' });
+    expect(listed.body.total).toBe(2);
+    expect(listed.body.interactions.map((row: { groupId: string }) => row.groupId)).toEqual([groupId, groupId]);
+  });
+
+  it('refuses a groupId longer than a Firestore rule accepts (#2135)', async () => {
+    const backend = new MemoryBackend();
+    const contactId = await backend.addDoc('contacts', { name: 'Ama' });
+    await expect(
+      call(backend, 'log_interaction', {
+        contactId,
+        content: 'Dinner',
+        type: 'visit',
+        groupId: 'g'.repeat(129),
+      }),
+    ).rejects.toThrow();
+  });
+
   it('refuses to log against a missing person', async () => {
     const backend = new MemoryBackend();
     await expect(

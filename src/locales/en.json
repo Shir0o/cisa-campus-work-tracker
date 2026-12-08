@@ -2363,6 +2363,14 @@
     "quiet_tag": "quiet",
     "tap_hint": "Tap any number in the table to see who."
   },
+  "visits": {
+    "title": "Visits",
+    "by": "By",
+    "log": "Log a visit",
+    "empty_title": "No visits yet",
+    "empty_body": "Log a visit from a person's page, or log one here.",
+    "data_label": "visits"
+  },
   "stage_board": {
     "load_label": "the stage board",
     "title": "Stage board",

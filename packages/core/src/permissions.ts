@@ -48,6 +48,10 @@ export const ROUTE_MIN_ROLE: Record<string, AppRole> = {
   '/directory': 'manager',
   '/board/stages': 'admin',
   '/trainees': 'admin',
+  // Visits (#2135) reads the interaction log across every person, which is the
+  // rules' collection-group list — allowed only to the roles that see every
+  // person. The page itself is the team's visits, so it is Full-timers only.
+  '/visits': 'admin',
   // Looking back is the whole team's record — every visit, note quote and
   // prayer burden in one stream — so it stays Full-timer-only. A Trainee takes
   // the allowlist path below and is not on it, so this entry is not what stops
