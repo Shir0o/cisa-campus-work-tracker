@@ -738,6 +738,23 @@ describe('CoordinationNotes — live editor behavior', () => {
       fireEvent.click(strikeBtn);
       expect(h.chain.toggleStrike).toHaveBeenCalled();
     });
+
+    it('triggers the list and quote commands from the toolbar', async () => {
+      render(<CoordinationNotes />);
+      await waitFor(() => expect(h.config).not.toBeNull());
+
+      fireEvent.click(screen.getByTitle('Bulleted list'));
+      expect(h.chain.toggleBulletList).toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTitle('Numbered list'));
+      expect(h.chain.toggleOrderedList).toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTitle('Checklist'));
+      expect(h.chain.toggleTaskList).toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTitle('Quote'));
+      expect(h.chain.toggleBlockquote).toHaveBeenCalled();
+    });
   });
 
   describe('Share link', () => {

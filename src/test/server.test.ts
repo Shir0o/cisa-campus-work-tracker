@@ -1231,6 +1231,36 @@ describe("POST /api/webhook/github — the message written at close", () => {
   });
 });
 
+describe('guest-doc routes', () => {
+  it('no longer serves guest-doc reads', async () => {
+    seedDoc('board_docs', 'doc-gone', {
+      date: '2026-09-14',
+      title: 'Wednesday care',
+      md: '# Agenda',
+      audience: 'team',
+      guestAccess: { enabled: true, key: 'sec_live_key', permission: 'view' },
+    });
+    const res = await request(app).get('/api/guest-doc/doc-gone?key=sec_live_key');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Not found' });
+  });
+
+  it('no longer serves guest-doc writes', async () => {
+    seedDoc('board_docs', 'doc-gone-w', {
+      date: '2026-09-14',
+      title: 'Wednesday care',
+      md: '# Old',
+      audience: 'team',
+      guestAccess: { enabled: true, key: 'sec_edit_key', permission: 'edit' },
+    });
+    const res = await request(app)
+      .post('/api/guest-doc/doc-gone-w')
+      .send({ key: 'sec_edit_key', md: '# New' });
+    expect(res.status).toBe(404);
+    expect(getCollection('board_docs')['doc-gone-w'].md).toBe('# Old');
+  });
+});
+
 describe("POST /api/attendance-sync", () => {
   const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
 
