@@ -37,6 +37,7 @@ import {
   saveReviewList,
   saveReviewNote,
   saveReviewSection,
+  subscribeOpenTodos,
   subscribeReviewList,
   subscribeReviewNotes,
   subscribeReviewSections,
@@ -53,7 +54,9 @@ import {
   type BurdenRow,
   type Insight,
   type SectionKey,
+  type TodoRow,
 } from '../lib/semesterReviewSections';
+import { setTodoDone } from '../lib/todos';
 import { insightDetailKind, insightSentence, isPinned, pinnedSentences, togglePin } from '../lib/semesterReviewInsights';
 import {
   normalizeName,
@@ -365,6 +368,21 @@ export default function SemesterReview() {
   const { rawEvents: calendarEvents } = useCalendarSync();
   const oneOffs = useMemo(() => calOneOffs(calendarEvents), [calendarEvents]);
 
+  // The to-dos still open, live: ticking one writes it completed and the
+  // subscription drops it from Coordination (#2142).
+  const [openTodos, setOpenTodos] = useState<TodoRow[]>([]);
+  useEffect(() => subscribeOpenTodos(db, setOpenTodos, () => setOpenTodos([])), []);
+  const completeTodo = useCallback(
+    (todo: TodoRow) =>
+      setTodoDone(todo.id, true, {
+        createdById: todo.createdById,
+        title: todo.title,
+        completerName: effectiveUserName ?? undefined,
+        completerUid: user?.uid,
+      }),
+    [effectiveUserName, user?.uid],
+  );
+
   const burdensOf = useCallback(
     (written: Record<string, ReviewNote> | undefined): BurdenRow[] =>
       Object.entries(written ?? {}).flatMap(([id, note]) => {
@@ -389,8 +407,9 @@ export default function SemesterReview() {
       studentIds: listedIds,
       burdens: burdensOf(notes),
       oneOffs,
+      openTodos,
     });
-  }, [data, review, term, traineeUsers, nameByUid, listedIds, notes, burdensOf, oneOffs]);
+  }, [data, review, term, traineeUsers, nameByUid, listedIds, notes, burdensOf, oneOffs, openTodos]);
 
   // The term before, on the same data: the insights that compare two terms need
   // its numbers, and the burden check reads the burdens written then. The
@@ -563,6 +582,7 @@ export default function SemesterReview() {
         onShowInsight={showInsight}
         onPin={pinInsight}
         onUnpin={unpinInsight}
+        onTodoDone={completeTodo}
         foldLast={foldLast}
       />
     ) : null;

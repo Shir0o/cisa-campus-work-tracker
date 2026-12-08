@@ -6,6 +6,7 @@ import { todayISO } from '../lib/board';
 import { termId, termTag, termForDay, termWindow, termLabel, previousTerm } from '../lib/semesterReview';
 import type { SectionKey } from '../lib/semesterReviewSections';
 import type { SectionNotes } from '../lib/data/semesterReview';
+import { setTodoDone } from '../lib/todos';
 
 vi.mock('../lib/firebase', () => ({
   db: {},
@@ -171,8 +172,27 @@ const defaultSections = (termKey: string): Partial<Record<SectionKey, SectionNot
   return {};
 };
 
+// The to-dos the review reads live for Coordination (#2142): ticking one
+// writes `setTodoDone`, and the subscription hands the page what is left.
+type SeedTodo = { id: string; title: string; dueDate: string | null; createdById: string | null };
+let openTodos: SeedTodo[] = [];
+let todoListeners: ((rows: SeedTodo[]) => void)[] = [];
+vi.mock('../lib/todos', () => ({
+  setTodoDone: vi.fn(async (id: string) => {
+    openTodos = openTodos.filter((todo) => todo.id !== id);
+    todoListeners.forEach((listener) => listener(openTodos));
+  }),
+}));
+
 vi.mock('../lib/data/semesterReview', () => ({
   loadReviewData: vi.fn(async () => reviewDataset),
+  subscribeOpenTodos: vi.fn((_db, cb: (rows: SeedTodo[]) => void) => {
+    todoListeners.push(cb);
+    cb(openTodos);
+    return () => {
+      todoListeners = todoListeners.filter((listener) => listener !== cb);
+    };
+  }),
   subscribeReviewNotes: vi.fn((_db, termKey: string, cb) => {
     if (termKey === nowKey) {
       notesCallback = cb;
@@ -238,6 +258,8 @@ describe('Semester review page', () => {
     moveContactCarer.mockClear();
     freezeReviewToBoard.mockClear();
     notesCallback = null;
+    openTodos = [];
+    todoListeners = [];
     // The live section-notes store is shared by every test in the file.
     for (const key of Object.keys(sectionStore)) delete sectionStore[key];
   });
@@ -523,8 +545,11 @@ describe('Semester review page', () => {
 
     openSection('Coordination');
     expect(screen.getByRole('heading', { name: 'Coordination' })).toBeInTheDocument();
-    // What the app knows, in the facts column, beside the team's notes.
-    expect(screen.getByTestId('semester-facts-coordination')).toHaveTextContent('Bible Study');
+    // What the app knows, in the facts column, beside the team's notes: the
+    // calendar's one-offs, not the Rhythms (#2142).
+    const coordinationFacts = screen.getByTestId('semester-facts-coordination');
+    expect(coordinationFacts).toHaveTextContent('Club Rush');
+    expect(coordinationFacts).not.toHaveTextContent('Bible Study');
 
     openSection('Campus');
     expect(screen.getByTestId('semester-section-campus')).toHaveTextContent('Singing grew');
@@ -557,6 +582,33 @@ describe('Semester review page', () => {
     expect(screen.getByTestId('semester-oneoffs-misc')).toHaveTextContent('Newsletter');
     // A one-off from another term is not this review's.
     expect(screen.queryByText(/Spring thing/)).toBeNull();
+  });
+
+  it("shows Coordination as a schedule review: the term's one-offs and open to-dos, with no Rhythms (#2142)", async () => {
+    openTodos = [{ id: 't-open', title: 'Book the room', dueDate: baseDay, createdById: 'u-kevin' }];
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Coordination');
+    const facts = screen.getByTestId('semester-facts-coordination');
+    // The shared calendar's one-offs across sections, in one timeline.
+    expect(within(facts).getByTestId('semester-oneoff-timeline')).toHaveTextContent('Club Rush');
+    expect(within(facts).getByText('Campus', { exact: false })).toBeInTheDocument();
+    expect(within(facts).getByText('Newsletter')).toBeInTheDocument();
+    // The to-dos still open.
+    expect(within(facts).getByTestId('semester-open-todos')).toHaveTextContent('Book the room');
+    // Not the Rhythms any more.
+    expect(facts).not.toHaveTextContent('Bible Study');
+    expect(facts).not.toHaveTextContent('No rhythms');
+
+    // Ticking one writes it done, and the live read drops it from the list.
+    fireEvent.click(within(facts).getByRole('button', { name: 'Mark done: Book the room' }));
+    await waitFor(() => expect(within(facts).queryByText('Book the room')).toBeNull());
+    expect(setTodoDone).toHaveBeenCalledWith(
+      't-open',
+      true,
+      expect.objectContaining({ title: 'Book the room', createdById: 'u-kevin', completerUid: 'u-tony' }),
+    );
   });
 
   it('offers last term\'s notes beside the editor, or to start this term from them', async () => {

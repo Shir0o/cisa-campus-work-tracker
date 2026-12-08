@@ -39,13 +39,14 @@ export function meetingArea(name: string): MeetingArea | null {
   return null;
 }
 
-export interface ScheduleItem {
+/** A to-do still open, as Coordination shows it; the page reads these live. */
+export interface TodoRow {
   id: string;
-  name: string;
-  /** 0 = Sunday … 6 = Saturday, for a weekly rhythm. */
-  days: number[];
-  monthly: boolean;
-  location: string;
+  title: string;
+  /** ISO yyyy-mm-dd, or null when it has no due date. */
+  dueDate: string | null;
+  /** Who made it, so completing it can tell them. */
+  createdById: string | null;
 }
 
 /** Where a one-off on the shared calendar belongs in the doc. */
@@ -150,7 +151,6 @@ export interface SectionFacts {
   window: { start: string; end: string };
   /** The term as the review names it, e.g. "Fall '26". */
   term: string;
-  schedule: ScheduleItem[];
   meetings: MeetingSummary[];
   trainees: TraineeRow[];
   /** Students on this term's list who are in the church life. */
@@ -164,6 +164,8 @@ export interface SectionFacts {
   burdens: BurdenRow[];
   /** This term's one-offs from the shared calendar, each in its section. */
   oneOffs: OneOffRow[];
+  /** The to-dos still open, read live from the `tasks` collection. */
+  openTodos: TodoRow[];
 }
 
 export interface SectionInput {
@@ -183,6 +185,8 @@ export interface SectionInput {
   burdens?: BurdenRow[];
   /** The shared calendar's one-offs; the term's window decides which count. */
   oneOffs?: OneOffInput[];
+  /** The to-dos still open; completed ones are filtered out by the query. */
+  openTodos?: TodoRow[];
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -197,21 +201,6 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   const { start, end } = input.window;
   const contactById = new Map(input.contacts.map((c) => [c.id, c]));
   const nameOf = (id: string) => contactById.get(id)?.name ?? (id.startsWith('sheet:') ? id.slice(6) : id);
-
-  // ── Coordination: the rhythms running this term ──
-  const schedule: ScheduleItem[] = input.rhythms
-    .filter((r) => {
-      const startsInTime = !r.termStart || r.termStart <= end;
-      return startsInTime && (!r.termEnd || r.termEnd >= start);
-    })
-    .map((r) => ({
-      id: r.id,
-      name: r.name,
-      days: [...(r.cadence?.days ?? [])].sort((a, b) => a - b),
-      monthly: r.cadence?.type === 'monthly',
-      location: r.location ?? '',
-    }))
-    .sort((a, b) => Number(a.monthly) - Number(b.monthly) || (a.days[0] ?? 7) - (b.days[0] ?? 7) || byName(a, b));
 
   // ── Campus and church life: who came to each meeting ──
   const rhythmName = new Map(input.rhythms.map((r) => [r.id, r.name]));
@@ -346,10 +335,14 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.title.localeCompare(b.title));
 
+  // ── Coordination: the to-dos still open, soonest due first ──
+  const openTodos: TodoRow[] = [...(input.openTodos ?? [])].sort(
+    (a, b) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31') || a.title.localeCompare(b.title),
+  );
+
   return {
     window: { start, end },
     term: input.term,
-    schedule,
     meetings,
     trainees,
     churchStudents,
@@ -358,6 +351,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     people,
     burdens: input.burdens ?? [],
     oneOffs,
+    openTodos,
   };
 }
 
@@ -594,8 +588,6 @@ export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | nul
     });
 }
 
-const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
 /** The sections as Board markdown, each under its own heading: the numbers the
  *  app has, the insights the team pinned to the notes, then the notes. */
 export function sectionMarkdown(
@@ -610,9 +602,14 @@ export function sectionMarkdown(
   const lines = [`## ${t(`semester_review.section_${key}`)}`, ''];
   const add = (line: string) => lines.push(`- ${line}`);
   if (key === 'coordination') {
-    for (const item of facts.schedule) {
-      const when = item.monthly ? t('semester_review.monthly') : item.days.map((d) => WEEKDAY[d]).join(', ');
-      add([item.name, when, item.location].filter(Boolean).join(' · '));
+    // A schedule review: every one-off the calendar gave the term, whichever
+    // section it belongs to, then the to-dos still open. No Rhythms.
+    for (const ev of facts.oneOffs) {
+      add([ev.title, ev.day, t(`semester_review.section_${ev.section}`), ev.location].filter(Boolean).join(' · '));
+    }
+    for (const todo of facts.openTodos) {
+      const line = fill('semester_review.todo_line', { title: todo.title });
+      add(todo.dueDate ? `${line} · ${fill('semester_review.todo_due', { date: todo.dueDate })}` : line);
     }
   }
   if (key === 'campus' || key === 'churchLife') {

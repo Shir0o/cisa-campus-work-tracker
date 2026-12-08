@@ -17,6 +17,7 @@ vi.mock('firebase/firestore', () => ({
     parts.length ? { path: parts.join('/') } : { path: `${(base as { path: string }).path}/new-id`, id: 'new-id' },
   ),
   query: vi.fn((target: unknown, ...clauses: unknown[]) => ({ target, clauses })),
+  where: vi.fn((field: string, op: string, value: unknown) => ({ where: field, op, value })),
   orderBy: vi.fn((field: string, dir: string) => ({ orderBy: field, dir })),
   getDocs: fs.getDocs,
   onSnapshot: vi.fn((target: unknown, next: (snap: unknown) => void, error: (e: unknown) => void) => {
@@ -45,9 +46,11 @@ import {
   freezeReviewToBoard,
   loadReviewData,
   moveContactCarer,
+  openTodosQuery,
   saveReviewList,
   saveReviewNote,
   saveReviewSection,
+  subscribeOpenTodos,
   subscribeReviewList,
   subscribeReviewNotes,
   subscribeReviewSections,
@@ -152,6 +155,27 @@ describe('subscriptions', () => {
     expect(cb).toHaveBeenCalledWith({ added: ['a', 'b'], removed: [] });
     fs.snapshots[0].next({ data: () => undefined });
     expect(cb).toHaveBeenLastCalledWith({ added: [], removed: [] });
+  });
+
+  it("maps the to-dos still open, so Coordination can drop a completed one (#2142)", () => {
+    const cb = vi.fn();
+    subscribeOpenTodos(db, cb);
+    // The query asks the server for pending only: a tick leaves it at once.
+    expect(fs.snapshots[0].target).toEqual(openTodosQuery(db));
+    expect(fs.snapshots[0].target).toEqual({
+      target: { path: 'tasks' },
+      clauses: [{ where: 'status', op: '==', value: 'pending' }],
+    });
+    fs.snapshots[0].next(
+      snap([
+        { id: 't1', data: { title: 'Book the room', dueDate: '2026-09-20', createdById: 'u1' } },
+        { id: 't2', data: { title: 'Legacy row' } },
+      ]),
+    );
+    expect(cb).toHaveBeenCalledWith([
+      { id: 't1', title: 'Book the room', dueDate: '2026-09-20', createdById: 'u1' },
+      { id: 't2', title: 'Legacy row', dueDate: null, createdById: null },
+    ]);
   });
 
   it('sends errors to the handler, or logs them', () => {
