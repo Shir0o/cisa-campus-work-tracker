@@ -70,7 +70,6 @@ const CoordinationTrash = lazyWithRetry(() => import("./views/CoordinationTrash"
 const AroundTheTeam = lazyWithRetry(() => import("./views/AroundTheTeam"));
 const Ask = lazyWithRetry(() => import("./views/Ask"));
 const CredentialVault = lazyWithRetry(() => import("./views/CredentialVault"));
-const GuestCoordinationDoc = lazyWithRetry(() => import("./views/GuestCoordinationDoc"));
 const PublicStudyReader = lazyWithRetry(() => import("./views/PublicStudyReader"));
 const BibleStudyPresent = lazyWithRetry(() => import("./views/BibleStudyPresent"));
 const BibleStudyEditor = lazyWithRetry(() => import("./views/BibleStudyEditor"));
@@ -763,16 +762,6 @@ export default function App() {
                   element={
                     <React.Suspense fallback={null}>
                       <SignUp />
-                    </React.Suspense>
-                  }
-                />
-
-                {/* Guest surface: public, key-gated, no app chrome (issue #1023) */}
-                <Route
-                  path="/c/:docId"
-                  element={
-                    <React.Suspense fallback={null}>
-                      <GuestCoordinationDoc />
                     </React.Suspense>
                   }
                 />

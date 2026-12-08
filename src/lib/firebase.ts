@@ -1,4 +1,4 @@
-import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, connectAuthEmulator } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getDatabase, type Database } from 'firebase/database';
@@ -207,12 +207,3 @@ async function testConnection() {
 }
 testConnection();
 
-// A second, named Firebase app for a guest edit session. Guests get their own
-// scoped credential (see /api/guest-doc), and it must never become the main
-// app's session - AuthProvider would otherwise treat an outside collaborator as
-// a signed-in user. Keeping the app separate keeps the two auth stories apart.
-const GUEST_APP_NAME = 'cisa-guest-collab';
-
-export function guestFirebaseApp(): FirebaseApp {
-  return getApps().find((a) => a.name === GUEST_APP_NAME) ?? initializeApp(finalConfig, GUEST_APP_NAME);
-}

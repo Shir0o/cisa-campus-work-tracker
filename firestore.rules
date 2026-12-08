@@ -1199,8 +1199,7 @@ service cloud.firestore {
       }
 
       // Full-timers only (cut-or-keep §19): a Trainee reads no page, whatever
-      // its audience. The guest-link read bypasses these rules through the
-      // Admin SDK (/api/guest-doc), so a shared page still opens for its key.
+      // its audience.
       allow get, list: if isAdmin();
       allow create: if isValidId(docId) && isAdmin() && isValidBoardDoc(incoming());
       allow update: if isValidId(docId) && isAdmin() && isValidBoardDoc(incoming());

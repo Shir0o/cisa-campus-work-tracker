@@ -69,8 +69,8 @@ it. Each entry records the actor, tool, action, target and a short change summar
 | `list_stages` | read | Stage labels in display order |
 | `list_coordination_notes` | read | The retired Board notes archive, with archived/deleted hidden |
 | `list_coordination_docs` | read | The Board's dated pages, newest first; optional date, audience and text filters |
-| `get_coordination_doc` | read | One Board page with its full Markdown body; guest-link keys are omitted |
-| `create_coordination_doc` | write | Adds a dated Board page in the app's shape; private to the team unless an audience is given, no guest link |
+| `get_coordination_doc` | read | One Board page with its full Markdown body |
+| `create_coordination_doc` | write | Adds a dated Board page in the app's shape; private to the team unless an audience is given |
 | `update_coordination_doc` | write | Replaces Markdown/metadata only with the page's current `updatedAt`; stale writes and Trash pages are refused |
 
 Interaction types match the app: `chat`, `email`, `call`, `meeting`. Absent
