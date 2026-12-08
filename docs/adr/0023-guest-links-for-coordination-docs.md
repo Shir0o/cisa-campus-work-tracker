@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (implements [#1023](https://github.com/Shir0o/cisa-campus-work-tracker/issues/1023))
+Superseded by [ADR 0053](0053-guest-links-removed-from-coordination-docs.md): guest links were removed on request ([#2125](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2125)). Previously: Accepted (implements [#1023](https://github.com/Shir0o/cisa-campus-work-tracker/issues/1023))
 
 ## Context
 

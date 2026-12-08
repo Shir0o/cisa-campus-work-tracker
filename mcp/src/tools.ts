@@ -2492,11 +2492,11 @@ interface BoardDocViewOptions {
   bodyChars?: number;
 }
 
-/** A board_docs page without its guest-link capability key. */
+/** A board_docs page without its legacy guest-link capability key. */
 function coordinationDocView(doc: FirestoreDoc, options: BoardDocViewOptions = {}): Record<string, unknown> {
   const data = asRecord(doc.data);
-  const { guestAccess, ...safe } = data;
-  const guest = asRecord(guestAccess);
+  // Legacy guest-link keys may still sit on an old doc; never return them.
+  const safe = Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'guestAccess'));
   const md = asString(data.md);
   const truncated = options.bodyChars != null && options.bodyChars > 0 && md.length > options.bodyChars;
   return {
@@ -2510,8 +2510,6 @@ function coordinationDocView(doc: FirestoreDoc, options: BoardDocViewOptions = {
     audience: asString(data.audience, 'team'),
     pinned: data.pinned === true,
     deleted: data.deletedAt != null,
-    guestShared: guest.enabled === true,
-    guestPermission: guest.enabled === true ? asString(guest.permission) || null : null,
   };
 }
 
@@ -2520,7 +2518,7 @@ const listCoordinationDocs: ToolDef = {
   title: 'List coordination docs',
   description:
     'Read The Board\'s dated markdown pages (`board_docs`), newest first. ' +
-    'Trashed pages are hidden unless includeDeleted is true; guest-link keys are never returned. ' +
+    'Trashed pages are hidden unless includeDeleted is true. ' +
     'Bodies are truncated by default; pass bodyChars to change it.',
   inputSchema: ListCoordinationDocsInput.shape,
   annotations: { readOnlyHint: true, openWorldHint: false },
@@ -2558,8 +2556,7 @@ const getCoordinationDoc: ToolDef = {
   name: 'get_coordination_doc',
   title: 'Get a coordination doc',
   description:
-    'Read one Board page (`board_docs`) with its full markdown body. ' +
-    'Guest-link keys are never returned.',
+    'Read one Board page (`board_docs`) with its full markdown body.',
   inputSchema: GetCoordinationDocInput.shape,
   annotations: { readOnlyHint: true, openWorldHint: false },
   async run(ctx, args) {
@@ -2587,8 +2584,7 @@ const updateCoordinationDoc: ToolDef = {
   description:
     'Edit one Board page (`board_docs`) by replacing its Markdown and/or metadata. ' +
     'Requires the page\'s current updatedAt; a stale value is refused so two writers cannot silently overwrite each other. ' +
-    'A new `md` is applied to the live editor the next time the page is open in The Board (or at once, if it already is), replacing anything typed there since it was read. ' +
-    'Guest links are left untouched.',
+    'A new `md` is applied to the live editor the next time the page is open in The Board (or at once, if it already is), replacing anything typed there since it was read.',
   inputSchema: UpdateCoordinationDocInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   async run(ctx, args) {
@@ -2648,7 +2644,7 @@ const createCoordinationDoc: ToolDef = {
   title: 'Create a coordination doc',
   description:
     'Add a new dated page to The Board (`board_docs`), in the same shape the app gives a new page. ' +
-    'It starts private to the team unless an audience is given, has no guest link, and writes an mcp_audit_logs entry. ' +
+    'It starts private to the team unless an audience is given, and writes an mcp_audit_logs entry. ' +
     'Check list_coordination_docs first so a page is not added twice.',
   inputSchema: CreateCoordinationDocInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },

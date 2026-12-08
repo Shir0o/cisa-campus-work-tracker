@@ -385,7 +385,7 @@ describe('stages', () => {
 });
 
 describe('coordination docs', () => {
-  it('lists active pages newest first, truncates bodies, and strips guest keys', async () => {
+  it('lists active pages newest first, truncates bodies, and hides a legacy guest key', async () => {
     const backend = new MemoryBackend();
     const newer = await backend.addDoc('board_docs', {
       date: '2026-11-08',
@@ -419,8 +419,6 @@ describe('coordination docs', () => {
     expect(res.body.docs[0].id).toBe(newer);
     expect(res.body.docs[0].md).toBe('# Sunday\nT…');
     expect(res.body.docs[0].bodyTruncated).toBe(true);
-    expect(res.body.docs[0].guestShared).toBe(true);
-    expect(res.body.docs[0].guestPermission).toBe('view');
     expect(res.body.docs[0].guestAccess).toBeUndefined();
     expect(JSON.stringify(res.body)).not.toContain('sec_do_not_leak');
 
@@ -460,7 +458,6 @@ describe('coordination docs', () => {
       summary: 'Old summary',
       audience: 'team',
       updatedAt: new Date(updatedAt),
-      guestAccess: { enabled: true, key: 'sec_do_not_leak', permission: 'view' },
     });
 
     const res = await call(backend, 'update_coordination_doc', {
@@ -476,11 +473,9 @@ describe('coordination docs', () => {
     expect(res.body.doc.md).toBe('# New body\n\nFollow up with Ada.');
     expect(res.body.doc.summary).toBe('New body Follow up with Ada.');
     expect(res.body.doc.updatedByName).toBe('Tony');
-    expect(JSON.stringify(res.body)).not.toContain('sec_do_not_leak');
 
     const stored = await backend.getDoc(`board_docs/${id}`);
     expect(stored?.data.md).toBe('# New body\n\nFollow up with Ada.');
-    expect(stored?.data.guestAccess).toMatchObject({ key: 'sec_do_not_leak' });
     // The live editor rewrites its Yjs copy from `md` when it sees this token.
     expect(stored?.data.externalEditAt).toBe(stored?.data.updatedAt);
 
@@ -551,7 +546,6 @@ describe('coordination docs', () => {
       summary: 'Spring 26 Report General overview.',
       audience: 'team',
       deleted: false,
-      guestShared: false,
     });
 
     const stored = await backend.getDoc(`board_docs/${id}`);
@@ -563,7 +557,6 @@ describe('coordination docs', () => {
     });
     expect(stored?.data.createdAt).toBeDefined();
     expect(stored?.data.updatedAt).toBeDefined();
-    expect(stored?.data.guestAccess).toBeUndefined();
 
     // It reads back and edits like any other page.
     const read = await call(backend, 'get_coordination_doc', { docId: id });

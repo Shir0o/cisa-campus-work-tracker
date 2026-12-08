@@ -35,7 +35,7 @@ Access and capabilities within CISA Campus Work Tracker are partitioned into fou
 ## Local Interface & Invariants
 
 - `createApp`: Express backend application factory initializing rate limits, Gemini AI integrations, and Firebase Admin SDK (`server.ts`).
-- Endpoints: REST API routes for quick-add parsing, contact deduplication (`/api/combine-contacts`), tag merging, feedback synchronization, and guest doc access (`server.ts`).
+- Endpoints: REST API routes for quick-add parsing, contact deduplication (`/api/combine-contacts`), tag merging, and feedback synchronization (`server.ts`).
 - Rate Limiting: Standard rate limiter enforces 100 requests per 5-minute window; write endpoints enforce stricter limits (`server.ts`).
 - Payload Limits: Express body parser strictly caps incoming JSON and URL-encoded payloads at 50MB (`server.ts`).
 - Local Side Effects: Reads and writes to Google Cloud Firestore via Firebase Admin SDK, verifies Twilio webhook signatures, proxies GitHub issues, and queries Gemini generative AI endpoints (`server.ts`).

@@ -30,7 +30,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../components/AuthProvider';
 import { cn, getUserInitials, isServiceAccountName } from '../lib/utils';
 import { usePreserveScroll } from '../lib/usePreserveScroll';
-import ShareDocModal from '../components/modals/ShareDocModal';
 import { Skeleton } from '../components/ui/Skeleton';
 import {
   DndContext,
@@ -76,7 +75,6 @@ import {
   Lock,
   Globe,
   Link2,
-  Share2,
   Pin,
   GripVertical,
   Maximize2,
@@ -1923,10 +1921,6 @@ export function DocEditor({
 }) {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
-  const [shareOpen, setShareOpen] = useState(false);
-  // The header button doubles as the sharing indicator: accented + dotted when a
-  // live guest link exists, so a Full-timer can see the page is shared at a glance.
-  const guestLinkActive = d.guestAccess?.enabled === true && Boolean(d.guestAccess.key);
 
   // This component is remounted (key={doc.id}) per page, so a fresh Y.Doc +
   // awareness live for exactly one page's lifetime.
@@ -2489,21 +2483,6 @@ export function DocEditor({
           )}
         </div>
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setShareOpen(true)}
-            title={t("coordination.share.button_title")}
-            aria-label={t("coordination.share.button_title")}
-            className={cn(
-              "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors",
-              guestLinkActive
-                ? "border-stage-accent/40 bg-stage-accent/10 text-stage-accent"
-                : "border-outline-variant text-on-surface-variant hover:border-stage-accent/40 hover:text-stage-accent",
-            )}
-          >
-            <Share2 className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t("coordination.share.button")}</span>
-            {guestLinkActive && <span className="w-1.5 h-1.5 rounded-full bg-stage-accent" aria-hidden />}
-          </button>
           {isFullscreen && onToggleNativeFs && canNativeFs && (
             <button
               type="button"
@@ -2793,8 +2772,6 @@ export function DocEditor({
           onInsert={insertLink}
         />
       )}
-
-      {shareOpen && <ShareDocModal doc={d} currentUserId={meUid} onClose={() => setShareOpen(false)} />}
     </div>
   );
 }
