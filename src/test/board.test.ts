@@ -19,7 +19,6 @@ import {
   audienceOf,
   canViewBoard,
   canEditBoard,
-  AUDIENCE_ORDER,
   BOARD_AUDIENCE,
   slugifyHeading,
   parseDocHeadings,
@@ -277,11 +276,7 @@ describe('Board Pure Helpers', () => {
     });
   });
 
-  describe('AUDIENCE_ORDER', () => {
-    it('no longer offers the trainees tier to a new page (#1849)', () => {
-      expect(AUDIENCE_ORDER).toEqual(['everyone', 'team']);
-    });
-
+  describe('BOARD_AUDIENCE', () => {
     it('still labels legacy trainee-tagged pages so they render', () => {
       expect(BOARD_AUDIENCE.trainees.label).toBe('Trainees');
     });

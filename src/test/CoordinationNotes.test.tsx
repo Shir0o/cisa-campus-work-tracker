@@ -411,6 +411,22 @@ describe('CoordinationNotes', () => {
     });
   });
 
+  // ── 1d. Full-timers-only pages (#2126) ────────────────────────────────────
+  describe('pages are Full-timers-only (#2126)', () => {
+    it('offers no audience control to open a page beyond Full-timers', async () => {
+      setupSnapshots({ docs: mockDocs, team: mockTeam });
+      render(<CoordinationNotes />);
+
+      await screen.findByPlaceholderText('Untitled page');
+
+      // The Board is already admin-only (route allowlist + board_docs rules),
+      // so a picker offering "Open · Anyone in CISA" promised access it could
+      // never give. It is gone.
+      expect(screen.queryByLabelText('Page audience')).not.toBeInTheDocument();
+      expect(screen.queryByTitle('Who can see this page')).not.toBeInTheDocument();
+    });
+  });
+
   // ── 1c. Title field (#1852) ────────────────────────────────────────────────
   describe('the page title field (#1852)', () => {
     it('names the page title field rather than leaning on its placeholder (#1852)', async () => {
