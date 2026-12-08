@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getDocs } from 'firebase/firestore';
 import { ChevronRight, Plus, Printer, Snowflake, X } from 'lucide-react';
@@ -7,6 +7,7 @@ import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
 import PageContainer from '../components/layout/PageContainer';
 import { DataLoadError } from '../components/ui/DataLoadError';
+import MenuSelect from '../components/ui/MenuSelect';
 import { useTeamUsers } from '../lib/announcements';
 import { boardDocHref, todayISO, type BoardDoc } from '../lib/board';
 import { boardDocsQuery } from '../lib/data/board';
@@ -31,6 +32,7 @@ import {
 import {
   freezeReviewToBoard,
   loadReviewData,
+  moveContactCarer,
   saveReviewList,
   saveReviewNote,
   subscribeReviewList,
@@ -219,6 +221,14 @@ export default function SemesterReview() {
     () => new Set(users.filter((u) => u.role === 'admin' && u.approved !== false).map((u) => u.uid)),
     [users],
   );
+  const moveTargets = useMemo(
+    () =>
+      users
+        .filter((u) => u.role === 'admin' && u.approved !== false && u.displayName?.trim())
+        .map((u) => ({ uid: u.uid, name: u.displayName.trim() }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [users],
+  );
   const trainees = useMemo(
     () => users.filter((u) => u.role === 'manager' && u.approved !== false).length,
     [users],
@@ -269,6 +279,24 @@ export default function SemesterReview() {
     });
   const putBack = (contactId: string) =>
     changeList({ added: list.added, removed: list.removed.filter((x) => x !== contactId) });
+
+  const moveStudent = async (contactId: string, targetUid: string) => {
+    if (!by) throw new Error('No signed-in Full-timer');
+    const contact = data?.contacts.find((c) => c.id === contactId);
+    if (!contact) throw new Error('Student not found');
+    if (!fullTimers.has(targetUid)) throw new Error('That person is not a Full-timer');
+    const moved = await moveContactCarer(db, contact, targetUid, fullTimers, by);
+    setData((current) =>
+      current
+        ? {
+            ...current,
+            contacts: current.contacts.map((c) =>
+              c.id === contactId ? { ...c, carers: moved.carers, visibleTo: moved.visibleTo } : c,
+            ),
+          }
+        : current,
+    );
+  };
 
   const listedIds = useMemo(
     () => new Set(review?.groups.flatMap((g) => g.rows.map((r) => r.id)) ?? []),
@@ -563,6 +591,8 @@ export default function SemesterReview() {
                             by={by}
                             history={historyOf(row.id)}
                             onRemove={() => removeStudent(row.id)}
+                            moveTargets={moveTargets}
+                            onMove={(targetUid) => moveStudent(row.id, targetUid)}
                           />
                         ))}
                       </ul>
@@ -880,6 +910,8 @@ function BibleStudyChart({ review, onShow }: { review: Review; onShow: (detail: 
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+type SaveResult = Promise<boolean>;
+type MoveHandler = (targetUid: string) => unknown;
 
 const emptyNote = (note: ReviewNote | undefined): ReviewNote => ({
   burden: note?.burden ?? '',
@@ -887,6 +919,19 @@ const emptyNote = (note: ReviewNote | undefined): ReviewNote => ({
   teamNotes: note?.teamNotes ?? '',
   notes: note?.notes ?? '',
 });
+
+/** A review textarea that grows with its content, so a long note never sits
+ *  behind an inner scrollbar. The card, not the field, is what scrolls. */
+function AutoGrowTextarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [props.value]);
+  return <textarea ref={ref} rows={2} {...props} />;
+}
 
 function StudentCard({
   row,
@@ -896,6 +941,8 @@ function StudentCard({
   by,
   history,
   onRemove,
+  moveTargets,
+  onMove,
 }: {
   row: StudentRow;
   note: ReviewNote | undefined;
@@ -904,23 +951,44 @@ function StudentCard({
   by: { uid: string; name: string | null } | null;
   history: HistoryEntry[];
   onRemove: () => void;
+  moveTargets: { uid: string; name: string }[];
+  onMove: MoveHandler;
 }) {
   const { t, language } = useLanguage();
   // An unsaved edit; null shows the saved note, so a teammate's save comes in
   // live unless this person is mid-edit.
   const [draft, setDraft] = useState<ReviewNote | null>(null);
   const [state, setState] = useState<SaveState>('idle');
+  const [moveState, setMoveState] = useState<'idle' | 'moving' | 'failed'>('idle');
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const shown: ReviewNote = draft ?? emptyNote(note);
 
-  const save = async () => {
-    if (!draft || !by) return;
+  const save = async (): SaveResult => {
+    if (!draft) return true;
+    if (!by) return false;
     setState('saving');
     try {
       await saveReviewNote(db, termKey, row.id, draft, by);
       setDraft(null);
       setState('saved');
+      return true;
     } catch {
       setState('failed');
+      return false;
+    }
+  };
+
+  const moveTo = async (targetUid: string) => {
+    setMoveState('moving');
+    if (!(await save())) {
+      setMoveState('failed');
+      return;
+    }
+    try {
+      await onMove(targetUid);
+      setMoveState('idle');
+    } catch {
+      setMoveState('failed');
     }
   };
 
@@ -940,7 +1008,7 @@ function StudentCard({
   const field = (key: keyof ReviewNote, label: string, placeholder: string) => (
     <label className="block">
       <span className="text-xs font-medium text-on-surface-variant">{label}</span>
-      <textarea
+      <AutoGrowTextarea
         value={shown[key] ?? ''}
         maxLength={4000}
         rows={2}
@@ -950,7 +1018,7 @@ function StudentCard({
           setState('idle');
         }}
         onBlur={save}
-        className="mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-sm text-on-surface resize-y print:border-0 print:p-0"
+        className="mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-sm text-on-surface resize-none overflow-hidden print:border-0 print:p-0"
       />
     </label>
   );
@@ -979,16 +1047,63 @@ function StudentCard({
             {t('semester_review.added_by_hand')}
           </span>
         )}
-        <button
-          type="button"
-          onClick={onRemove}
-          className="ml-auto inline-flex items-center gap-1 text-[12px] text-on-surface-variant hover:text-on-surface print:hidden"
-        >
-          <X className="w-3.5 h-3.5" />
-          {t('semester_review.remove')}
-        </button>
+        <div className="ml-auto flex items-center gap-2 print:hidden">
+          <MenuSelect
+            value=""
+            options={moveTargets.map((target) => ({ value: target.uid, label: target.name }))}
+            onChange={(targetUid) => void moveTo(targetUid)}
+            ariaLabel={fill(t('semester_review.move_aria'), { name: row.name })}
+            placeholder={t('semester_review.move_to')}
+            disabled={!by || moveTargets.length === 0 || moveState === 'moving'}
+            buttonClassName="h-8 w-auto px-2.5 text-xs rounded-full"
+          />
+          <button
+            type="button"
+            aria-expanded={confirmRemove}
+            onClick={() => setConfirmRemove(true)}
+            className="inline-flex items-center gap-1 text-[12px] text-on-surface-variant hover:text-on-surface"
+          >
+            <X className="w-3.5 h-3.5" />
+            {t('semester_review.remove')}
+          </button>
+        </div>
       </div>
       <p className="text-[13px] text-on-surface-variant mt-1">{facts.join(' · ')}</p>
+      {confirmRemove && (
+        <div
+          className="mt-2 flex flex-wrap items-center gap-2 rounded-[12px] bg-surface-variant px-3 py-2 print:hidden"
+          role="alertdialog"
+          aria-label={t('semester_review.remove')}
+        >
+          <p className="text-[13px] text-on-surface min-w-[180px] flex-1">
+            {fill(t('semester_review.remove_confirm'), { name: row.name })}
+          </p>
+          <button
+            type="button"
+            onClick={() => setConfirmRemove(false)}
+            className="h-7 rounded-full px-3 text-xs font-medium text-on-surface-variant hover:bg-on-surface/[0.08]"
+          >
+            {t('semester_review.cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmRemove(false);
+              onRemove();
+            }}
+            className="h-7 rounded-full bg-primary px-3 text-xs font-medium text-on-primary hover:opacity-90"
+          >
+            {t('semester_review.remove_yes')}
+          </button>
+        </div>
+      )}
+      {moveState !== 'idle' && (
+        <p className={cn('text-[11px] mt-1 print:hidden', moveState === 'failed' ? 'text-error' : 'text-on-surface-variant')} role="status">
+          {moveState === 'moving'
+            ? t('semester_review.moving')
+            : t('semester_review.move_failed')}
+        </p>
+      )}
 
       <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
         <div>
@@ -997,10 +1112,10 @@ function StudentCard({
             {field('burden', t('semester_review.burden'), t('semester_review.burden_placeholder'))}
           </div>
           <div className="mt-3">
-            {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
+            {field('notes', t('semester_review.notes'), t('semester_review.notes_placeholder'))}
           </div>
           <div className="mt-3">
-            {field('notes', t('semester_review.notes'), t('semester_review.notes_placeholder'))}
+            {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
           </div>
           <p
             className={cn('text-[11px] mt-1 print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
@@ -1054,14 +1169,14 @@ function StudentHistory({ history, term }: { history: HistoryEntry[]; term: Term
                     )}
                   </span>
                 </div>
+                {entry.howItWent && (
+                  <p className="whitespace-pre-line text-on-surface-variant mt-0.5">{entry.howItWent}</p>
+                )}
                 {entry.burden && (
                   <p className="whitespace-pre-line text-on-surface mt-0.5">
                     <span className="font-medium">{t('semester_review.burden')}: </span>
                     {entry.burden}
                   </p>
-                )}
-                {entry.howItWent && (
-                  <p className="whitespace-pre-line text-on-surface-variant mt-0.5">{entry.howItWent}</p>
                 )}
               </div>
             </li>

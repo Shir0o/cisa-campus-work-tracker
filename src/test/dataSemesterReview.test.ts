@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Firestore } from 'firebase/firestore';
+import type { Contact } from '../types';
 
 const fs = vi.hoisted(() => ({
   snapshots: [] as { target: unknown; next: (snap: unknown) => void; error: (e: unknown) => void }[],
   set: [] as { path: string; data: Record<string, unknown> }[],
   batches: [] as { path: string; data: Record<string, unknown> }[][],
+  updates: [] as { path: string; data: Record<string, unknown> }[],
   getDocs: vi.fn(),
 }));
 
@@ -24,6 +26,9 @@ vi.mock('firebase/firestore', () => ({
   setDoc: vi.fn(async (ref: { path: string }, data: Record<string, unknown>) => {
     fs.set.push({ path: ref.path, data });
   }),
+  updateDoc: vi.fn(async (ref: { path: string }, data: Record<string, unknown>) => {
+    fs.updates.push({ path: ref.path, data });
+  }),
   writeBatch: vi.fn(() => {
     const writes: { path: string; data: Record<string, unknown> }[] = [];
     return {
@@ -39,6 +44,7 @@ vi.mock('firebase/firestore', () => ({
 import {
   freezeReviewToBoard,
   loadReviewData,
+  moveContactCarer,
   saveReviewList,
   saveReviewNote,
   subscribeReviewList,
@@ -54,6 +60,7 @@ beforeEach(() => {
   fs.snapshots.length = 0;
   fs.set.length = 0;
   fs.batches.length = 0;
+  fs.updates.length = 0;
   vi.clearAllMocks();
 });
 
@@ -71,6 +78,35 @@ describe('loadReviewData', () => {
     expect(data.gatherings).toHaveLength(1);
     expect(data.rhythms).toHaveLength(1);
     expect(data.stages).toEqual([{ id: 's1', order: 0 }]);
+  });
+});
+
+describe('moveContactCarer', () => {
+  it('patches only the carers and visibility, keeping the saved notes off the write', async () => {
+    const contact = {
+      id: 'c1',
+      name: 'Sam Rivera',
+      createdBy: 'u-kevin',
+      carers: ['u-kevin', 'u-trainee'],
+    } as Contact;
+    const moved = await moveContactCarer(db, contact, 'u-tony', new Set(['u-kevin', 'u-tony']), {
+      uid: 'u-tony',
+      name: 'Tony',
+    });
+    expect(moved.carers).toEqual(['u-trainee', 'u-tony']);
+    expect(moved.visibleTo).toEqual(['u-kevin', 'u-trainee', 'u-tony']);
+    expect(fs.updates).toEqual([
+      {
+        path: 'contacts/c1',
+        data: {
+          carers: ['u-trainee', 'u-tony'],
+          visibleTo: ['u-kevin', 'u-trainee', 'u-tony'],
+          updatedAt: 'ts',
+          updatedBy: 'u-tony',
+          updatedByName: 'Tony',
+        },
+      },
+    ]);
   });
 });
 

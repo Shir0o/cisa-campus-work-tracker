@@ -49,6 +49,7 @@ import { boardDocsQuery } from '../lib/data/board';
 import {
   allInteractionsQuery,
   freezeReviewToBoard,
+  moveContactCarer,
   reviewNotesQuery,
   saveReviewList,
   saveReviewNote,
@@ -716,6 +717,24 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     ).resolves.toBeUndefined();
     const saved = await getDocs(reviewNotesQuery(db, 'fall-2026'));
     expect(saved.docs.find((d) => d.id === 'c-mine')?.data().notes).toBe('needs a ride');
+  });
+
+  it('semester review — a Full-timer moves a student to another Full-timer', async () => {
+    const db = dbFor(ADMIN);
+    const before = await getDoc(doc(db, 'contacts', 'c-mine'));
+    const student = { id: 'c-mine', ...before.data() } as Contact;
+    await assertSucceeds(
+      moveContactCarer(db, student, ADMIN_FRESH, new Set([ADMIN, ADMIN_FRESH]), { uid: ADMIN, name: 'Admin' }),
+    );
+    const after = await getDoc(doc(db, 'contacts', 'c-mine'));
+    expect(after.data()?.carers).toContain(ADMIN_FRESH);
+
+    await assertFails(
+      moveContactCarer(dbFor(TRAINEE), { id: 'c-mine', ...after.data() } as Contact, ADMIN, new Set([ADMIN, ADMIN_FRESH]), {
+        uid: TRAINEE,
+        name: 'Tr',
+      }),
+    );
   });
 
   // ── Team prayer is per person: the contact's flag is written, not deleted ──

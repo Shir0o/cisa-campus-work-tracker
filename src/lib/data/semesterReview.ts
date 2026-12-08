@@ -15,10 +15,12 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   type Firestore,
 } from 'firebase/firestore';
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../../types';
 import type { ReviewNote } from '../semesterReview';
+import { visibleToOf } from '../contactTies';
 
 /** Every interaction across every person, each with its `contactId`. */
 export function allInteractionsQuery(database: Firestore) {
@@ -129,6 +131,29 @@ export async function freezeReviewToBoard(
 export interface ReviewList {
   added: string[];
   removed: string[];
+}
+
+/** Move a student from whoever serves them to another Full-timer. The target
+ *  becomes the contact's only Full-timer carer; carers who are not Full-timers
+ *  stay as they were. Only the carers/visibility/audit fields are patched, so
+ *  the review notes and every other contact field are left alone. */
+export async function moveContactCarer(
+  database: Firestore,
+  contact: Contact,
+  targetUid: string,
+  fullTimers: ReadonlySet<string>,
+  by: { uid: string; name?: string | null },
+): Promise<{ carers: string[]; visibleTo: string[] }> {
+  const carers = [...new Set([...(contact.carers ?? []).filter((uid) => !fullTimers.has(uid)), targetUid])];
+  const visibleTo = visibleToOf({ ...contact, carers });
+  await updateDoc(doc(database, 'contacts', contact.id), {
+    carers,
+    visibleTo,
+    updatedAt: serverTimestamp(),
+    updatedBy: by.uid,
+    ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
+  });
+  return { carers, visibleTo };
 }
 
 /** The students a Full-timer added to or took off a term's list by hand,

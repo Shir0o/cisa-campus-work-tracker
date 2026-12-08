@@ -32,6 +32,10 @@ vi.mock('firebase/firestore', async (importOriginal) => ({
 
 const saveReviewNote = vi.fn().mockResolvedValue(undefined);
 const saveReviewList = vi.fn().mockResolvedValue(undefined);
+const moveContactCarer = vi.fn(async (_db: unknown, _contact: unknown, targetUid: string) => ({
+  carers: [targetUid],
+  visibleTo: [targetUid],
+}));
 // A review page the team wrote on the Board last term, before the app kept
 // notes: Ola's burden comes from it into her history with no button.
 const lastTerm = previousTerm(termForDay(todayISO()));
@@ -90,6 +94,7 @@ vi.mock('../lib/data/semesterReview', () => ({
   }),
   saveReviewList: (...args: unknown[]) => saveReviewList(...args),
   saveReviewNote: (...args: unknown[]) => saveReviewNote(...args),
+  moveContactCarer: (...args: unknown[]) => moveContactCarer(...(args as [unknown, unknown, string])),
   freezeReviewToBoard: (...args: unknown[]) => freezeReviewToBoard(...args),
 }));
 
@@ -113,6 +118,7 @@ describe('Semester review page', () => {
   beforeEach(() => {
     saveReviewNote.mockClear();
     saveReviewList.mockClear();
+    moveContactCarer.mockClear();
     freezeReviewToBoard.mockClear();
     notesCallback = null;
   });
@@ -178,6 +184,22 @@ describe('Semester review page', () => {
     expect(screen.queryByRole('button', { name: termLabel(previousTerm(before)) })).not.toBeInTheDocument();
   });
 
+  it('moves a student to another Full-timer from their card', async () => {
+    renderPage();
+    const sam = await findStudent('Sam Rivera');
+    fireEvent.click(within(sam).getByRole('combobox', { name: 'Move Sam Rivera to another Full-timer' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Tony' }));
+
+    await waitFor(() => expect(moveContactCarer).toHaveBeenCalledTimes(1));
+    expect(moveContactCarer.mock.calls[0][2]).toBe('u-tony');
+    await waitFor(() => {
+      const tony = screen.getAllByTestId('semester-group').find((el) => el.textContent?.includes('Tony'));
+      expect(tony).toBeTruthy();
+      expect(within(tony!).getByText('Sam Rivera')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('heading', { name: 'Kevin' })).toBeNull();
+  });
+
   it('saves an edited note when the box loses focus', async () => {
     renderPage();
     const sam = await findStudent('Sam Rivera');
@@ -185,6 +207,8 @@ describe('Semester review page', () => {
     const box = within(sam).getByPlaceholderText("How last semester's burden went");
     fireEvent.change(box, { target: { value: 'Came every week' } });
     const notesBox = within(sam).getByPlaceholderText('Anything else to remember about this person');
+    const teamBox = within(sam).getByPlaceholderText('What the team said going over this student together');
+    expect(notesBox.compareDocumentPosition(teamBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(notesBox, { target: { value: 'Needs a ride' } });
     fireEvent.blur(notesBox);
     await waitFor(() => expect(saveReviewNote).toHaveBeenCalledTimes(1));
@@ -239,6 +263,9 @@ describe('Semester review page', () => {
       '/coordination?focusDoc=old-review',
     );
     expect(history).toHaveTextContent('- Transferring');
+    const howItWent = within(history).getByText('- Transferring');
+    const burden = within(history).getByText(/^Burden:/);
+    expect(howItWent.compareDocumentPosition(burden) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Nothing to press to bring it in.
     expect(screen.queryByText(/Bring in/)).toBeNull();
   });
@@ -254,6 +281,10 @@ describe('Semester review page', () => {
 
     const sam = await findStudent('Sam Rivera');
     fireEvent.click(within(sam).getByRole('button', { name: /Take off the list/ }));
+    expect(saveReviewList).toHaveBeenCalledTimes(1);
+    const dialog = screen.getByRole('alertdialog', { name: 'Take off the list' });
+    expect(dialog).toHaveTextContent('Their saved notes stay');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Take off' }));
     await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(2));
     expect(saveReviewList.mock.calls[1][2]).toEqual({ added: [], removed: ['s1'] });
   });
