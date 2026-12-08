@@ -712,8 +712,10 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     const by = { uid: ADMIN, name: 'Admin' };
     await expect(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: ['c-other'] }, by)).resolves.toBeUndefined();
     await expect(
-      saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'b', howItWent: 'h', teamNotes: 'said together' }, by),
+      saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'b', howItWent: 'h', teamNotes: 'said together', notes: 'needs a ride' }, by),
     ).resolves.toBeUndefined();
+    const saved = await getDocs(reviewNotesQuery(db, 'fall-2026'));
+    expect(saved.docs.find((d) => d.id === 'c-mine')?.data().notes).toBe('needs a ride');
   });
 
   // ── Team prayer is per person: the contact's flag is written, not deleted ──

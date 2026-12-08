@@ -1164,11 +1164,12 @@ service cloud.firestore {
 
     match /semester_reviews/{termId}/notes/{contactId} {
       function isValidReviewNote(data) {
-        return data.keys().hasOnly(['burden', 'howItWent', 'teamNotes', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+        return data.keys().hasOnly(['burden', 'howItWent', 'teamNotes', 'notes', 'updatedAt', 'updatedBy', 'updatedByName']) &&
                data.keys().hasAll(['burden', 'howItWent', 'updatedAt', 'updatedBy']) &&
                data.burden is string && data.burden.size() <= 4000 &&
                data.howItWent is string && data.howItWent.size() <= 4000 &&
                (!('teamNotes' in data) || (data.teamNotes is string && data.teamNotes.size() <= 4000)) &&
+               (!('notes' in data) || (data.notes is string && data.notes.size() <= 4000)) &&
                data.updatedAt == request.time &&
                data.updatedBy == request.auth.uid &&
                (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
