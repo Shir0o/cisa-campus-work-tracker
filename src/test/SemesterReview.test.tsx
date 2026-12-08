@@ -473,4 +473,106 @@ describe('Semester review page', () => {
       ),
     );
   });
+
+  it('presents one section at a time from Present, opening on the section the page is on (#2138)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+
+    const present = screen.getByTestId('semester-present');
+    // The section the page had open, at the meeting's type size.
+    expect(within(present).getByRole('heading', { name: 'Campus' })).toBeInTheDocument();
+    expect(within(present).getByTestId('semester-section-campus')).toBeInTheDocument();
+    // Every section in the stepper, with the written ones marked.
+    const stepper = within(present).getByRole('navigation', { name: 'Go to a section' });
+    expect(
+      within(stepper)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual([
+      'Numbers Written',
+      'Students Nothing written yet',
+      'Not on the list Written',
+      'Coordination Written',
+      'Campus Written',
+      'Trainees Nothing written yet',
+      'Church life Nothing written yet',
+      'Community saints Nothing written yet',
+      'Miscellaneous Nothing written yet',
+      'Report Nothing written yet',
+    ]);
+    expect(within(stepper).getByRole('button', { name: /^Campus/ })).toHaveAttribute('aria-current', 'page');
+    expect(within(present).getByTestId('semester-present-progress')).toHaveTextContent('Section 5 of 10');
+  });
+
+  it('steps sections with the footer and the arrow keys, but not while typing in a notes box (#2138)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    const present = () => screen.getByTestId('semester-present');
+
+    // The footer moves forward and back.
+    fireEvent.click(within(present()).getByRole('button', { name: 'Next' }));
+    expect(within(present()).getByRole('heading', { name: 'Students' })).toBeInTheDocument();
+    fireEvent.click(within(present()).getByRole('button', { name: 'Previous' }));
+    expect(within(present()).getByRole('heading', { name: 'This semester in numbers' })).toBeInTheDocument();
+
+    // The left and right arrow keys step too.
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(within(present()).getByRole('heading', { name: 'Students' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(within(present()).getByRole('heading', { name: 'This semester in numbers' })).toBeInTheDocument();
+
+    // Stepping with the arrows while typing in a notes box would jump under
+    // the team's hands, so the box keeps the keys.
+    fireEvent.click(within(present()).getByRole('button', { name: 'Next' }));
+    const students = within(present()).getByTestId('semester-section-students');
+    // Any notes box counts; the first student's will do.
+    const box = within(students).getAllByPlaceholderText("How last semester's burden went")[0];
+    fireEvent.keyDown(box, { key: 'ArrowRight' });
+    expect(within(present()).getByRole('heading', { name: 'Students' })).toBeInTheDocument();
+  });
+
+  it('Esc and Exit return the page to the section Present opened on (#2138)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByTestId('semester-present')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('semester-present')).toBeNull();
+    // Back on Campus, not on the section the meeting ended on.
+    expect(within(rail()).getByRole('button', { name: /^Campus/ })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('semester-pane-campus')).not.toHaveAttribute('hidden');
+
+    // Exit does the same from the footer.
+    openSection('Miscellaneous');
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    fireEvent.click(within(screen.getByTestId('semester-present')).getByRole('button', { name: 'Exit' }));
+    expect(screen.queryByTestId('semester-present')).toBeNull();
+    expect(within(rail()).getByRole('button', { name: /^Miscellaneous/ })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('folds last term\'s notes in the meeting (#2138)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Miscellaneous');
+    // Design A shows last term's notes open beside the facts.
+    expect(screen.getByTestId('semester-last-misc')).toHaveTextContent('Spring trip and newsletter');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    const last = within(screen.getByTestId('semester-present')).getByTestId('semester-last-misc');
+    expect(last).toHaveTextContent('Spring trip and newsletter');
+    expect(last).toBeInstanceOf(HTMLDetailsElement);
+    expect(last).not.toHaveAttribute('open');
+    // The meeting reads; it does not start this term from last term's notes.
+    expect(within(last).queryByRole('button', { name: 'Start from these' })).toBeNull();
+  });
 });
