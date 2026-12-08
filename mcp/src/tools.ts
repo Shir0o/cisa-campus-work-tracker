@@ -604,6 +604,18 @@ const createContact: ToolDef = {
   },
 };
 
+// A hand correction of an activity stamp: a day or ISO datetime, or '' to clear it.
+const ActivityStamp = z
+  .string()
+  .trim()
+  .max(64)
+  .refine(
+    (value) => value === '' || (DATE_PATTERN.test(value.slice(0, 10)) && Number.isFinite(Date.parse(value))),
+    'Use YYYY-MM-DD or an ISO datetime, or an empty string to clear.'
+  );
+
+const ACTIVITY_STAMP_FIELDS = ['lastSeen', 'lastContactedDate', 'reachedAt'] as const;
+
 const UpdateContactInput = z.object({
   contactId: z.string().trim().min(1),
   name: z.string().trim().min(1).max(128).optional(),
@@ -629,6 +641,13 @@ const UpdateContactInput = z.object({
     .optional()
     .describe('Firebase uids of the teammates who have taken them on. visibleTo is recomputed from every tie.'),
   teamPrayer: z.boolean().optional().describe('Whether the team carries this person on "On our hearts".'),
+  lastSeen: ActivityStamp.optional().describe(
+    'Correct when they were last seen (YYYY-MM-DD or ISO). Interactions and attendance set this; use it only to fix a wrong stamp. Empty string clears it.'
+  ),
+  lastContactedDate: ActivityStamp.optional().describe(
+    'Correct when they were last reached (the app\'s "last reached"). Empty string clears it.'
+  ),
+  reachedAt: ActivityStamp.optional().describe('Correct the reachedAt stamp. Empty string clears it.'),
   updatedById: z.string().trim().max(128).optional(),
   updatedByName: z.string().trim().max(128).optional(),
 });
@@ -638,7 +657,9 @@ const updateContact: ToolDef = {
   title: 'Update a person',
   description:
     'Update fields on an existing person. Only the fields you pass change; an empty string or empty ' +
-    'tag list clears a text field or tags. Writes an mcp_audit_logs entry.',
+    'tag list clears a text field or tags. lastSeen, lastContactedDate and reachedAt hand-correct ' +
+    'the activity stamps (an empty string clears one); the audit entry keeps their old values. ' +
+    'Writes an mcp_audit_logs entry.',
   inputSchema: UpdateContactInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   async run(ctx, args) {
@@ -662,18 +683,27 @@ const updateContact: ToolDef = {
     if (input.inChurchLife !== undefined) patch.inChurchLife = input.inChurchLife;
     if (input.isStudent !== undefined) patch.isStudent = input.isStudent;
     applyProfileFields(patch, input);
+    for (const field of ACTIVITY_STAMP_FIELDS) {
+      const value = input[field];
+      if (value !== undefined) patch[field] = value === '' ? null : value;
+    }
 
     const changed = Object.keys(patch);
+    const stampsChanged = ACTIVITY_STAMP_FIELDS.filter((field) => field in patch);
     if (changed.length > 0) {
       patch.updatedAt = new Date().toISOString();
       if (input.updatedById) patch.updatedBy = input.updatedById;
       if (input.updatedByName) patch.updatedByName = input.updatedByName;
     }
 
+    let before: Record<string, unknown> | undefined;
     const merged = await ctx.backend.runTransaction(async (tx) => {
       const current = await tx.get(`contacts/${input.contactId}`);
       if (!current) throw new Error(`No contact with id "${input.contactId}".`);
       if (patch.carers !== undefined) patch.visibleTo = visibleToOf({ ...current.data, ...patch });
+      if (stampsChanged.length > 0) {
+        before = Object.fromEntries(stampsChanged.map((field) => [field, current.data[field] ?? null]));
+      }
       if (changed.length > 0) tx.update(`contacts/${input.contactId}`, patch);
       return { ...current.data, ...patch };
     });
@@ -684,7 +714,10 @@ const updateContact: ToolDef = {
       targetType: 'contact',
       targetId: input.contactId,
       summary: changed.length ? `Updated ${changed.join(', ')}` : 'No fields changed',
-      changes: Object.fromEntries(changed.map((key) => [key, patch[key]])),
+      changes: {
+        ...Object.fromEntries(changed.map((key) => [key, patch[key]])),
+        ...(before ? { before } : {}),
+      },
     });
 
     return json({
