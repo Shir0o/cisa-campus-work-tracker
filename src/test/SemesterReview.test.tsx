@@ -25,8 +25,10 @@ vi.mock('../lib/announcements', () => ({
 }));
 
 vi.mock('../lib/data/board', () => ({ boardDocsQuery: vi.fn(() => ({})) }));
+/** What the standalone editor hands the page; stubbed as a textarea below. */
+type SectionSaver = { (md: string): Promise<void> };
 vi.mock('../components/semesterReview/SectionNotesEditor', () => ({
-  default: ({ value, onSave, testId }: { value: string; onSave: (md: string) => Promise<void>; testId?: string }) => (
+  default: ({ value, onSave, testId }: { value: string; onSave: SectionSaver; testId?: string }) => (
     <textarea data-testid={testId} defaultValue={value} onBlur={(e) => void onSave(e.target.value)} />
   ),
 }));

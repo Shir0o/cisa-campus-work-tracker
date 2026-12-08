@@ -22,6 +22,11 @@ const editorMarkdown = (ed: Editor): string =>
 
 const SAVE_DELAY = 1200;
 
+/** Writes a section's Markdown; the page owns where it goes. */
+export interface SaveNotes {
+  (markdown: string): Promise<void>;
+}
+
 function ToolBtn({
   onClick,
   on,
@@ -60,7 +65,7 @@ export default function SectionNotesEditor({
 }: {
   /** The saved Markdown for this term's section. */
   value: string;
-  onSave: (markdown: string) => Promise<void>;
+  onSave: SaveNotes;
   placeholder: string;
   /** What the editor writes: the section's name, for the toolbar's controls. */
   label: string;
