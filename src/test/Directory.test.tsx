@@ -874,7 +874,7 @@ describe('Directory', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/directory/combine-contacts');
   });
 
-  it('gives a Full-timer the Trainees by step tab beside Everyone', async () => {
+  it('keeps Trainees by step as its own page, not a People tab', async () => {
     (useAuth as any).mockReturnValue({
       user: { uid: 'u-admin', displayName: 'Admin User' },
       role: 'admin',
@@ -882,8 +882,8 @@ describe('Directory', () => {
     });
     render(<Directory />);
     await waitFor(() => expect(screen.getByText('Alice Johnson')).toBeInTheDocument());
-    expect(screen.getByRole('link', { name: 'Trainees by step' })).toHaveAttribute('href', '/directory/trainees');
-    expect(screen.getByRole('link', { name: 'Everyone' })).toHaveAttribute('href', '/directory');
+    expect(screen.queryByRole('link', { name: 'Trainees by step' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Everyone' })).toBeNull();
   });
 
   it('does not render Combine contacts button for non-admin', async () => {

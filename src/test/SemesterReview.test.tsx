@@ -243,7 +243,7 @@ describe('Semester review page', () => {
     await screen.findByText('Sam Rivera');
     const note = screen.getByTestId('semester-moved-note');
     expect(within(note).getByRole('link', { name: 'Coordination notes' })).toHaveAttribute('href', '/coordination');
-    expect(within(note).getByRole('link', { name: 'Trainees by step' })).toHaveAttribute('href', '/directory/trainees');
+    expect(within(note).getByRole('link', { name: 'Trainees by step' })).toHaveAttribute('href', '/trainees');
     expect(screen.queryByTestId('semester-section-campus')).toBeNull();
   });
 });

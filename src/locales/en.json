@@ -600,9 +600,7 @@
     "kind_our_own": "Our own",
     "kind_local_saints": "Local saints",
     "cancel": "Cancel",
-    "not_yet_placed": "Not yet placed",
-    "tab_everyone": "Everyone",
-    "tab_trainees": "Trainees by step"
+    "not_yet_placed": "Not yet placed"
   },
   "myDay": {
     "good_morning": "Good morning, {name}.",
@@ -2296,13 +2294,11 @@
   },
   "trainees_by_step": {
     "load_label": "the trainee counts",
-    "view": "View",
-    "by_pair": "By pair",
-    "by_trainee": "By trainee",
+    "title": "Trainees by step",
+    "subtitle": "Each trainee, the people they founded, and the step each person needs next.",
     "window": "When",
     "this_term": "This term",
     "all_time": "All time",
-    "unit_pairs": "pairs",
     "unit_trainees": "trainees",
     "tile_found": "People found",
     "tile_found_note_term": "by {n} {unit} this term",
@@ -2318,10 +2314,8 @@
     "quiet_list": "Quiet 30+ days",
     "needs_next_only": "Needs next step only · {n}",
     "showing": "Showing {shown} of {total} {unit}",
-    "pair_col": "Pair",
     "trainee_col": "Trainee",
     "guidance_col": "Next for them",
-    "no_pairs": "No pairs this term. Pairs are set in Settings.",
     "no_trainees": "No trainees on the team yet.",
     "row_people": "{n} people",
     "row_quiet": "{n} quiet",
@@ -2329,7 +2323,6 @@
     "flowing": "Reached every step",
     "unplaced": "Not on a step yet",
     "nobody_yet": "Nobody found yet",
-    "all_pairs": "All pairs",
     "all_trainees": "All trainees",
     "totals_note": "{n} people",
     "nobody_here": "Nobody here yet.",
@@ -2337,5 +2330,17 @@
     "no_contact": "No contact logged",
     "quiet_tag": "quiet",
     "tap_hint": "Tap any number in the table to see who."
+  },
+  "stage_board": {
+    "load_label": "the stage board",
+    "title": "Stage board",
+    "subtitle": "Everyone in the journey, grouped by the step they are on. Drag a card to move them.",
+    "search": "Search people",
+    "add_person": "Add someone",
+    "add_to_stage": "Add to {stage}",
+    "unassigned": "Unassigned",
+    "empty_column": "Drop someone here",
+    "last_contact": "Last connected {date}",
+    "no_contact": "No contact logged"
   }
 }

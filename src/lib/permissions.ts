@@ -44,6 +44,8 @@ export const OWNER_VIEW_ROLES: OwnerViewRoleOption[] = [
 export const ROUTE_MIN_ROLE: Record<string, AppRole> = {
   '/': 'manager',
   '/directory': 'manager',
+  '/board/stages': 'admin',
+  '/trainees': 'admin',
   // Looking back is the whole team's record — every visit, note quote and
   // prayer burden in one stream — so it stays Full-timer-only. A Trainee takes
   // the allowlist path below and is not on it, so this entry is not what stops
@@ -117,6 +119,8 @@ export function navExternalFor(role: AppRole | string | null): ExternalNavItem[]
 export const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Home', minRole: 'manager' },
   { href: '/directory', label: 'People', minRole: 'manager' },
+  { href: '/board/stages', label: 'Stage board', minRole: 'admin' },
+  { href: '/trainees', label: 'Trainees by step', minRole: 'admin' },
   { href: '/history', label: 'Looking back', minRole: 'manager' },
   { href: '/semester-review', label: 'Semester review', minRole: 'admin' },
   { href: '/attendance', label: 'Gatherings', minRole: 'manager' },
@@ -229,7 +233,7 @@ export function moreNavFor(role: AppRole | string | null): NavItem[] {
 // test in src/test/permissions.test.tsx guards against drift.
 const NAV_GROUPS: Record<NavGroupLabel, string[]> = {
   Today: ['/', '/coordination', '/ask', '/around', '/feedback'],
-  People: ['/directory', '/history', '/semester-review'],
+  People: ['/directory', '/board/stages', '/trainees', '/history', '/semester-review'],
   Gatherings: ['/attendance', '/bible-study'],
   Prayer: ['/prayer', '/answered'],
 };
