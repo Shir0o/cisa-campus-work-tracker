@@ -1862,7 +1862,8 @@ const createGathering: ToolDef = {
     'Add one gathering: an occasion of a Rhythm (for a week it has no occasion yet) or a one-off, in the ' +
     'app\'s shape. A Rhythm occasion is refused when that Rhythm already has one that day. A date past ' +
     'the Rhythm\'s term end moves the term end to it and also adds the Rhythm\'s weeks in between that ' +
-    'have no occasion yet (listed in weeksFilled), so the Rhythm has no gap. Mark who came with ' +
+    'have no occasion yet (listed in weeksFilled), so the Rhythm has no gap. The Rhythm\'s order numbers ' +
+    'are kept in date order. Mark who came with ' +
     'set_gathering_attendance. ' +
     'Writes an mcp_audit_logs entry.',
   inputSchema: CreateGatheringInput.shape,
@@ -1915,6 +1916,7 @@ const createGathering: ToolDef = {
         tx.update(`rhythms/${input.rhythmId}`, { termEnd: termEndMovedTo });
       });
     }
+    if (input.rhythmId) await renumberRhythmOccasions(ctx.backend, input.rhythmId);
 
     await appendAudit(ctx.backend, ctx, {
       tool: 'create_gathering',
@@ -1930,12 +1932,44 @@ const createGathering: ToolDef = {
     return json({
       ok: true,
       gatheringId,
-      gathering: normalizeGathering({ id: gatheringId, data: doc }),
+      gathering: normalizeGathering({ id: gatheringId, data: (await ctx.backend.getDoc(`events/${gatheringId}`))?.data ?? doc }),
       termEndMovedTo,
       weeksFilled,
     });
   },
 };
+
+/** Hands a Rhythm's existing `order` values back out in date order, so the
+ *  numbers read in sequence after a week was added out of turn. Keeps the
+ *  same set of numbers, so other gatherings' order is untouched. Only `order`
+ *  changes. Returns the occasions whose number moved. */
+async function renumberRhythmOccasions(
+  backend: FirestoreBackend,
+  rhythmId: string
+): Promise<Array<{ gatheringId: string; date: string; from: number; to: number }>> {
+  const ids = (await backend.listCollection('events', { limit: MAX_SCAN }))
+    .filter((event) => asString(event.data.rhythmId) === rhythmId)
+    .map((event) => event.id);
+  return backend.runTransaction(async (tx) => {
+    const occasions: Array<{ id: string; date: string; order: number }> = [];
+    for (const id of ids) {
+      const current = await tx.get(`events/${id}`);
+      if (current) occasions.push({ id, date: dayOf(current.data.date), order: Number(current.data.order ?? 0) });
+    }
+    const numbers = occasions.map((occasion) => occasion.order).sort((left, right) => left - right);
+    const byDate = [...occasions].sort(
+      (left, right) => left.date.localeCompare(right.date) || left.order - right.order
+    );
+    const moved: Array<{ gatheringId: string; date: string; from: number; to: number }> = [];
+    byDate.forEach((occasion, index) => {
+      const to = numbers[index]!;
+      if (occasion.order === to) return;
+      tx.update(`events/${occasion.id}`, { order: to });
+      moved.push({ gatheringId: occasion.id, date: occasion.date, from: occasion.order, to });
+    });
+    return moved;
+  });
+}
 
 const UpdateGatheringInput = z.object({
   gatheringId: z.string().trim().min(1),
@@ -1980,6 +2014,35 @@ const updateGathering: ToolDef = {
     });
 
     return json({ ok: true, gatheringId: input.gatheringId, gathering: normalizeGathering({ id: input.gatheringId, data: merged }) });
+  },
+};
+
+const RenumberRhythmInput = z.object({
+  rhythmId: z.string().trim().min(1).describe('The Rhythm whose occasions to renumber.'),
+});
+
+const renumberRhythm: ToolDef = {
+  name: 'renumber_rhythm',
+  title: 'Renumber a Rhythm\'s weeks',
+  description:
+    'Put a Rhythm\'s occasion order numbers back in date order, reusing the numbers it already has. ' +
+    'Only `order` changes; attendance, rosters and dates stay as they are. Returns the occasions whose ' +
+    'number moved. Writes an mcp_audit_logs entry.',
+  inputSchema: RenumberRhythmInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = RenumberRhythmInput.parse(args);
+    if (!(await ctx.backend.getDoc(`rhythms/${input.rhythmId}`))) throw new Error(`No Rhythm with id "${input.rhythmId}".`);
+    const renumbered = await renumberRhythmOccasions(ctx.backend, input.rhythmId);
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'renumber_rhythm',
+      action: 'update',
+      targetType: 'rhythm',
+      targetId: input.rhythmId,
+      summary: renumbered.length ? `Renumbered ${renumbered.length} occasion(s) in date order` : 'Already in date order',
+      changes: { renumbered },
+    });
+    return json({ ok: true, rhythmId: input.rhythmId, renumbered });
   },
 };
 
@@ -2617,6 +2680,7 @@ export const TOOLS: readonly ToolDef[] = [
   getGathering,
   createGathering,
   updateGathering,
+  renumberRhythm,
   setGatheringAttendance,
   deleteGathering,
   listPrayers,

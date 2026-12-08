@@ -1059,6 +1059,59 @@ describe('gathering writes', () => {
     expect(res.body).toMatchObject({ termEndMovedTo: null, weeksFilled: [] });
   });
 
+  it('keeps a Rhythm\'s order in date order when a missing week is added inside the term', async () => {
+    const { backend, rhythmId, occasionId } = await seed();
+    const res = await call(backend, 'create_gathering', { rhythmId, date: '2026-10-21' });
+    expect((await backend.getDoc(`events/${res.body.gatheringId}`))?.data.order).toBe(9);
+    expect((await backend.getDoc(`events/${occasionId}`))?.data.order).toBe(10);
+  });
+
+  it('renumber_rhythm puts a Rhythm\'s order back in date order and touches nothing else', async () => {
+    const backend = new MemoryBackend();
+    const rhythmId = await backend.addDoc('rhythms', {
+      name: 'Bible Study',
+      cadence: { type: 'weekly', days: [3] },
+      roster: [],
+      termStart: '2026-11-04',
+      termEnd: '2026-12-02',
+    });
+    const attendance = { present: ['a'], absent: [] };
+    const ids: Record<string, string> = {};
+    for (const [date, order] of [
+      ['2026-11-04', 10],
+      ['2026-12-02', 11],
+      ['2026-11-11', 12],
+      ['2026-11-18', 13],
+      ['2026-11-25', 14],
+    ] as const) {
+      ids[date] = await backend.addDoc('events', { name: 'Bible Study', date, order, rhythmId, attendance });
+    }
+    const other = await backend.addDoc('events', { name: 'Dinner', date: '2026-11-05', order: 99 });
+
+    const res = await call(backend, 'renumber_rhythm', { rhythmId });
+    expect(res.body.renumbered).toEqual([
+      { gatheringId: ids['2026-11-11'], date: '2026-11-11', from: 12, to: 11 },
+      { gatheringId: ids['2026-11-18'], date: '2026-11-18', from: 13, to: 12 },
+      { gatheringId: ids['2026-11-25'], date: '2026-11-25', from: 14, to: 13 },
+      { gatheringId: ids['2026-12-02'], date: '2026-12-02', from: 11, to: 14 },
+    ]);
+    for (const [date, order] of [
+      ['2026-11-04', 10],
+      ['2026-11-11', 11],
+      ['2026-11-18', 12],
+      ['2026-11-25', 13],
+      ['2026-12-02', 14],
+    ] as const) {
+      expect((await backend.getDoc(`events/${ids[date]}`))?.data).toMatchObject({ order, attendance });
+    }
+    expect((await backend.getDoc(`events/${other}`))?.data.order).toBe(99);
+    expect((await audits(backend)).map((entry) => entry.data.tool)).toEqual(['renumber_rhythm']);
+
+    const again = await call(backend, 'renumber_rhythm', { rhythmId });
+    expect(again.body.renumbered).toEqual([]);
+    await expect(call(backend, 'renumber_rhythm', { rhythmId: 'nope' })).rejects.toThrow(/No Rhythm/);
+  });
+
   it('needs a name for a one-off', async () => {
     const { backend } = await seed();
     await expect(call(backend, 'create_gathering', { date: '2026-11-04' })).rejects.toThrow(/name/);
