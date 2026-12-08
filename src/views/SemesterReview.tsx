@@ -20,6 +20,7 @@ import {
   termId,
   termLabel,
   termTag,
+  termWindow,
   type ReviewNote,
   type ReviewStats,
   type SemesterReview as Review,
@@ -34,18 +35,25 @@ import {
   moveContactCarer,
   saveReviewList,
   saveReviewNote,
+  saveReviewSection,
   subscribeReviewList,
   subscribeReviewNotes,
   subscribeReviewSections,
   type ReviewData,
   type ReviewList,
+  type SectionNotes,
 } from '../lib/data/semesterReview';
 import {
+  buildInsights,
   buildSectionFacts,
   fullReviewMarkdown,
+  isSectionKey,
   SECTION_KEYS,
+  type BurdenRow,
+  type Insight,
   type SectionKey,
 } from '../lib/semesterReviewSections';
+import { insightDetailKind, insightSentence, isPinned, pinnedSentences, togglePin } from '../lib/semesterReviewInsights';
 import {
   normalizeName,
   pastReviewNotes,
@@ -55,6 +63,7 @@ import {
 } from '../lib/semesterReviewSources';
 import ReviewDetail, { KIND_KEY, type DetailPerson, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
 import ReviewSection from '../components/semesterReview/ReviewSection';
+import InsightCard from '../components/semesterReview/InsightCard';
 
 // Semester review (Full-timers only): how the semester went with the
 // students, from the tracker's own record, with a burden and a "how it went"
@@ -138,7 +147,7 @@ export default function SemesterReview() {
   const [listFor, setListFor] = useState<{ termId: string; list: ReviewList } | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
-  const [sections, setSections] = useState<Record<string, Partial<Record<SectionKey, string>>>>({});
+  const [sections, setSections] = useState<Record<string, Partial<Record<SectionKey, SectionNotes>>>>({});
   const [boardPages, setBoardPages] = useState<BoardDoc[]>([]);
   const [adding, setAdding] = useState(false);
   const [adminFilter, setAdminFilter] = useState('all');
@@ -350,6 +359,18 @@ export default function SemesterReview() {
   );
 
   // The numbers the doc's other sections are about, from the same review data.
+  // The burdens the team writes for a term are carried by the next term's
+  // review, so they are read back here as facts rather than as notes.
+  const burdensOf = useCallback(
+    (written: Record<string, ReviewNote> | undefined): BurdenRow[] =>
+      Object.entries(written ?? {}).flatMap(([id, note]) => {
+        const burden = note.burden?.trim();
+        if (!burden) return [];
+        return [{ id, name: data?.contacts.find((c) => c.id === id)?.name ?? id, section: 'students' as const, burden }];
+      }),
+    [data],
+  );
+
   const facts = useMemo(() => {
     if (!data || !review) return null;
     return buildSectionFacts({
@@ -362,15 +383,46 @@ export default function SemesterReview() {
       trainees: traineeUsers,
       nameByUid,
       studentIds: listedIds,
+      burdens: burdensOf(notes),
     });
-  }, [data, review, term, traineeUsers, nameByUid, listedIds]);
+  }, [data, review, term, traineeUsers, nameByUid, listedIds, notes, burdensOf]);
+
+  // The term before, on the same data: the insights that compare two terms need
+  // its numbers, and the burden check reads the burdens written then. The
+  // students' list is this term's (the last term's figures do not use it).
+  const lastFacts = useMemo(() => {
+    if (!data) return null;
+    return buildSectionFacts({
+      window: termWindow(lastTerm),
+      term: termLabel(lastTerm),
+      contacts: data.contacts,
+      interactions: data.interactions,
+      gatherings: data.gatherings,
+      rhythms: data.rhythms,
+      trainees: traineeUsers,
+      nameByUid,
+      studentIds: listedIds,
+      burdens: burdensOf(pastNotes[lastTermKey]),
+    });
+  }, [data, lastTerm, lastTermKey, traineeUsers, nameByUid, listedIds, pastNotes, burdensOf]);
+
+  const insights = useMemo(() => (facts ? buildInsights(facts, lastFacts) : []), [facts, lastFacts]);
+  // The three that lead the page: the list is already ranked by size of change.
+  const topInsights = insights.slice(0, 3);
 
   const freeze = async () => {
     if (!review || !user) return;
     setFreezeState('working');
     try {
       const md = facts
-        ? fullReviewMarkdown(review, notes, facts, sectionNotes, (key) => t(key))
+        ? fullReviewMarkdown(
+            review,
+            notes,
+            facts,
+            notesBySection(),
+            (key) => t(key),
+            pinnedBySection(),
+          )
         : reviewMarkdown(review, notes, (key) => t(key));
       const title = fill(t('semester_review.board_title'), { term: termLabel(term) });
       const docId = await freezeReviewToBoard(db, { date: today, title, md }, { uid: user.uid, name: effectiveUserName });
@@ -414,7 +466,73 @@ export default function SemesterReview() {
   );
 
   const showDetail = (content: ReviewDetailContent) => setDetail(content);
-  // The doc's other sections, each with its numbers and its team notes.
+
+  // One section's notes and pins, as the page last read them.
+  const sectionDoc = (key: SectionKey): SectionNotes => sectionNotes[key] ?? { notes: '', pins: [] };
+  const draftOf = <T,>(make: (key: SectionKey) => T) =>
+    Object.fromEntries(SECTION_KEYS.map((key) => [key, make(key)])) as Partial<Record<SectionKey, T>>;
+  const notesBySection = () => draftOf((key) => sectionDoc(key).notes);
+  // The Board page is a snapshot: each pin freezes as the sentence it reads
+  // now, so the frozen text never changes after the review is frozen.
+  const pinnedBySection = () => draftOf((key) => pinnedSentences(sectionDoc(key).pins, insights, t));
+
+  // The page's own alert if a pin's save fails; a section's card shows its own.
+  const [pinsFailed, setPinsFailed] = useState(false);
+  // A pin writes the section it belongs to, not the one on screen: the top
+  // three lead the page across sections. The card offers Pin or Unpin by
+  // whether the insight is already in that section, so one toggle serves both.
+  const setPinned = async (insight: Insight) => {
+    const key = isSectionKey(insight.section) ? insight.section : null;
+    if (!by || !key) return;
+    setPinsFailed(false);
+    try {
+      await saveReviewSection(
+        db,
+        id,
+        key,
+        { notes: sectionDoc(key).notes, pins: togglePin(sectionDoc(key).pins, insight.id) },
+        by,
+      );
+    } catch (e) {
+      setPinsFailed(true);
+      throw e;
+    }
+  };
+  const pinInsight = (insight: Insight) => setPinned(insight);
+  const unpinInsight = (insight: Insight) => setPinned(insight);
+
+  // The rows behind an insight, in the detail panel it belongs in: a meeting
+  // insight opens its meetings, a people insight its people, a share the
+  // contacts it is a share of.
+  const showInsight = useCallback(
+    (insight: Insight) => {
+      if (!facts) return;
+      const title = insightSentence(insight, t);
+      const subtitle = termLabel(term);
+      const ids = new Set(insight.evidence);
+      const kind = insightDetailKind(insight);
+      if (kind === 'meetings') {
+        const meetings = facts.meetings
+          .flatMap((meeting) => meeting.meetings)
+          .filter((day) => day.ids.some((gatheringId) => ids.has(gatheringId)));
+        setDetail({ kind: 'meetings', title, subtitle, meetings });
+        return;
+      }
+      if (kind === 'people') {
+        const people = describePeople(facts.people.filter((person) => ids.has(person.id)).map(({ id: personId, name }) => ({ id: personId, name })));
+        setDetail({ kind: 'people', title, subtitle, people });
+        return;
+      }
+      const items =
+        insight.section === 'trainees'
+          ? facts.trainees.filter((row) => ids.has(row.uid)).flatMap((row) => row.items)
+          : facts.communityItems.filter((item) => ids.has(item.contactId));
+      setDetail({ kind: 'contacts', title, subtitle, items });
+    },
+    [facts, t, term, describePeople],
+  );
+
+  // The doc's other sections, each with its numbers, insights and team notes.
   // Meeting mode folds last term's notes away until the team opens them.
   const section = (key: SectionKey, foldLast = false) =>
     review && facts ? (
@@ -424,10 +542,15 @@ export default function SemesterReview() {
         term={term}
         lastTerm={lastTerm}
         facts={facts}
-        notes={sectionNotes[key]}
-        lastNotes={sections[lastTermKey]?.[key]}
+        notes={sectionNotes[key]?.notes}
+        pins={sectionNotes[key]?.pins ?? []}
+        insights={insights.filter((insight) => insight.section === key)}
+        lastNotes={sections[lastTermKey]?.[key]?.notes}
         by={by}
         onShow={showDetail}
+        onShowInsight={showInsight}
+        onPin={pinInsight}
+        onUnpin={unpinInsight}
         foldLast={foldLast}
       />
     ) : null;
@@ -455,7 +578,7 @@ export default function SemesterReview() {
     notOnList: Boolean(review),
   } as Record<Position, boolean>;
   for (const key of SECTION_KEYS) {
-    writtenStates[key] = Boolean(sectionNotes[key]?.trim());
+    writtenStates[key] = Boolean(sectionNotes[key]?.notes.trim());
   }
   const writtenCount = POSITIONS.filter((position) => writtenStates[position]).length;
 
@@ -511,6 +634,34 @@ export default function SemesterReview() {
           ].join(' · ')}
         </p>
       </div>
+      {topInsights.length > 0 && (
+        <div className="mb-4" data-testid="semester-top-insights">
+          <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+            {t('semester_review.insights_top_heading')}
+          </h3>
+          <div className="grid gap-2 md:grid-cols-3">
+            {topInsights.map((insight) => {
+              const key = isSectionKey(insight.section) ? insight.section : null;
+              return (
+                <InsightCard
+                  key={insight.id}
+                  insight={insight}
+                  canPin={Boolean(key)}
+                  pinned={key ? isPinned(sectionDoc(key).pins, insight.id) : false}
+                  onShow={() => showInsight(insight)}
+                  onPin={() => void pinInsight(insight).catch(() => undefined)}
+                  onUnpin={() => void unpinInsight(insight).catch(() => undefined)}
+                />
+              );
+            })}
+          </div>
+          {pinsFailed && (
+            <p className="mt-2 text-[11px] text-error" role="alert">
+              {t('semester_review.save_failed')}
+            </p>
+          )}
+        </div>
+      )}
       {review && before && <StatCards review={review} before={before} term={term} onShow={showDetail} describe={describePeople} />}
       {review && before && (
         <p className="text-sm text-on-surface-variant mb-2" data-testid="semester-report">

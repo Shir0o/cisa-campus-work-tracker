@@ -21,6 +21,7 @@ import {
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../../types';
 import type { ReviewNote } from '../semesterReview';
 import { isSectionKey, type SectionKey } from '../semesterReviewSections';
+import { INSIGHT_PIN_MAX } from '../semesterReviewInsights';
 import { visibleToOf } from '../contactTies';
 
 /** The most a section's notes may hold; the rules allow the same. Markdown from
@@ -195,20 +196,34 @@ export async function saveReviewList(
   });
 }
 
+/** One section's notes for a term: the team's Markdown, and the ids of the
+ *  insights pinned to it. A pin is an id, not text, so the page can render the
+ *  insight's sentence as it stands today. */
+export interface SectionNotes {
+  notes: string;
+  pins: string[];
+}
+
 /** The team's notes on the doc's other sections for one term, keyed by section,
- *  live. Each is Markdown from the rich-text editor. */
+ *  live. Each is Markdown from the rich-text editor, with the insights the team
+ *  pinned to it. */
 export function subscribeReviewSections(
   database: Firestore,
   termId: string,
-  cb: (sections: Partial<Record<SectionKey, string>>) => void,
+  cb: (sections: Partial<Record<SectionKey, SectionNotes>>) => void,
   onError?: (e: unknown) => void,
 ): () => void {
   return onSnapshot(
     collection(database, 'semester_reviews', termId, 'sections'),
     (snap) => {
-      const sections: Partial<Record<SectionKey, string>> = {};
+      const sections: Partial<Record<SectionKey, SectionNotes>> = {};
       for (const d of snap.docs) {
-        if (isSectionKey(d.id)) sections[d.id] = String(d.data().notes ?? '');
+        if (!isSectionKey(d.id)) continue;
+        const data = d.data();
+        sections[d.id] = {
+          notes: String(data.notes ?? ''),
+          pins: Array.isArray(data.pins) ? data.pins.filter((pin: unknown): pin is string => typeof pin === 'string') : [],
+        };
       }
       cb(sections);
     },
@@ -220,11 +235,12 @@ export async function saveReviewSection(
   database: Firestore,
   termId: string,
   key: SectionKey,
-  notes: string,
+  section: { notes: string; pins: readonly string[] },
   by: { uid: string; name?: string | null },
 ): Promise<void> {
   await setDoc(doc(database, 'semester_reviews', termId, 'sections', key), {
-    notes: notes.slice(0, SECTION_NOTES_MAX),
+    notes: section.notes.slice(0, SECTION_NOTES_MAX),
+    pins: [...new Set(section.pins)].slice(0, INSIGHT_PIN_MAX),
     updatedAt: serverTimestamp(),
     updatedBy: by.uid,
     ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),

@@ -531,12 +531,13 @@ export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | nul
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** The sections as Board markdown, each under its own heading: the numbers the
- *  app has, then the team's notes. */
+ *  app has, the insights the team pinned to the notes, then the notes. */
 export function sectionMarkdown(
   key: SectionKey,
   facts: SectionFacts,
   notes: string | undefined,
   t: (key: string) => string,
+  pinned: readonly string[] = [],
 ): string[] {
   const fill = (k: string, values: Record<string, string | number>) =>
     Object.entries(values).reduce((out, [n, v]) => out.split(`{${n}}`).join(String(v)), t(k));
@@ -566,7 +567,12 @@ export function sectionMarkdown(
       add(fill('semester_review.community_line', { name: r.name, n: r.contacts, by: r.by.join(', ') || '-' }));
     }
   }
-  if (lines.length > 2) lines.push('');
+  if (lines.length > 2 || pinned.length > 0) {
+    // A pinned insight freezes as the sentence it read when the review was
+    // frozen, beside the numbers it came from.
+    for (const sentence of pinned) add(sentence);
+    lines.push('');
+  }
   const text = notes?.trim();
   if (text) lines.push(text, '');
   return lines;
@@ -580,15 +586,16 @@ export function fullReviewMarkdown(
   facts: SectionFacts,
   sectionNotes: Partial<Record<SectionKey, string>>,
   t: (key: string) => string,
+  pinned: Partial<Record<SectionKey, readonly string[]>> = {},
 ): string {
   const [title, ...students] = reviewMarkdown(review, studentNotes, t).trimEnd().split('\n');
   const lines = [title, ''];
-  lines.push(...sectionMarkdown('coordination', facts, sectionNotes.coordination, t));
+  lines.push(...sectionMarkdown('coordination', facts, sectionNotes.coordination, t, pinned.coordination));
   lines.push(`## ${t('semester_review.students')}`);
   lines.push(...students.map((line) => (line.startsWith('## ') ? `#${line}` : line)), '');
   for (const key of SECTION_KEYS) {
     if (key === 'coordination') continue;
-    lines.push(...sectionMarkdown(key, facts, sectionNotes[key], t));
+    lines.push(...sectionMarkdown(key, facts, sectionNotes[key], t, pinned[key]));
   }
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`;
 }

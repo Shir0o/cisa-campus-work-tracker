@@ -1,17 +1,22 @@
 import React from 'react';
+import { X } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { useLanguage } from '../LanguageProvider';
 import { saveReviewSection } from '../../lib/data/semesterReview';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
-import type { MeetingArea, SectionFacts, SectionKey } from '../../lib/semesterReviewSections';
+import { insightSentence } from '../../lib/semesterReviewInsights';
+import type { Insight, MeetingArea, SectionFacts, SectionKey } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
+import InsightCard from './InsightCard';
 import SectionNotesEditor from './SectionNotesEditor';
 
 // One section of the review doc after the students. The main column is the
-// team's notes; the facts column holds what the app already knows for the
-// section and the term before's notes, to read beside or start from. The Board
-// page a review freezes into is written from the same numbers and notes.
+// team's notes, with the insights the numbers hold above them and the ones the
+// team pinned to the notes as live chips; the facts column holds what the app
+// already knows for the section and the term before's notes, to read beside or
+// start from. The Board page a review freezes into is written from the same
+// numbers, pins and notes.
 
 type By = { uid: string; name: string | null } | null;
 
@@ -24,9 +29,14 @@ export default function ReviewSection({
   lastTerm,
   facts,
   notes,
+  pins,
+  insights,
   lastNotes,
   by,
   onShow,
+  onShowInsight,
+  onPin,
+  onUnpin,
   foldLast = false,
 }: {
   sectionKey: SectionKey;
@@ -34,9 +44,16 @@ export default function ReviewSection({
   lastTerm: Term;
   facts: SectionFacts;
   notes: string | undefined;
+  /** The ids of the insights pinned to this section's notes. */
+  pins: readonly string[];
+  /** The insights this section's numbers hold, strongest first. */
+  insights: readonly Insight[];
   lastNotes: string | undefined;
   by: By;
   onShow: (detail: ReviewDetailContent) => void;
+  onShowInsight: (insight: Insight) => void;
+  onPin: (insight: Insight) => Promise<void>;
+  onUnpin: (insight: Insight) => Promise<void>;
   /** Meeting mode folds last term's notes away until the team opens them. */
   foldLast?: boolean;
 }) {
@@ -45,6 +62,8 @@ export default function ReviewSection({
   // The last term's notes can sit beside the editor instead of in the facts
   // column, for reading one against the other.
   const [sideBySide, setSideBySide] = React.useState(false);
+  const [pinState, setPinState] = React.useState<'idle' | 'failed'>('idle');
+  const pinned = insights.filter((insight) => pins.includes(insight.id));
 
   const weekday = (day: number) =>
     new Date(Date.UTC(2026, 0, 4 + day)).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' });
@@ -144,7 +163,18 @@ export default function ReviewSection({
   const last = lastNotes?.trim();
   const lastTitle = fill(t('semester_review.section_last'), { term: termLabel(lastTerm) });
   const save = (markdown: string) =>
-    by ? saveReviewSection(db, termId(term), sectionKey, markdown, by) : Promise.resolve();
+    by ? saveReviewSection(db, termId(term), sectionKey, { notes: markdown, pins }, by) : Promise.resolve();
+  // A pin is the other half of the same section doc, so it writes the notes as
+  // they stand: the document is never left with one without the other.
+  const setPin = async (insight: Insight, pin: boolean) => {
+    if (!by) return;
+    setPinState('idle');
+    try {
+      await (pin ? onPin(insight) : onUnpin(insight));
+    } catch {
+      setPinState('failed');
+    }
+  };
   const [seedState, setSeedState] = React.useState<'idle' | 'failed'>('idle');
   const startFromLast = async () => {
     if (!last) return;
@@ -167,7 +197,54 @@ export default function ReviewSection({
       </h2>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
         <div className="min-w-0">
+          {insights.length > 0 && (
+            <div className="mb-4" data-testid={`semester-insights-${sectionKey}`}>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+                {t('semester_review.insights_heading')}
+              </p>
+              <div className="space-y-2">
+                {insights.map((insight) => (
+                  <InsightCard
+                    key={insight.id}
+                    insight={insight}
+                    pinned={pins.includes(insight.id)}
+                    onShow={() => onShowInsight(insight)}
+                    onPin={() => void setPin(insight, true)}
+                    onUnpin={() => void setPin(insight, false)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+          {pinState === 'failed' && (
+            <p className="mb-2 text-[11px] text-error" role="alert">
+              {t('semester_review.save_failed')}
+            </p>
+          )}
           <span className="block text-xs font-medium text-on-surface-variant mb-1">{t('semester_review.section_notes')}</span>
+          {pinned.length > 0 && (
+            <ul className="mb-2 flex flex-wrap gap-1.5" data-testid={`semester-pins-${sectionKey}`} aria-label={t('semester_review.insights_pinned_heading')}>
+              {pinned.map((insight) => {
+                const sentence = insightSentence(insight, t);
+                return (
+                  <li
+                    key={insight.id}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-variant px-2.5 py-1 text-[12px] text-on-surface"
+                  >
+                    <span className="truncate">{sentence}</span>
+                    <button
+                      type="button"
+                      onClick={() => void setPin(insight, false)}
+                      aria-label={`${t('semester_review.insight_unpin')}: ${sentence}`}
+                      className="shrink-0 rounded-full p-0.5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface print:hidden"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <div className={cn('gap-4', sideBySide && last && 'grid xl:grid-cols-2')}>
             <SectionNotesEditor
               value={notes ?? ''}

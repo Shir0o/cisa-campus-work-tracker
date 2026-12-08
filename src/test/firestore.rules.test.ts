@@ -2733,6 +2733,29 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(getDoc(doc(trainee, 'semester_reviews', 'fall-2026', 'sections', 'campus')));
       await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026', 'sections', 'campus'), section('manager1')));
     });
+
+    it('SR8: a pinned insight is a list of ids on the section, and only that (#2140)', async () => {
+      await seedRoles();
+      const admin = getFirestore({ uid: 'admin1' });
+      const ref = doc(admin, 'semester_reviews', 'fall-2026', 'sections', 'campus');
+      const pinned = (pins: unknown) => ({
+        notes: '## Campus',
+        pins,
+        updatedAt: serverTimestamp(),
+        updatedBy: 'admin1',
+      });
+      const ids = ['change:campus:Bible Study', 'trend:campus:Singing'];
+      await assertSucceeds(setDoc(ref, pinned(ids)));
+      await assertSucceeds(getDoc(ref));
+      await assertSucceeds(setDoc(ref, pinned([])));
+      // Over the cap the page stops at, not a list at all, or a field the
+      // section does not have.
+      await assertFails(setDoc(ref, pinned(Array.from({ length: 13 }, (_, i) => `pin-${i}`))));
+      await assertFails(setDoc(ref, pinned('change:campus:Bible Study')));
+      await assertFails(setDoc(ref, { ...pinned(ids), unpinned: ['x'] }));
+      const trainee = getFirestore({ uid: 'manager1' });
+      await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026', 'sections', 'campus'), pinned(ids)));
+    });
   });
 
   describe('Tasks (team to-dos)', () => {

@@ -1075,3 +1075,122 @@ test.describe('Full-timer journey — Visits reads the interaction log', () => {
     await expect(picker.getByRole('button', { name: /Held Burden/ })).toHaveCount(0);
   });
 });
+
+/**
+ * #2140: the semester review shows each section's top insights as cards, and
+ * Pin to notes puts a live chip into that section's notes. The chip is the
+ * insight's id on the section doc, so it reads whatever the data says now;
+ * freezing writes its sentence as plain text (asserted in the unit suite).
+ *
+ * The term the review opens on rolls forward on its own, so the seed places
+ * its gatherings relative to the current term's window: a Bible study that
+ * drew a crowd before midterms and nearly nobody after, which the review must
+ * read as the section's strongest insight.
+ */
+test.describe('Full-timer journey — semester review insight chips (#2140)', () => {
+  const TERM = (() => {
+    const now = new Date();
+    const month = now.getUTCMonth() + 1;
+    const year = now.getUTCFullYear();
+    return month >= 8 ? { season: 'Fall', year } : { season: 'Spring', year };
+  })();
+  const WINDOW =
+    TERM.season === 'Fall'
+      ? { start: `${TERM.year}-08-01`, end: `${TERM.year}-12-31` }
+      : { start: `${TERM.year}-01-01`, end: `${TERM.year}-05-31` };
+  const TAG = `${TERM.season} ${TERM.year}`;
+  const at = (days: number) =>
+    new Date(Date.parse(`${WINDOW.start}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+  const MID = Math.floor(
+    (Date.parse(`${WINDOW.end}T00:00:00Z`) - Date.parse(`${WINDOW.start}T00:00:00Z`)) / 2 / 86400000,
+  );
+  const EARLY = [at(30), at(37)];
+  const LATE = [at(MID + 15), at(MID + 22)];
+  const CROWD = ['e2e-sem-s1', 'e2e-sem-s2', ...Array.from({ length: 18 }, (_, i) => `e2e-sem-guest-${i + 1}`)];
+  const THIN = ['e2e-sem-s1', 'e2e-sem-s2'];
+
+  async function seedSemesterInsights() {
+    if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
+    const db = adminFS();
+    const person = (name: string, extra: Record<string, unknown> = {}) => ({
+      name,
+      stage: 'First Contact',
+      tags: [TAG],
+      location: '',
+      email: '',
+      phone: '',
+      lastSeen: '',
+      initials: '',
+      carers: [],
+      ...extra,
+    });
+    await Promise.all([
+      db.doc('rhythms/e2e-bs-rhythm').set({
+        name: 'Bible Study',
+        cadence: { type: 'weekly', days: [2] },
+        location: 'Library',
+        roster: [],
+      }),
+      db.doc('contacts/e2e-sem-s1').set(person('Sem Sam', { isStudent: true })),
+      db.doc('contacts/e2e-sem-s2').set(person('Sem Tia', { isStudent: true })),
+      db.doc('contacts/e2e-sem-s3').set(person('Sem Ola', { isStudent: true, inChurchLife: true })),
+      ...EARLY.flatMap((day, k) => [
+        db.doc(`contacts/e2e-sem-s1/interactions/e2e-sem-i1-${k}`).set({
+          dateTime: `${day}T10:00:00`,
+          type: 'meeting',
+          userId: 'e2e-seed',
+        }),
+        db.doc(`contacts/e2e-sem-s2/interactions/e2e-sem-i2-${k}`).set({
+          dateTime: `${day}T10:00:00`,
+          type: 'meeting',
+          userId: 'e2e-seed',
+        }),
+      ]),
+      db.doc('contacts/e2e-sem-s3/interactions/e2e-sem-i3').set({
+        dateTime: `${EARLY[0]}T10:00:00`,
+        type: 'meeting',
+        userId: 'e2e-seed',
+      }),
+      ...EARLY.map((day, k) =>
+        db.doc(`events/e2e-bs-g${k + 1}`).set({
+          name: 'Bible Study',
+          rhythmId: 'e2e-bs-rhythm',
+          date: day,
+          attendance: { present: CROWD, absent: [] },
+        }),
+      ),
+      ...LATE.map((day, k) =>
+        db.doc(`events/e2e-bs-g${k + 3}`).set({
+          name: 'Bible Study',
+          rhythmId: 'e2e-bs-rhythm',
+          date: day,
+          attendance: { present: THIN, absent: [] },
+        }),
+      ),
+    ]);
+  }
+
+  test('a Full-timer pins an insight and sees the live chip in that section\'s notes (#2140)', async ({ page }) => {
+    await seedSemesterInsights();
+    await signInAs(page, 'fulltimer');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+
+    // The Campus section holds the review's insight cards. The seed makes the
+    // term's strongest change the Bible study that emptied out after midterms,
+    // so its card reads the fall from the packed evenings to the thin ones.
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Campus/ }).click();
+    const card = page.getByTestId('semester-insights-campus').getByTestId('semester-insight-trend:campus:Bible Study');
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await expect(card).toContainText('Bible Study attendance');
+
+    // Pin it, and the chip appears in the section's notes with the sentence.
+    const pin = card.getByRole('button', { name: /^Pin to notes/ });
+    const sentence = ((await pin.getAttribute('aria-label')) ?? '').replace(/^Pin to notes: /, '');
+    expect(sentence, 'the pin button names the sentence it pins').toBeTruthy();
+    await pin.click();
+    await expect(page.getByTestId('semester-pins-campus').getByText(sentence)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
+  });
+});
