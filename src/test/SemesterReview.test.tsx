@@ -102,7 +102,10 @@ vi.mock('../lib/data/semesterReview', () => ({
   }),
   subscribeReviewSections: vi.fn((_db, termKey: string, cb) => {
     const now = termForDay(todayISO());
-    cb(termKey === `${now.season}-${now.year}` ? { coordination: 'Plan Mondays', campus: 'Singing grew' } : {});
+    const last = previousTerm(now);
+    if (termKey === `${now.season}-${now.year}`) cb({ coordination: 'Plan Mondays', campus: 'Singing grew' });
+    else if (termKey === `${last.season}-${last.year}`) cb({ misc: 'Spring trip and newsletter' });
+    else cb({});
     return () => {};
   }),
   saveReviewSection: (...args: unknown[]) => saveReviewSection(...args),
@@ -128,6 +131,13 @@ async function findStudent(name: string) {
   });
 }
 
+/** The review's own rail: every section, one at a time. */
+const rail = () => screen.getByRole('navigation', { name: 'Sections' });
+
+function openSection(name: string) {
+  fireEvent.click(within(rail()).getByRole('button', { name: new RegExp(`^${name}`) }));
+}
+
 describe('Semester review page', () => {
   beforeEach(() => {
     saveReviewNote.mockClear();
@@ -138,16 +148,84 @@ describe('Semester review page', () => {
     notesCallback = null;
   });
 
-  it('shows the numbers and every Full-timer\'s students without opening anything', async () => {
+  it('opens on the numbers, with the students one rail click away', async () => {
     renderPage();
 
-    expect(await screen.findByText('Sam Rivera')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'This semester in numbers' })).toBeInTheDocument();
     // Everyone reached counts, the Trainee's student too.
     expect(within(screen.getByTestId('semester-stat-reached')).getByText('2')).toBeInTheDocument();
+    // The students are not on the page until their section is opened.
+    expect(screen.queryByRole('heading', { name: 'Students' })).toBeNull();
+
+    openSection('Students');
+    expect(screen.getByRole('heading', { name: 'Students' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kevin' })).toBeInTheDocument();
     expect(screen.getByText('Ola Penn')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open all' })).toBeNull();
     expect(screen.queryByTestId('semester-student-line')).toBeNull();
+  });
+
+  it('lists every section in doc order, with the written ones marked and counted', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    const names = within(rail())
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    expect(names).toEqual([
+      'Numbers Written',
+      'Students Nothing written yet',
+      'Not on the list Written',
+      'Coordination Written',
+      'Campus Written',
+      'Trainees Nothing written yet',
+      'Church life Nothing written yet',
+      'Community saints Nothing written yet',
+      'Miscellaneous Nothing written yet',
+      'Report Nothing written yet',
+    ]);
+    expect(screen.getByTestId('semester-written-count')).toHaveTextContent('4 of 10 sections written');
+  });
+
+  it('walks between sections with Previous and Next, and by the rail', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('heading', { name: 'Students' })).toBeInTheDocument();
+    expect(within(rail()).getByRole('button', { name: /^Students/ })).toHaveAttribute('aria-current', 'page');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(screen.getByRole('heading', { name: 'This semester in numbers' })).toBeInTheDocument();
+
+    openSection('Report');
+    expect(screen.getByRole('heading', { name: 'Report' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  });
+
+  it('keeps every section in the page for printing', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    // One pane per section, all in the document; only the open one shows on
+    // screen, and every pane prints.
+    for (const position of [
+      'numbers',
+      'students',
+      'notOnList',
+      'coordination',
+      'campus',
+      'trainees',
+      'churchLife',
+      'community',
+      'misc',
+      'report',
+    ]) {
+      expect(screen.getByTestId(`semester-pane-${position}`)).toHaveClass('print:block!');
+    }
+    expect(screen.getByTestId('semester-pane-numbers')).not.toHaveAttribute('hidden');
+    expect(screen.getByTestId('semester-pane-campus')).toHaveAttribute('hidden');
   });
 
   it('shows the report numbers worked out from the app\'s own data', async () => {
@@ -165,6 +243,7 @@ describe('Semester review page', () => {
 
   it('shows every group and every student card at once', async () => {
     renderPage();
+    openSection('Students');
 
     expect(await screen.findByText('Sam Rivera')).toBeInTheDocument();
     const kevin = screen.getAllByTestId('semester-group').find((el) => el.textContent?.includes('Kevin'))!;
@@ -175,6 +254,7 @@ describe('Semester review page', () => {
 
   it('filters the student groups by Full-timer without touching saved notes', async () => {
     renderPage();
+    openSection('Students');
     await screen.findByText('Sam Rivera');
 
     fireEvent.click(screen.getByRole('button', { name: 'Kevin' }));
@@ -190,6 +270,7 @@ describe('Semester review page', () => {
 
   it('folds and unfolds each Full-timer card', async () => {
     renderPage();
+    openSection('Students');
     await screen.findByText('Sam Rivera');
     const header = screen.getByRole('button', { name: /Kevin.*1 of 1 written/ });
     expect(header).toHaveAttribute('aria-expanded', 'true');
@@ -214,6 +295,7 @@ describe('Semester review page', () => {
 
   it('moves a student to another Full-timer from their card', async () => {
     renderPage();
+    openSection('Students');
     const sam = await findStudent('Sam Rivera');
     fireEvent.click(within(sam).getByRole('combobox', { name: 'Move Sam Rivera to another Full-timer' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Tony' }));
@@ -230,6 +312,7 @@ describe('Semester review page', () => {
 
   it('saves an edited note when the box loses focus', async () => {
     renderPage();
+    openSection('Students');
     const sam = await findStudent('Sam Rivera');
     expect(await within(sam).findByDisplayValue('Read John')).toBeInTheDocument();
     const box = within(sam).getByPlaceholderText("How last semester's burden went");
@@ -268,6 +351,7 @@ describe('Semester review page', () => {
 
   it('lists only Full-timers\' students, with no one yet as its own group, and the rest off the list', async () => {
     renderPage();
+    openSection('Students');
     await screen.findByText('Ola Penn');
     expect(screen.getByRole('heading', { name: 'Not helped by anyone yet' })).toBeInTheDocument();
     // Reached only by a Trainee: off the list, but offered to add.
@@ -280,6 +364,7 @@ describe('Semester review page', () => {
 
   it('brings in each student\'s history by itself: the app\'s notes, then the Board\'s review pages', async () => {
     renderPage();
+    openSection('Students');
     const sam = await findStudent('Sam Rivera');
     expect(within(within(sam).getByTestId('semester-history')).getByText('Come to Bible study')).toBeInTheDocument();
     expect(within(sam).getByTestId('semester-history')).toHaveTextContent('this app');
@@ -301,6 +386,7 @@ describe('Semester review page', () => {
 
   it('adds a student from the Students header, and takes one off', async () => {
     renderPage();
+    openSection('Students');
     await screen.findByText('Sam Rivera');
     fireEvent.click(screen.getByRole('button', { name: 'Add student' }));
     fireEvent.change(screen.getByLabelText('Search people by name'), { target: { value: 'uma' } });
@@ -337,15 +423,16 @@ describe('Semester review page', () => {
     expect(within(note).getByRole('link', { name: 'Trainees by step' })).toHaveAttribute('href', '/trainees');
   });
 
-  it('brings back the review doc\'s sections, with their notes saved as Markdown', async () => {
+  it('shows each section\'s facts beside its notes, and saves the notes as Markdown', async () => {
     renderPage();
-    await screen.findByText('Sam Rivera');
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
 
-    for (const key of ['coordination', 'campus', 'trainees', 'churchLife', 'community', 'misc', 'report']) {
-      expect(screen.getByTestId(`semester-section-${key}`)).toBeInTheDocument();
-    }
-    // The numbers the app has, and this term's saved notes.
-    expect(screen.getByTestId('semester-section-coordination')).toHaveTextContent('Bible Study');
+    openSection('Coordination');
+    expect(screen.getByRole('heading', { name: 'Coordination' })).toBeInTheDocument();
+    // What the app knows, in the facts column, beside the team's notes.
+    expect(screen.getByTestId('semester-facts-coordination')).toHaveTextContent('Bible Study');
+
+    openSection('Campus');
     expect(screen.getByTestId('semester-section-campus')).toHaveTextContent('Singing grew');
 
     const box = screen.getByTestId('semester-editor-campus');
@@ -357,6 +444,31 @@ describe('Semester review page', () => {
         expect.any(String),
         'campus',
         '- **Gospel night** grew',
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+  });
+
+  it('offers last term\'s notes beside the editor, or to start this term from them', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Miscellaneous');
+    const last = screen.getByTestId('semester-last-misc');
+    expect(last).toHaveTextContent('Spring trip and newsletter');
+
+    const sideBySide = within(last).getByRole('button', { name: 'Read side by side' });
+    fireEvent.click(sideBySide);
+    expect(sideBySide).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('semester-last-beside-misc')).toHaveTextContent('Spring trip and newsletter');
+
+    fireEvent.click(within(last).getByRole('button', { name: 'Start from these' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenCalledWith(
+        {},
+        expect.any(String),
+        'misc',
+        'Spring trip and newsletter',
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
