@@ -400,3 +400,54 @@ describe('buildSemesterReview — the walkthrough list', () => {
     expect(md).toContain('- semester_review.team_notes: Ask about transfer');
   });
 });
+
+describe('buildSemesterReview — the report numbers', () => {
+  it('splits Bible study by the day it meets: meetings, different people, about how many each time', () => {
+    const rhythms = [{ id: 'r-wed', name: 'Wednesday Bible study' }, { id: 'r-thu', name: 'Thursday Bible study' }] as Rhythm[];
+    const gatherings = [
+      gathering('w1', '2026-09-02', ['a', 'b'], { rhythmId: 'r-wed' }),
+      gathering('w2', '2026-09-09', ['a', 'b', 'c', 'd'], { rhythmId: 'r-wed' }),
+      gathering('t1', '2026-09-03', ['c'], { rhythmId: 'r-thu' }),
+      gathering('t-untaken', '2026-09-10', [], { rhythmId: 'r-thu', attendance: undefined }),
+    ];
+    const { bibleStudy } = buildSemesterReview(input({ gatherings, rhythms }));
+    expect(bibleStudy.byDay).toEqual([
+      { weekday: 3, meetings: 2, attendees: 4, averagePerMeeting: 3 },
+      { weekday: 4, meetings: 1, attendees: 1, averagePerMeeting: 1 },
+    ]);
+  });
+
+  it('counts the team prayer list as it stands: brothers, sisters, unmarked, in the church life or newer', () => {
+    const contacts = [
+      contact('a', { name: 'Ada', teamPrayer: true, gender: 'F', inChurchLife: true }),
+      contact('b', { name: 'Ben', teamPrayer: true, gender: 'Male' }),
+      contact('c', { name: 'Cy', teamPrayer: true, inChurchLife: true }),
+      contact('d', { name: 'Di', teamPrayer: true, gender: 'f', prayerListRemoved: { at: '2026-11-01', by: 'u-kevin' } }),
+      contact('e', { name: 'Ed', gender: 'm' }),
+    ];
+    const { prayerList } = buildSemesterReview(input({ contacts }));
+    expect(prayerList).toEqual({
+      total: 3,
+      brothers: 1,
+      sisters: 1,
+      unmarked: 1,
+      inChurchLife: 2,
+      newer: 1,
+      people: [
+        { id: 'a', name: 'Ada' },
+        { id: 'b', name: 'Ben' },
+        { id: 'c', name: 'Cy' },
+      ],
+    });
+  });
+
+  it('writes the prayer list and each day of Bible study into the frozen page', () => {
+    const rhythms = [{ id: 'r-wed', name: 'Wednesday Bible study' }] as Rhythm[];
+    const contacts = [contact('a', { name: 'Ada', teamPrayer: true, gender: 'F' })];
+    const gatherings = [gathering('w1', '2026-09-02', ['a'], { rhythmId: 'r-wed' })];
+    const review = buildSemesterReview(input({ contacts, gatherings, rhythms }));
+    const md = reviewMarkdown(review, {}, (k) => k);
+    expect(md).toContain('- semester_review.report_prayer: 1');
+    expect(md).toContain('- semester_review.report_bible_study_day: 1 · 1');
+  });
+});

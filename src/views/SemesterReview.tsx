@@ -464,7 +464,7 @@ export default function SemesterReview() {
               </p>
             </div>
             <StatCards review={review} before={before} term={term} onShow={showDetail} describe={describePeople} />
-            <p className="text-sm text-on-surface-variant mb-6" data-testid="semester-report">
+            <p className="text-sm text-on-surface-variant mb-2" data-testid="semester-report">
               <span className="font-medium text-on-surface">{t('semester_review.report_title')}: </span>
               {fill(t('semester_review.report_line'), {
                 students: review.report.students,
@@ -477,6 +477,7 @@ export default function SemesterReview() {
                 fullTimers: fullTimers.size,
               })}
             </p>
+            <ReportNumbers review={review} before={before} term={term} />
             <div className="grid gap-4 lg:grid-cols-3">
               <StepsChart review={review} term={term} onShow={showDetail} />
               <WeeklyChart review={review} onShow={showDetail} />
@@ -736,6 +737,43 @@ function StatCards({
         );
       })}
     </div>
+  );
+}
+
+/** The report's own measures, worked out from the app's data so they keep
+ *  themselves current: students contacted and consistent appointments beside
+ *  last term, Bible study for each day it meets, and the team prayer list as
+ *  it stands. */
+function ReportNumbers({ review, before, term }: { review: Review; before: ReviewStats; term: Term }) {
+  const { t } = useLanguage();
+  const last = termShort(previousTerm(term));
+  const { prayerList } = review;
+  const lines = [
+    fill(t('semester_review.report_students'), { n: review.stats.cohort, tag: termTag(term), last, m: before.cohort }),
+    fill(t('semester_review.report_appointments'), { n: review.stats.meetsInPerson, last, m: before.meetsInPerson }),
+    ...review.bibleStudy.byDay.map((day) =>
+      fill(t('semester_review.report_bible_study_line'), {
+        day: fill(t('semester_review.report_bible_study_day'), { day: t(`semester_review.weekday_${day.weekday}`) }),
+        meetings: day.meetings,
+        people: day.attendees,
+        avg: day.averagePerMeeting ?? 0,
+      }),
+    ),
+    fill(t('semester_review.report_prayer_line'), {
+      n: prayerList.total,
+      brothers: prayerList.brothers,
+      sisters: prayerList.sisters,
+      unmarked: prayerList.unmarked,
+      church: prayerList.inChurchLife,
+      newer: prayerList.newer,
+    }),
+  ];
+  return (
+    <ul className="text-sm text-on-surface-variant mb-6 list-disc pl-5 space-y-1" data-testid="semester-report-numbers">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
   );
 }
 

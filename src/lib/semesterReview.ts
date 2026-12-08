@@ -12,6 +12,7 @@
 // end; "quiet" is someone reached before with no contact for over 30 days.
 // Attendance is Bible study only, by the team's own rule.
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../types';
+import { isOnTeamPrayer } from './teamPrayer';
 
 export type TermSeason = 'spring' | 'fall';
 export interface Term {
@@ -194,6 +195,29 @@ export interface BibleStudyWeek {
   meetings: number;
 }
 
+/** One day's Bible study across the term, as the report gives it. */
+export interface BibleStudyDay {
+  /** 0 = Sunday … 6 = Saturday. */
+  weekday: number;
+  meetings: number;
+  /** Different people who came. */
+  attendees: number;
+  averagePerMeeting: number | null;
+}
+
+/** The team prayer list ("On our hearts") as it stands now; it keeps no
+ *  history, so it is the same whichever term is open. */
+export interface PrayerListCounts {
+  total: number;
+  brothers: number;
+  sisters: number;
+  /** Not marked brother or sister. */
+  unmarked: number;
+  inChurchLife: number;
+  newer: number;
+  people: PersonRef[];
+}
+
 export interface BibleStudyMeeting {
   date: string;
   present: PersonRef[];
@@ -254,9 +278,12 @@ export interface SemesterReview {
     averagePerMeeting: number | null;
     weeks: BibleStudyWeek[];
     list: BibleStudyMeeting[];
+    /** Each day it meets, Sunday first. */
+    byDay: BibleStudyDay[];
   };
   groups: ServingGroup[];
   report: ReportCounts;
+  prayerList: PrayerListCounts;
   /** Students left off because only someone other than a Full-timer serves
    *  them; a Full-timer can add any of them back by hand. */
   servedByOthers: PersonRef[];
@@ -523,6 +550,24 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
     }
   }
 
+  const byWeekday = new Map<number, { meetings: number; present: number; people: Set<string> }>();
+  for (const g of studies) {
+    const day = byWeekday.get(weekdayOf(g.date)) ?? { meetings: 0, present: 0, people: new Set<string>() };
+    const present = g.attendance?.present ?? [];
+    day.meetings++;
+    day.present += present.length;
+    present.forEach((id) => day.people.add(id));
+    byWeekday.set(weekdayOf(g.date), day);
+  }
+  const byDay: BibleStudyDay[] = [...byWeekday.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([weekday, day]) => ({
+      weekday,
+      meetings: day.meetings,
+      attendees: day.people.size,
+      averagePerMeeting: Math.round((day.present / day.meetings) * 10) / 10,
+    }));
+
   // ── Students, by who serves them ──
   const reachersByContact = contactsByReacher(input, end);
   const groupMap = new Map<string | null, StudentRow[]>();
@@ -596,6 +641,9 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   const nameOf = (id: string) => personName.get(id) ?? (id.startsWith('sheet:') ? id.slice(6) : '');
   const byNameRef = (a: PersonRef, b: PersonRef) => a.name.localeCompare(b.name);
   const gender = (c: Contact) => (c.gender ?? '').trim().toLowerCase();
+  const isBrother = (c: Contact) => ['m', 'male', 'brother'].includes(gender(c));
+  const isSister = (c: Contact) => ['f', 'female', 'sister'].includes(gender(c));
+  const praying = input.contacts.filter((c) => isOnTeamPrayer(c));
   return {
     term,
     window: { start, end },
@@ -613,15 +661,25 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
         date: g.date,
         present: (g.attendance?.present ?? []).map((id) => ({ id, name: nameOf(id) })).sort(byNameRef),
       })),
+      byDay,
     },
     groups,
     report: {
       students: listed.length,
-      brothers: listed.filter((c) => ['m', 'male', 'brother'].includes(gender(c))).length,
-      sisters: listed.filter((c) => ['f', 'female', 'sister'].includes(gender(c))).length,
+      brothers: listed.filter(isBrother).length,
+      sisters: listed.filter(isSister).length,
       inChurchLife: listed.filter((c) => c.inChurchLife === true).length,
       newer: listed.filter((c) => c.inChurchLife !== true).length,
       inPersonContacts: contactItems.filter((c) => c.kind === 'inPerson').length,
+    },
+    prayerList: {
+      total: praying.length,
+      brothers: praying.filter(isBrother).length,
+      sisters: praying.filter(isSister).length,
+      unmarked: praying.filter((c) => !isBrother(c) && !isSister(c)).length,
+      inChurchLife: praying.filter((c) => c.inChurchLife === true).length,
+      newer: praying.filter((c) => c.inChurchLife !== true).length,
+      people: praying.map((c) => ({ id: c.id, name: c.name })).sort(byNameRef),
     },
     servedByOthers: servedByOthers.sort(byNameRef),
     removed: removed.sort(byNameRef),
@@ -656,6 +714,11 @@ export function reviewMarkdown(
     `- ${t('semester_review.stat_quiet')}: ${stats.quiet}`,
     `- ${t('semester_review.stat_meets_in_person')}: ${stats.meetsInPerson}`,
     `- ${t('semester_review.bible_study')}: ${review.bibleStudy.meetings} · ${review.bibleStudy.attendees}`,
+    ...review.bibleStudy.byDay.map(
+      (day) =>
+        `- ${t('semester_review.report_bible_study_day').replace('{day}', t(`semester_review.weekday_${day.weekday}`))}: ${day.meetings} · ${day.attendees}`,
+    ),
+    `- ${t('semester_review.report_prayer')}: ${review.prayerList.total}`,
     '',
   ];
   for (const group of review.groups) {

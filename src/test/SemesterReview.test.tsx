@@ -58,9 +58,9 @@ vi.mock('../lib/data/semesterReview', () => ({
     const day = termWindow(termForDay(todayISO())).start;
     return {
       contacts: [
-        { id: 's1', name: 'Sam Rivera', stage: 'Regular', tags: [tag], isStudent: true, carers: ['u-kevin'] },
+        { id: 's1', name: 'Sam Rivera', stage: 'Regular', tags: [tag], isStudent: true, carers: ['u-kevin'], teamPrayer: true, gender: 'M' },
         { id: 's2', name: 'Tia Moss', stage: 'Regular', tags: [tag], isStudent: true },
-        { id: 's3', name: 'Ola Penn', stage: 'Regular', tags: [tag], isStudent: true },
+        { id: 's3', name: 'Ola Penn', stage: 'Regular', tags: [tag], isStudent: true, teamPrayer: true, inChurchLife: true },
         { id: 'p4', name: 'Uma Reyes', stage: '', tags: [], isStudent: false },
       ],
       interactions: [
@@ -133,6 +133,19 @@ describe('Semester review page', () => {
     expect(screen.getByText('Ola Penn')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open all' })).toBeNull();
     expect(screen.queryByTestId('semester-student-line')).toBeNull();
+  });
+
+  it('shows the report numbers worked out from the app\'s own data', async () => {
+    renderPage();
+
+    const numbers = await screen.findByTestId('semester-report-numbers');
+    const tag = termTag(termForDay(todayISO()));
+    expect(numbers).toHaveTextContent(`Students contacted: 3 tagged ${tag}`);
+    expect(numbers).toHaveTextContent('Consistent appointments: 0 met in person on 3 or more days');
+    expect(numbers).toHaveTextContent('Bible study: 1 meetings · 2 people · about 2 each time');
+    expect(numbers).toHaveTextContent(
+      'On the team prayer list now: 2 · 1 brothers, 0 sisters, 1 not marked · 1 in the church life, 1 newer',
+    );
   });
 
   it('shows every group and every student card at once', async () => {
