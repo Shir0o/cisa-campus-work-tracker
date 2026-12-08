@@ -127,12 +127,22 @@ describe('subscriptions', () => {
     expect(fs.snapshots[0].target).toEqual({ path: 'semester_reviews/fall-2026/sections' });
     fs.snapshots[0].next(
       snap([
-        { id: 'campus', data: { notes: '## Campus\n\nSinging grew' } },
+        { id: 'campus', data: { notes: '## Campus\n\nSinging grew', pins: ['change:campus:Bible Study'] } },
         { id: 'report', data: { notes: 'Sent' } },
         { id: 'gossip', data: { notes: 'no' } },
       ]),
     );
-    expect(cb).toHaveBeenCalledWith({ campus: '## Campus\n\nSinging grew', report: 'Sent' });
+    expect(cb).toHaveBeenCalledWith({
+      campus: { notes: '## Campus\n\nSinging grew', pins: ['change:campus:Bible Study'] },
+      report: { notes: 'Sent', pins: [] },
+    });
+  });
+
+  it('keeps only string pins in a section\'s notes', () => {
+    const cb = vi.fn();
+    subscribeReviewSections(db, 'fall-2026', cb);
+    fs.snapshots[0].next(snap([{ id: 'campus', data: { notes: 'x', pins: ['good', 3, null] } }]));
+    expect(cb).toHaveBeenCalledWith({ campus: { notes: 'x', pins: ['good'] } });
   });
 
   it('keeps only string ids in the hand-made list', () => {
@@ -172,15 +182,29 @@ describe('writes', () => {
     expect(fs.set[1].data.teamNotes).toBe('n');
   });
 
-  it('saves a section\'s Markdown with who wrote it, capped at the rules\' limit', async () => {
-    await saveReviewSection(db, 't', 'campus', '**Grew**', by);
+  it('saves a section\'s Markdown and its pinned insights, with who wrote it, capped at the rules\' limit', async () => {
+    await saveReviewSection(db, 't', 'campus', { notes: '**Grew**', pins: ['change:campus:Bible Study'] }, by);
     expect(fs.set[0]).toEqual({
       path: 'semester_reviews/t/sections/campus',
-      data: { notes: '**Grew**', updatedAt: 'ts', updatedBy: 'u1', updatedByName: 'Pat' },
+      data: {
+        notes: '**Grew**',
+        pins: ['change:campus:Bible Study'],
+        updatedAt: 'ts',
+        updatedBy: 'u1',
+        updatedByName: 'Pat',
+      },
     });
-    await saveReviewSection(db, 't', 'misc', 'x'.repeat(25000), { uid: 'u1' });
+    await saveReviewSection(db, 't', 'misc', { notes: 'x'.repeat(25000), pins: [] }, { uid: 'u1' });
     expect((fs.set[1].data.notes as string)).toHaveLength(20000);
     expect(fs.set[1].data).not.toHaveProperty('updatedByName');
+    await saveReviewSection(
+      db,
+      't',
+      'misc',
+      { notes: '', pins: Array.from({ length: 20 }, (_, i) => `pin-${i}`) },
+      { uid: 'u1' },
+    );
+    expect(fs.set[2].data.pins).toHaveLength(12);
   });
 
   it('freezes a page to the Board for the team', async () => {

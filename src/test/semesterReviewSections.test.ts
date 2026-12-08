@@ -383,3 +383,46 @@ describe('buildInsights', () => {
     expect([...counts.values()].every((n) => n <= 3)).toBe(true);
   });
 });
+
+describe('pinned insights on the frozen page (#2140)', () => {
+  const facts = buildSectionFacts(
+    input({
+      rhythms: [rhythm('r-bs', 'Bible Study', { location: 'Library' })],
+      gatherings: [meeting('g1', 'Bible Study', '2026-09-01', ['stu-a'], { rhythmId: 'r-bs' })],
+    }),
+  );
+  const sentence = 'Bible Study averaged 6 a meeting, up from 3 in Spring.';
+
+  it('writes a section\'s pinned insights beside its numbers, as plain sentences', () => {
+    expect(sectionMarkdown('campus', facts, 'Singing grew', t, [sentence])).toEqual([
+      '## Campus',
+      '',
+      '- Bible Study: 1 meetings, 1 different people, 1 a meeting',
+      `- ${sentence}`,
+      '',
+      'Singing grew',
+      '',
+    ]);
+  });
+
+  it('writes no pinned line for a section with nothing pinned', () => {
+    expect(sectionMarkdown('campus', facts, undefined, t, [])).not.toContain(`- ${sentence}`);
+  });
+
+  it('puts each section\'s pins on the whole review\'s page', () => {
+    const review = buildSemesterReview({
+      term: { season: 'fall', year: 2026 },
+      asOf: '2026-12-07',
+      contacts: [contact('stu-a', { name: 'Avery Stone', isStudent: true, tags: ['Fall 2026'], carers: ['u-ft'] })],
+      interactions: [touch('stu-a', '2026-09-02', 'u-ft')],
+      gatherings: [],
+      rhythms: [],
+      stages: [{ id: 's1', label: 'Regular', color: 'bg-board-slate', order: 0 }],
+      nameByUid: { 'u-ft': 'Morgan' },
+      fullTimers: new Set(['u-ft']),
+    } satisfies ReviewInput);
+    const md = fullReviewMarkdown(review, {}, facts, { campus: 'Singing grew' }, t, { campus: [sentence] });
+    expect(md).toContain(`- ${sentence}`);
+    expect(md).toContain('Singing grew');
+  });
+});

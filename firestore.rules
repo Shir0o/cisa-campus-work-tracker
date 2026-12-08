@@ -1186,9 +1186,12 @@ service cloud.firestore {
     // of the review.
     match /semester_reviews/{termId}/sections/{sectionKey} {
       function isValidReviewSection(data) {
-        return data.keys().hasOnly(['notes', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+        // `pins` stays optional so a client from before pins took part still
+        // writes its notes; when present it is the ids of the pinned insights.
+        return data.keys().hasOnly(['notes', 'pins', 'updatedAt', 'updatedBy', 'updatedByName']) &&
                data.keys().hasAll(['notes', 'updatedAt', 'updatedBy']) &&
                data.notes is string && data.notes.size() <= 20000 &&
+               (!('pins' in data) || (data.pins is list && data.pins.size() <= 12)) &&
                data.updatedAt == request.time &&
                data.updatedBy == request.auth.uid &&
                (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));

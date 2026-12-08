@@ -1,9 +1,11 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SemesterReview from '../views/SemesterReview';
 import { todayISO } from '../lib/board';
-import { termTag, termForDay, termWindow, termLabel, previousTerm } from '../lib/semesterReview';
+import { termId, termTag, termForDay, termWindow, termLabel, previousTerm } from '../lib/semesterReview';
+import type { SectionKey } from '../lib/semesterReviewSections';
+import type { SectionNotes } from '../lib/data/semesterReview';
 
 vi.mock('../lib/firebase', () => ({
   db: {},
@@ -59,37 +61,111 @@ const boardPages = [
 const freezeReviewToBoard = vi.fn().mockResolvedValue('page-1');
 let notesCallback: ((notes: Record<string, { burden: string; howItWent: string }>) => void) | null = null;
 
+// ── Swappable review data ──
+// The base fixture leaves the page with no insights, so the older tests read
+// exactly as they did; the insight tests (#2140) swap a richer term in.
+
+const nowTerm = termForDay(todayISO());
+const nowKey = termId(nowTerm);
+const lastKey = termId(previousTerm(nowTerm));
+const baseWindow = termWindow(nowTerm);
+// A day `days` into the term's window, so the fixtures hold for any season.
+const at = (days: number) =>
+  new Date(Date.parse(`${baseWindow.start}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+const baseTag = termTag(nowTerm);
+const baseDay = baseWindow.start;
+
+const baseDataset = {
+  contacts: [
+    { id: 's1', name: 'Sam Rivera', stage: 'Regular', tags: [baseTag], isStudent: true, carers: ['u-kevin'], teamPrayer: true, gender: 'M' },
+    { id: 's2', name: 'Tia Moss', stage: 'Regular', tags: [baseTag], isStudent: true },
+    { id: 's3', name: 'Ola Penn', stage: 'Regular', tags: [baseTag], isStudent: true, teamPrayer: true, inChurchLife: true },
+    { id: 'p4', name: 'Uma Reyes', stage: '', tags: [], isStudent: false },
+  ],
+  interactions: [
+    { id: 'i1', contactId: 's1', dateTime: `${baseDay}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
+    { id: 'i2', contactId: 's2', dateTime: `${baseDay}T11:00:00`, type: 'call', userId: 'u-trainee' },
+  ],
+  gatherings: [
+    { id: 'g1', name: 'Bible Study', date: baseDay, rhythmId: 'r-bs', attendance: { present: ['s1', 's3'], absent: [] } },
+    { id: 'g2', name: 'Hall cleaning', date: baseDay, attendance: { present: ['p4'], absent: [] } },
+  ],
+  rhythms: [{ id: 'r-bs', name: 'Bible Study', cadence: { type: 'weekly', days: [2] }, location: 'Library', roster: [] }],
+  stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
+};
+
+type ReviewDataset = typeof baseDataset | ReturnType<typeof insightDataset>;
+let reviewDataset: ReviewDataset = baseDataset;
+
+/** A term that gives the page real insights: a Bible study that was full in
+ *  one half of the term and thin in the other, and students the team stopped
+ *  reaching after midterms. */
+function insightDataset(direction: 'down' | 'up') {
+  const early = [at(30), at(37), at(44)];
+  const midIndex = Math.floor((Date.parse(`${baseWindow.end}T00:00:00Z`) - Date.parse(`${baseWindow.start}T00:00:00Z`)) / 2 / 86400000);
+  const late = [at(midIndex + 15), at(midIndex + 22)];
+  const full = ['e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7', 'e8'];
+  const thin = ['s1', 's3'];
+  const firstHalf = direction === 'down' ? full : thin;
+  const secondHalf = direction === 'down' ? thin : full;
+  const quietStudents = ['s1', 's2', 's5', 's6', 's7'];
+  const names: Record<string, string> = {
+    s1: 'Sam Rivera',
+    s2: 'Tia Moss',
+    s3: 'Ola Penn',
+    s5: 'Rae Knox',
+    s6: 'Ivy Lane',
+    s7: 'Jon Pace',
+    p4: 'Uma Reyes',
+  };
+  return {
+    contacts: [
+      ...['s1', 's2', 's3', 's5', 's6', 's7'].map((id) => ({
+        id,
+        name: names[id],
+        stage: 'Regular',
+        tags: [baseTag],
+        isStudent: true,
+        ...(id === 's3' ? { inChurchLife: true } : {}),
+      })),
+      { id: 'p4', name: names.p4, stage: '', tags: [], isStudent: false },
+    ],
+    interactions: [
+      ...quietStudents.flatMap((id, n) =>
+        early.map((day, k) => ({ id: `q-${id}-${k}`, contactId: id, dateTime: `${day}T10:00:0${n}`, type: 'meeting', userId: 'u-kevin' })),
+      ),
+      { id: 'q-s3', contactId: 's3', dateTime: `${early[0]}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
+      { id: 'q-p4', contactId: 'p4', dateTime: `${early[0]}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
+    ],
+    gatherings: [
+      { id: 'g1', name: 'Bible Study', date: early[0], rhythmId: 'r-bs', attendance: { present: firstHalf, absent: [] } },
+      { id: 'g2', name: 'Bible Study', date: early[1], rhythmId: 'r-bs', attendance: { present: firstHalf, absent: [] } },
+      { id: 'g3', name: 'Bible Study', date: late[0], rhythmId: 'r-bs', attendance: { present: secondHalf, absent: [] } },
+      { id: 'g4', name: 'Bible Study', date: late[1], rhythmId: 'r-bs', attendance: { present: secondHalf, absent: [] } },
+    ],
+    rhythms: [{ id: 'r-bs', name: 'Bible Study', cadence: { type: 'weekly', days: [2] }, location: 'Library', roster: [] }],
+    stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
+  };
+}
+
+// The team's section notes, live: a save reaches the page the way the
+// subscription would, so a pin shows up as its chip at once.
+const sectionListeners = new Map<string, (got: Partial<Record<SectionKey, SectionNotes>>) => void>();
+const sectionStore: Record<string, Partial<Record<SectionKey, SectionNotes>>> = {};
+const notesOf = (notes: string): SectionNotes => ({ notes, pins: [] });
+const defaultSections = (termKey: string): Partial<Record<SectionKey, SectionNotes>> => {
+  if (termKey === nowKey) return { coordination: notesOf('Plan Mondays'), campus: notesOf('Singing grew') };
+  if (termKey === lastKey) return { misc: notesOf('Spring trip and newsletter') };
+  return {};
+};
+
 vi.mock('../lib/data/semesterReview', () => ({
-  loadReviewData: vi.fn(async () => {
-    const tag = termTag(termForDay(todayISO()));
-    // The term's first day, so the contact falls in the window all year round.
-    const day = termWindow(termForDay(todayISO())).start;
-    return {
-      contacts: [
-        { id: 's1', name: 'Sam Rivera', stage: 'Regular', tags: [tag], isStudent: true, carers: ['u-kevin'], teamPrayer: true, gender: 'M' },
-        { id: 's2', name: 'Tia Moss', stage: 'Regular', tags: [tag], isStudent: true },
-        { id: 's3', name: 'Ola Penn', stage: 'Regular', tags: [tag], isStudent: true, teamPrayer: true, inChurchLife: true },
-        { id: 'p4', name: 'Uma Reyes', stage: '', tags: [], isStudent: false },
-      ],
-      interactions: [
-        { id: 'i1', contactId: 's1', dateTime: `${day}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
-        { id: 'i2', contactId: 's2', dateTime: `${day}T11:00:00`, type: 'call', userId: 'u-trainee' },
-      ],
-      gatherings: [
-        { id: 'g1', name: 'Bible Study', date: day, rhythmId: 'r-bs', attendance: { present: ['s1', 's3'], absent: [] } },
-        { id: 'g2', name: 'Hall cleaning', date: day, attendance: { present: ['p4'], absent: [] } },
-      ],
-      rhythms: [{ id: 'r-bs', name: 'Bible Study', cadence: { type: 'weekly', days: [2] }, location: 'Library', roster: [] }],
-      stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
-    };
-  }),
+  loadReviewData: vi.fn(async () => reviewDataset),
   subscribeReviewNotes: vi.fn((_db, termKey: string, cb) => {
-    const now = termForDay(todayISO());
-    const last = previousTerm(now);
-    if (termKey === `${now.season}-${now.year}`) {
+    if (termKey === nowKey) {
       notesCallback = cb;
       cb({ s1: { burden: 'Read John', howItWent: '', teamNotes: '' } });
-    } else if (termKey === `${last.season}-${last.year}`) {
+    } else if (termKey === lastKey) {
       cb({ s1: { burden: 'Come to Bible study', howItWent: '', teamNotes: '' } });
     } else {
       cb({});
@@ -101,14 +177,18 @@ vi.mock('../lib/data/semesterReview', () => ({
     return () => {};
   }),
   subscribeReviewSections: vi.fn((_db, termKey: string, cb) => {
-    const now = termForDay(todayISO());
-    const last = previousTerm(now);
-    if (termKey === `${now.season}-${now.year}`) cb({ coordination: 'Plan Mondays', campus: 'Singing grew' });
-    else if (termKey === `${last.season}-${last.year}`) cb({ misc: 'Spring trip and newsletter' });
-    else cb({});
-    return () => {};
+    sectionListeners.set(termKey, cb);
+    cb(sectionStore[termKey] ?? defaultSections(termKey));
+    return () => {
+      sectionListeners.delete(termKey);
+    };
   }),
-  saveReviewSection: (...args: unknown[]) => saveReviewSection(...args),
+  saveReviewSection: vi.fn(async (...args: unknown[]) => {
+    void saveReviewSection(...args);
+    const [, termKey, key, section] = args as [unknown, string, SectionKey, SectionNotes];
+    sectionStore[termKey] = { ...(sectionStore[termKey] ?? defaultSections(termKey)), [key]: section };
+    sectionListeners.get(termKey)?.({ ...sectionStore[termKey] });
+  }),
   saveReviewList: (...args: unknown[]) => saveReviewList(...args),
   saveReviewNote: (...args: unknown[]) => saveReviewNote(...args),
   moveContactCarer: (...args: unknown[]) => moveContactCarer(...(args as [unknown, unknown, string])),
@@ -146,6 +226,8 @@ describe('Semester review page', () => {
     moveContactCarer.mockClear();
     freezeReviewToBoard.mockClear();
     notesCallback = null;
+    // The live section-notes store is shared by every test in the file.
+    for (const key of Object.keys(sectionStore)) delete sectionStore[key];
   });
 
   it('opens on the numbers, with the students one rail click away', async () => {
@@ -443,7 +525,7 @@ describe('Semester review page', () => {
         {},
         expect.any(String),
         'campus',
-        '- **Gospel night** grew',
+        { notes: '- **Gospel night** grew', pins: [] },
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
@@ -468,7 +550,7 @@ describe('Semester review page', () => {
         {},
         expect.any(String),
         'misc',
-        'Spring trip and newsletter',
+        { notes: 'Spring trip and newsletter', pins: [] },
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
@@ -574,5 +656,120 @@ describe('Semester review page', () => {
     expect(last).not.toHaveAttribute('open');
     // The meeting reads; it does not start this term from last term's notes.
     expect(within(last).queryByRole('button', { name: 'Start from these' })).toBeNull();
+  });
+});
+
+describe('insight cards and live chips (#2140)', () => {
+  const TREND_ID = 'trend:campus:Bible Study';
+  const trendSentence = 'Bible Study attendance fell from 8 to 2 after midterms.';
+
+  beforeEach(() => {
+    for (const key of Object.keys(sectionStore)) delete sectionStore[key];
+    reviewDataset = insightDataset('down');
+    saveReviewSection.mockClear();
+    freezeReviewToBoard.mockClear();
+  });
+  afterEach(() => {
+    reviewDataset = baseDataset;
+  });
+
+  // The cards live in the top block and again in their section, so every
+  // lookup is scoped to the block it is about.
+  const topCard = (id: string) =>
+    within(screen.getByTestId('semester-top-insights')).getByTestId(`semester-insight-${id}`);
+  const campusCard = (id: string) =>
+    within(screen.getByTestId('semester-insights-campus')).getByTestId(`semester-insight-${id}`);
+
+  it('leads the page with the top three insights overall (#2140)', async () => {
+    renderPage();
+    const top = await screen.findByTestId('semester-top-insights');
+
+    // Strongest first: the funnel, the trend, then the quiet regulars.
+    const cards = within(top).getAllByTestId(/^semester-insight-/);
+    expect(cards.map((card) => card.getAttribute('data-testid'))).toEqual([
+      'semester-insight-dropOff:campus:church',
+      `semester-insight-${TREND_ID}`,
+      'semester-insight-quiet:students',
+    ]);
+    // Each card names its kind, says the sentence and the comparison line.
+    expect(within(top).getByText('In-term trend')).toBeInTheDocument();
+    expect(within(top).getByText(trendSentence)).toBeInTheDocument();
+    expect(within(top).getByText('Before midterms against after')).toBeInTheDocument();
+    // The students' quiet insight has no section notes of its own yet (#2146),
+    // so it offers no pin.
+    expect(within(topCard('quiet:students')).queryByRole('button', { name: /^Pin to notes/ })).toBeNull();
+    expect(within(topCard(TREND_ID)).getByRole('button', { name: /^Pin to notes/ })).toBeInTheDocument();
+  });
+
+  it('shows a section\'s top insights as cards, and opens the meetings behind them (#2140)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Campus');
+
+    const cards = within(screen.getByTestId('semester-insights-campus')).getAllByTestId(/^semester-insight-/);
+    expect(cards.map((card) => card.getAttribute('data-testid'))).toEqual([
+      'semester-insight-dropOff:campus:church',
+      `semester-insight-${TREND_ID}`,
+      'semester-insight-dropOff:campus:regular',
+    ]);
+    expect(within(cards[0]).getByText('Of 7 met this semester, 1 are in the church life.')).toBeInTheDocument();
+
+    fireEvent.click(within(campusCard(TREND_ID)).getByRole('button', { name: 'See the meetings' }));
+    const detail = await screen.findByTestId('semester-detail');
+    // The gathering days behind the trend, with the people who were there.
+    // Sam was at both thin evenings, so his name is on more than one day.
+    expect(within(detail).getAllByText('Sam Rivera').length).toBeGreaterThan(0);
+    expect(within(detail).getAllByText('Ola Penn').length).toBeGreaterThan(0);
+  });
+
+  it('pins an insight into the section\'s notes as a live chip, and unpins it (#2140)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Campus');
+
+    fireEvent.click(within(campusCard(TREND_ID)).getByRole('button', { name: /^Pin to notes/ }));
+    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(1));
+    // A pin is an id on the section doc, not text, so the chip can stay live.
+    expect(saveReviewSection.mock.calls[0]).toEqual([
+      {},
+      expect.any(String),
+      'campus',
+      { notes: 'Singing grew', pins: [TREND_ID] },
+      expect.objectContaining({ uid: 'u-tony' }),
+    ]);
+
+    // The chip reads live: the sentence as the data says it now, not the id.
+    const chips = await screen.findByTestId('semester-pins-campus');
+    expect(chips).toHaveTextContent(trendSentence);
+
+    // The same control unpins, and the chip goes with it.
+    fireEvent.click(within(campusCard(TREND_ID)).getByRole('button', { name: /^Unpin/ }));
+    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(2));
+    expect(saveReviewSection.mock.calls[1][3]).toEqual({ notes: 'Singing grew', pins: [] });
+  });
+
+  it('a pinned chip keeps reading the current data, so a changed term changes it (#2140)', async () => {
+    sectionStore[nowKey] = { campus: { notes: '', pins: [TREND_ID] } };
+    reviewDataset = insightDataset('up');
+    renderPage();
+    openSection('Campus');
+
+    // The same pinned id, saved when the trend fell, now reads the way the
+    // term's data reads — until the review is frozen.
+    const chips = await screen.findByTestId('semester-pins-campus');
+    expect(chips).toHaveTextContent('Bible Study attendance rose from 2 to 8 after midterms.');
+    expect(chips).not.toHaveTextContent(trendSentence);
+  });
+
+  it('freezes the pinned chips as plain sentences on the Board page (#2140)', async () => {
+    sectionStore[nowKey] = { campus: { notes: 'Singing grew', pins: [TREND_ID] } };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Freeze to Board/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Freeze it' }));
+    await waitFor(() => expect(freezeReviewToBoard).toHaveBeenCalledTimes(1));
+    const [, page] = freezeReviewToBoard.mock.calls[0];
+    expect(page.md).toContain('- Bible Study attendance fell from 8 to 2 after midterms.');
   });
 });
