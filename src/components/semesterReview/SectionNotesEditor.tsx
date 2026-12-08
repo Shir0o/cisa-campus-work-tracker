@@ -96,7 +96,12 @@ export default function SectionNotesEditor({
         saved.current = md;
         setState('saved');
       })
-      .catch(() => setState('failed'));
+      .catch(() => {
+        // Keep the draft: leaving the box (or the page) tries once more with
+        // whatever the editor holds, unless newer typing already replaced it.
+        if (pending.current === null) pending.current = md;
+        setState('failed');
+      });
   };
 
   const schedule = (md: string) => {
@@ -144,11 +149,17 @@ export default function SectionNotesEditor({
   }, [editor]);
 
   // A teammate's save (or a term change) arrives through the subscription: show
-  // it unless this editor is where the typing is happening.
+  // it unless this editor is where the typing is happening. Nothing pending from
+  // the old text may be written afterwards into what is now shown.
   useEffect(() => {
     if (!editor || value === saved.current) return;
     if (editor.isFocused) return;
     saved.current = value;
+    pending.current = null;
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
     if (editorMarkdown(editor) !== value) editor.commands.setContent(value);
   }, [editor, value]);
 
