@@ -156,7 +156,7 @@ const OUTLINE = [
   '',
   '2. **College Students (current)**',
   '',
-  '   1. **Kevin**',
+  '   1. **Sam**',
   '',
   '      1. **Ada L**',
   '',
@@ -167,7 +167,7 @@ const OUTLINE = [
   '',
   '      2. **Ben Q. (Freshman F25)**',
   '',
-  '         1. Reads with Tony',
+  '         1. Reads with a full-timer',
   '',
   '            1. **BURDEN:**',
   '',
@@ -175,7 +175,7 @@ const OUTLINE = [
   '',
   '         1. **BURDEN: Bible reading**',
   '',
-  '3. **Leonora & Diana**',
+  '3. **Lee & Kim**',
   '',
   '    1. **Dee S**',
   '',
@@ -197,11 +197,11 @@ describe('parseOutlineReview', () => {
   it('reads students nested in a numbered outline, with their burdens and notes', () => {
     const students = parseOutlineReview(OUTLINE);
     expect(students.map((s) => [s.servedBy, s.name])).toEqual([
-      ['Kevin', 'Ada L'],
-      ['Kevin', 'Ben Q.'],
-      ['Kevin', 'Cal R'],
-      ['Leonora & Diana', 'Dee S'],
-      ['Leonora & Diana', 'Eve T'],
+      ['Sam', 'Ada L'],
+      ['Sam', 'Ben Q.'],
+      ['Sam', 'Cal R'],
+      ['Lee & Kim', 'Dee S'],
+      ['Lee & Kim', 'Eve T'],
     ]);
     expect(students[0]).toMatchObject({
       burdens: ['learn to pray-read'],
