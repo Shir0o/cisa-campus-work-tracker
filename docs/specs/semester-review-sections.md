@@ -1,6 +1,6 @@
 # Semester review: team sections, insights and layout
 
-Status: design agreed, not built. Design canvas (mockups, sample numbers only):
+Status: design agreed, not built. Tracking issue: #2136. Design canvas (mockups, sample numbers only):
 https://claude.ai/artifact/PSd2CD7yvF1kH4d29fCqYk
 
 The review page already has the numbers block and the students. This spec
