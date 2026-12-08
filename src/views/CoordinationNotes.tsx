@@ -106,7 +106,6 @@ import {
   DocGroup,
   Audience,
   BOARD_AUDIENCE,
-  AUDIENCE_ORDER,
   audienceOf,
   canViewBoard,
   todayISO,
@@ -300,32 +299,6 @@ function AudienceBadge({ audience, size = 'sm' }: { audience: Audience; size?: '
       )}
     >
       <Icon className={size === 'xs' ? 'w-2.5 h-2.5' : 'w-3 h-3'} /> {label}
-    </span>
-  );
-}
-
-// Full-timer control to set who a page is open to.
-function AudiencePicker({ audience, onChange }: { audience: Audience; onChange: (a: Audience) => void }) {
-  const Icon = AUDIENCE_ICON[BOARD_AUDIENCE[audience].icon];
-  const { t } = useLanguage();
-  return (
-    <span
-      className={cn('inline-flex items-center gap-1 rounded-full pl-2 pr-0.5 py-0.5 text-xs font-medium', AUDIENCE_CHIP[audience])}
-      title={t('coordination.who_can_see_page')}
-    >
-      <Icon className="w-3 h-3" />
-      <select
-        value={audience}
-        onChange={(e) => onChange(e.target.value as Audience)}
-        aria-label={t('coordination.page_audience')}
-        className="bg-transparent border-0 outline-none text-xs font-medium cursor-pointer pr-0.5"
-      >
-        {AUDIENCE_ORDER.map((a) => (
-          <option key={a} value={a}>
-            {t(`coordination.audience_${a}`, BOARD_AUDIENCE[a].label)} · {t(`coordination.audience_${a}_sub`, BOARD_AUDIENCE[a].sub)}
-          </option>
-        ))}
-      </select>
     </span>
   );
 }
@@ -1000,7 +973,7 @@ export default function CoordinationNotes() {
         date: todayISO(),
         title: 'Untitled page',
         md,
-        audience: 'team' as Audience, // starts private to the team; open it up when ready
+        audience: 'team' as Audience, // Full-timers-only (issue 2126); the field stays for legacy pages
         facilitatorId: uid,
         createdAt: serverTimestamp(),
         createdBy: uid,
@@ -1042,20 +1015,6 @@ export default function CoordinationNotes() {
         updatedBy: uid,
         updatedByName: meName,
       });
-    } catch (e) {
-      handleFirestoreError(e, OperationType.UPDATE, 'board_docs');
-    }
-  };
-
-  const saveAudience = async (id: string, audience: Audience) => {
-    try {
-      await updateDoc(doc(db, 'board_docs', id), {
-        audience,
-        updatedAt: serverTimestamp(),
-        updatedBy: uid,
-        updatedByName: meName,
-      });
-      showToast(t('coordination.page_now_open_to').replace('{audience}', BOARD_AUDIENCE[audience].sub));
     } catch (e) {
       handleFirestoreError(e, OperationType.UPDATE, 'board_docs');
     }
@@ -1424,7 +1383,6 @@ export default function CoordinationNotes() {
                   onLiveMarkdownChange={setLiveActiveMd}
                   onSaveMarkdown={saveMarkdown}
                   onSaveTitle={saveTitle}
-                  onSaveAudience={saveAudience}
                   onDelete={deleteBoardDoc}
                   team={team}
                   onToast={showToast}
@@ -1925,7 +1883,6 @@ export function DocEditor({
   onLiveMarkdownChange,
   onSaveMarkdown,
   onSaveTitle,
-  onSaveAudience,
   onDelete,
   team,
   onToast,
@@ -1950,7 +1907,6 @@ export function DocEditor({
   onLiveMarkdownChange: (md: string) => void;
   onSaveMarkdown: DocMarkdownWriter;
   onSaveTitle: (id: string, title: string) => void;
-  onSaveAudience: (id: string, audience: Audience) => void;
   onDelete: (d: BoardDoc) => void;
   team: TeamMember[];
   onToast: (msg: string) => void;
@@ -2526,7 +2482,6 @@ export function DocEditor({
               <MapPin className="w-3.5 h-3.5" /> {d.place}
             </span>
           )}
-          <AudiencePicker audience={audienceOf(d)} onChange={(a) => onSaveAudience(d.id, a)} />
           {d.updatedByName && (
             <span className="inline-flex items-center gap-1 text-[12.5px] text-on-surface-variant/80">
               <Feather className="w-3 h-3" /> {t('coordination.last_edited_by').replace('{name}', d.updatedByName)}

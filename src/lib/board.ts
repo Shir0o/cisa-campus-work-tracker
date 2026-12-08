@@ -121,14 +121,10 @@ export const BOARD_AUDIENCE: Record<Audience, { label: string; sub: string; rank
   everyone: { label: 'Open', sub: 'Anyone in CISA', rank: 0, icon: 'globe' },
 };
 
-// Order shown in the audience picker (most open → most private). Trainees are
-// no longer offered: they sit outside the /coordination route allowlist
-// (#1922), so a trainee-tagged page could never be read. The tier still exists
-// above so pages tagged before that change keep their label and stay
-// Admin-readable.
-export const AUDIENCE_ORDER: Audience[] = ['everyone', 'team'];
-
-// A page with no audience defaults to the most private tier.
+// A page with no audience defaults to the most private tier. The Board is
+// Full-timers-only (route allowlist + board_docs rules), so the tiers are kept
+// only to label pages tagged before the per-page control was removed (issue
+// 2126); no screen can set one.
 export const audienceOf = (doc: Pick<BoardDoc, 'audience'>): Audience => doc.audience ?? 'team';
 
 // ── Referencing one page from another (#1668) ────────────────────────────────
