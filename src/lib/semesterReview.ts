@@ -633,6 +633,8 @@ export interface ReviewNote {
   howItWent: string;
   /** What the team said when they went over this student together. */
   teamNotes?: string;
+  /** Free-form notes about this person; optional for older saved reviews. */
+  notes?: string;
 }
 
 /** The Board page a review freezes into: the numbers, then each student under
@@ -667,6 +669,7 @@ export function reviewMarkdown(
         [t('semester_review.burden'), note?.burden],
         [t('semester_review.how_it_went'), note?.howItWent],
         [t('semester_review.team_notes'), note?.teamNotes],
+        [t('semester_review.notes'), note?.notes],
       ].filter(([, text]) => text?.trim());
       for (const [label, text] of said) lines.push(`- ${label}: ${text!.trim()}`);
       if (said.length) lines.push('');

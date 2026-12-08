@@ -80,7 +80,7 @@ describe('subscriptions', () => {
     subscribeReviewNotes(db, 'fall-2026', cb);
     expect(fs.snapshots[0].target).toEqual({ path: 'semester_reviews/fall-2026/notes' });
     fs.snapshots[0].next(snap([{ id: 'c1', data: { burden: 'b' } }]));
-    expect(cb).toHaveBeenCalledWith({ c1: { burden: 'b', howItWent: '', teamNotes: '' } });
+    expect(cb).toHaveBeenCalledWith({ c1: { burden: 'b', howItWent: '', teamNotes: '', notes: '' } });
   });
 
   it('keeps only string ids in the hand-made list', () => {
@@ -113,7 +113,7 @@ describe('writes', () => {
     await saveReviewNote(db, 't', 'c1', { burden: 'b', howItWent: 'h' }, by);
     expect(fs.set[0]).toEqual({
       path: 'semester_reviews/t/notes/c1',
-      data: { burden: 'b', howItWent: 'h', teamNotes: '', updatedAt: 'ts', updatedBy: 'u1', updatedByName: 'Pat' },
+      data: { burden: 'b', howItWent: 'h', teamNotes: '', notes: '', updatedAt: 'ts', updatedBy: 'u1', updatedByName: 'Pat' },
     });
     await saveReviewNote(db, 't', 'c1', { burden: '', howItWent: '', teamNotes: 'n' }, { uid: 'u1' });
     expect(fs.set[1].data).not.toHaveProperty('updatedByName');

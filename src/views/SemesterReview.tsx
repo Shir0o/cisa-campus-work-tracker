@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getDocs } from 'firebase/firestore';
-import { Plus, Printer, Snowflake, X } from 'lucide-react';
+import { ChevronRight, Plus, Printer, Snowflake, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
@@ -91,7 +91,8 @@ const termShort = (term: Term) => `${term.season === 'fall' ? 'F' : 'S'}${String
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '±0');
 
-const written = (note: ReviewNote | undefined) => !!(note?.burden?.trim() || note?.howItWent?.trim());
+const written = (note: ReviewNote | undefined) =>
+  !!(note?.burden?.trim() || note?.howItWent?.trim() || note?.notes?.trim());
 
 export default function SemesterReview() {
   const { user, effectiveUserName } = useAuth();
@@ -112,6 +113,8 @@ export default function SemesterReview() {
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
   const [boardPages, setBoardPages] = useState<BoardDoc[]>([]);
   const [adding, setAdding] = useState(false);
+  const [adminFilter, setAdminFilter] = useState('all');
+  const [foldedGroups, setFoldedGroups] = useState<Record<string, boolean>>({});
   const users = useTeamUsers(true);
   const by = user ? { uid: user.uid, name: effectiveUserName } : null;
 
@@ -320,10 +323,19 @@ export default function SemesterReview() {
 
   const showDetail = (content: ReviewDetailContent) => setDetail(content);
 
-  const studentCount = review ? review.groups.reduce((n, g) => n + g.rows.length, 0) : 0;
-  const writtenCount = review
-    ? review.groups.reduce((n, g) => n + g.rows.filter((r) => written(notes[r.id])).length, 0)
-    : 0;
+  const adminLabels = review
+    ? review.groups.flatMap((group) => (group.label ? [group.label] : []))
+    : [];
+  const visibleGroups = review
+    ? adminFilter === 'all'
+      ? review.groups
+      : review.groups.filter((group) => group.label === adminFilter)
+    : [];
+  const visibleStudentCount = visibleGroups.reduce((n, group) => n + group.rows.length, 0);
+  const visibleWrittenCount = visibleGroups.reduce(
+    (n, group) => n + group.rows.filter((r) => written(notes[r.id])).length,
+    0,
+  );
 
   return (
     <PageContainer>
@@ -364,6 +376,8 @@ export default function SemesterReview() {
               onClick={() => {
                 setTerm(option);
                 setFreezeState('idle');
+                setAdminFilter('all');
+                setFoldedGroups({});
               }}
               className={cn(
                 'h-9 px-4 rounded-full text-sm font-medium border transition-colors',
@@ -408,9 +422,9 @@ export default function SemesterReview() {
 
       {review && before && (
         <>
-          <section className="rounded-3xl bg-surface-variant p-4 sm:p-5 mb-3" data-testid="semester-section-numbers">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-lg font-semibold text-on-surface">{t('semester_review.numbers_title')}</h2>
+          <section className="mb-8" data-testid="semester-section-numbers">
+            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-xl font-semibold text-on-surface">{t('semester_review.numbers_title')}</h2>
               <p className="text-sm text-on-surface-variant">
                 {[
                   `${review.stats.reached} ${t('semester_review.stat_reached').toLowerCase()}`,
@@ -421,35 +435,33 @@ export default function SemesterReview() {
                 ].join(' · ')}
               </p>
             </div>
-            <div className="mt-4">
-              <StatCards review={review} before={before} term={term} onShow={showDetail} describe={describePeople} />
-              <p className="text-sm text-on-surface-variant mb-6" data-testid="semester-report">
-                <span className="font-medium text-on-surface">{t('semester_review.report_title')}: </span>
-                {fill(t('semester_review.report_line'), {
-                  students: review.report.students,
-                  brothers: review.report.brothers,
-                  sisters: review.report.sisters,
-                  church: review.report.inChurchLife,
-                  newer: review.report.newer,
-                  inPerson: review.report.inPersonContacts,
-                  trainees,
-                  fullTimers: fullTimers.size,
-                })}
-              </p>
-              <div className="grid gap-4 lg:grid-cols-3">
-                <StepsChart review={review} term={term} onShow={showDetail} />
-                <WeeklyChart review={review} onShow={showDetail} />
-                <BibleStudyChart review={review} onShow={showDetail} />
-              </div>
+            <StatCards review={review} before={before} term={term} onShow={showDetail} describe={describePeople} />
+            <p className="text-sm text-on-surface-variant mb-6" data-testid="semester-report">
+              <span className="font-medium text-on-surface">{t('semester_review.report_title')}: </span>
+              {fill(t('semester_review.report_line'), {
+                students: review.report.students,
+                brothers: review.report.brothers,
+                sisters: review.report.sisters,
+                church: review.report.inChurchLife,
+                newer: review.report.newer,
+                inPerson: review.report.inPersonContacts,
+                trainees,
+                fullTimers: fullTimers.size,
+              })}
+            </p>
+            <div className="grid gap-4 lg:grid-cols-3">
+              <StepsChart review={review} term={term} onShow={showDetail} />
+              <WeeklyChart review={review} onShow={showDetail} />
+              <BibleStudyChart review={review} onShow={showDetail} />
             </div>
           </section>
 
-          <section className="rounded-3xl bg-surface-variant p-4 sm:p-5 mb-3" data-testid="semester-section-students">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <section className="mb-8" data-testid="semester-section-students">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold text-on-surface">{t('semester_review.students')}</h2>
+                <h2 className="text-xl font-semibold text-on-surface">{t('semester_review.students')}</h2>
                 <p className="text-sm text-on-surface-variant">
-                  {fill(t('semester_review.students_summary'), { n: studentCount, written: writtenCount })}
+                  {fill(t('semester_review.students_summary'), { n: visibleStudentCount, written: visibleWrittenCount })}
                 </p>
               </div>
               <button
@@ -461,6 +473,35 @@ export default function SemesterReview() {
                 {t('semester_review.add_student')}
               </button>
             </div>
+            {adminLabels.length > 0 && (
+              <div
+                className="mb-4 flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label={t('semester_review.filter_by_admin', 'Filter by Full-timer')}
+              >
+                <span className="mr-1 text-xs font-medium text-on-surface-variant">
+                  {t('semester_review.filter_by_admin', 'Filter by Full-timer')}
+                </span>
+                {[{ key: 'all', label: t('semester_review.all', 'All') }, ...adminLabels.map((label) => ({ key: label, label }))].map(
+                  (option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      aria-pressed={adminFilter === option.key}
+                      onClick={() => setAdminFilter(option.key)}
+                      className={cn(
+                        'h-8 rounded-full border px-3 text-[13px] font-medium transition-colors',
+                        adminFilter === option.key
+                          ? 'border-primary bg-primary text-on-primary'
+                          : 'border-outline-variant text-on-surface hover:bg-surface-variant',
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
             {adding && (
               <AddStudent
                 contacts={data?.contacts ?? []}
@@ -474,54 +515,67 @@ export default function SemesterReview() {
                 {t('semester_review.list_failed')}
               </p>
             )}
-            {review.groups.length === 0 && (
+            {visibleGroups.length === 0 && (
               <p className="text-sm text-on-surface-variant">{t('semester_review.no_students')}</p>
             )}
             <div className="space-y-4">
-              {review.groups.map((group) => {
+              {visibleGroups.map((group) => {
                 const key = group.label ?? '';
                 const label = group.label ?? t('semester_review.nobody_yet');
                 const done = group.rows.filter((r) => written(notes[r.id])).length;
+                const open = !foldedGroups[key];
                 return (
-                  <div key={key || 'nobody'} className="rounded-[20px] bg-background break-inside-avoid" data-testid="semester-group">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-4 pb-2">
+                  <div key={key || 'nobody'} className="rounded-[20px] bg-surface-variant break-inside-avoid" data-testid="semester-group">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={`semester-group-${key || 'nobody'}`}
+                      onClick={() => setFoldedGroups((groups) => ({ ...groups, [key]: open }))}
+                      className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-[20px] px-4 py-3 text-left transition-colors hover:bg-on-surface/[0.04]"
+                    >
+                      <ChevronRight
+                        className={cn('h-4 w-4 shrink-0 text-on-surface-variant transition-transform', open && 'rotate-90')}
+                        aria-hidden="true"
+                      />
                       <h3 className="text-base font-semibold text-on-surface">{label}</h3>
                       <span className="text-sm text-on-surface-variant">
                         {fill(t('semester_review.n_students'), { n: group.rows.length })}
                       </span>
                       <span className="ml-auto flex items-center gap-2 text-xs text-on-surface-variant">
                         {fill(t('semester_review.n_written'), { n: done, m: group.rows.length })}
-                        <span className="w-16 h-1.5 rounded-full bg-surface-variant overflow-hidden" aria-hidden>
+                        <span className="h-1.5 w-16 overflow-hidden rounded-full bg-background" aria-hidden>
                           <span
                             className="block h-full rounded-full bg-primary"
                             style={{ width: `${group.rows.length ? Math.round((done / group.rows.length) * 100) : 0}%` }}
                           />
                         </span>
                       </span>
-                    </div>
-                    <ul className="px-2 pb-2 space-y-1">
-                      {group.rows.map((row) => (
-                        <StudentCard
-                          key={row.id}
-                          row={row}
-                          note={notes[row.id]}
-                          termKey={id}
-                          term={term}
-                          by={by}
-                          history={historyOf(row.id)}
-                          onRemove={() => removeStudent(row.id)}
-                        />
-                      ))}
-                    </ul>
+                    </button>
+                    {open && (
+                      <ul id={`semester-group-${key || 'nobody'}`} className="space-y-1 px-2 pb-2">
+                        {group.rows.map((row) => (
+                          <StudentCard
+                            key={row.id}
+                            row={row}
+                            note={notes[row.id]}
+                            termKey={id}
+                            term={term}
+                            by={by}
+                            history={historyOf(row.id)}
+                            onRemove={() => removeStudent(row.id)}
+                          />
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 );
               })}
             </div>
           </section>
 
-          <section className="rounded-3xl bg-surface-variant p-4 sm:p-5 mb-3" data-testid="semester-section-aside">
+          <section className="mb-3" data-testid="semester-section-aside">
             <div className="mb-4">
-              <h2 className="text-lg font-semibold text-on-surface">{t('semester_review.not_on_list')}</h2>
+              <h2 className="text-xl font-semibold text-on-surface">{t('semester_review.not_on_list')}</h2>
               <p className="text-sm text-on-surface-variant">
                 {fill(t('semester_review.not_on_list_summary'), {
                   removed: review.removed.length,
@@ -831,6 +885,7 @@ const emptyNote = (note: ReviewNote | undefined): ReviewNote => ({
   burden: note?.burden ?? '',
   howItWent: note?.howItWent ?? '',
   teamNotes: note?.teamNotes ?? '',
+  notes: note?.notes ?? '',
 });
 
 function StudentCard({
@@ -943,6 +998,9 @@ function StudentCard({
           </div>
           <div className="mt-3">
             {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
+          </div>
+          <div className="mt-3">
+            {field('notes', t('semester_review.notes'), t('semester_review.notes_placeholder'))}
           </div>
           <p
             className={cn('text-[11px] mt-1 print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
