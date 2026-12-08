@@ -48,6 +48,7 @@ try {
     'get_gathering',
     'create_gathering',
     'update_gathering',
+    'renumber_rhythm',
     'set_gathering_attendance',
     'delete_gathering',
     'list_prayers',
