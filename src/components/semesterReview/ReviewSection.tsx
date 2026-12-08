@@ -23,6 +23,11 @@ type By = { uid: string; name: string | null } | null;
 /** Pinning (or unpinning) writes the insight's section doc; the page owns where. */
 type PinAction = { (insight: Insight): Promise<void> };
 
+/** Marks an open to-do done; the live read then drops it from the list. */
+interface TodoDoneAction {
+  (todo: TodoRow): Promise<void>;
+}
+
 const fill = (text: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), text);
 
@@ -59,7 +64,7 @@ export default function ReviewSection({
   onPin: PinAction;
   onUnpin: PinAction;
   /** Marks an open to-do done; the live read then drops it from the list. */
-  onTodoDone: (todo: TodoRow) => Promise<void>;
+  onTodoDone: TodoDoneAction;
   /** Meeting mode folds last term's notes away until the team opens them. */
   foldLast?: boolean;
 }) {
