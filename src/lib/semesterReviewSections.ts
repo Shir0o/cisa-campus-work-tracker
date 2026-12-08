@@ -51,10 +51,33 @@ export interface ScheduleItem {
 export interface MeetingSummary {
   name: string;
   area: MeetingArea;
-  meetings: BibleStudyMeeting[];
+  meetings: MeetingDay[];
   /** Different people who came at least once. */
   attendees: number;
   averagePerMeeting: number | null;
+}
+
+/** One day a meeting was held, with the gatherings behind it. */
+export interface MeetingDay extends BibleStudyMeeting {
+  ids: string[];
+}
+
+/** One person the app reached this term, for the insights that read people
+ *  rather than meetings. */
+export interface PersonFacts extends PersonRef {
+  isStudent: boolean;
+  inChurchLife: boolean;
+  /** Distinct days contacted this term, oldest first. */
+  days: string[];
+  /** Days they came to a meeting the app counts. */
+  attended: string[];
+}
+
+/** A burden written for a student or a YP, carried into the term that follows
+ *  so the next review can set it against the new term's activity. */
+export interface BurdenRow extends PersonRef {
+  section: 'students' | 'yp';
+  burden: string;
 }
 
 export interface TraineeRow {
@@ -75,6 +98,9 @@ export interface CommunityRow extends PersonRef {
 }
 
 export interface SectionFacts {
+  window: { start: string; end: string };
+  /** The term as the review names it, e.g. "Fall '26". */
+  term: string;
   schedule: ScheduleItem[];
   meetings: MeetingSummary[];
   trainees: TraineeRow[];
@@ -83,10 +109,16 @@ export interface SectionFacts {
   /** Saints in the church life who aren't students, reached this term. */
   community: CommunityRow[];
   communityItems: ContactItem[];
+  /** Everyone reached this term, and where they came. */
+  people: PersonFacts[];
+  /** Burdens written this term for the students and the YP. */
+  burdens: BurdenRow[];
 }
 
 export interface SectionInput {
   window: { start: string; end: string };
+  /** The term as the review names it, e.g. "Fall '26". */
+  term: string;
   contacts: Contact[];
   interactions: Interaction[];
   gatherings: Gathering[];
@@ -96,6 +128,8 @@ export interface SectionInput {
   nameByUid: Record<string, string | undefined>;
   /** The students on this term's list. */
   studentIds: ReadonlySet<string>;
+  /** The burdens written this term, which the next term's review reads back. */
+  burdens?: BurdenRow[];
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -128,25 +162,28 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
 
   // ── Campus and church life: who came to each meeting ──
   const rhythmName = new Map(input.rhythms.map((r) => [r.id, r.name]));
-  const byMeeting = new Map<string, Map<string, Set<string>>>();
+  const byMeeting = new Map<string, Map<string, MeetingDay>>();
   for (const g of input.gatherings) {
     if (g.cancelled || g.attendance === undefined || g.date < start || g.date > end) continue;
     const name = ((g.rhythmId && rhythmName.get(g.rhythmId)) || g.name || '').trim();
     if (!name || !meetingArea(name)) continue;
-    const days = byMeeting.get(name) ?? new Map<string, Set<string>>();
-    const present = days.get(g.date) ?? new Set<string>();
-    for (const id of g.attendance.present ?? []) present.add(id);
-    days.set(g.date, present);
+    const days = byMeeting.get(name) ?? new Map<string, MeetingDay>();
+    const day = days.get(g.date) ?? { date: g.date, present: [], ids: [] };
+    const seen = new Set(day.present.map((p) => p.id));
+    const present = new Set((g.attendance.present ?? []).filter((id) => {
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    }));
+    day.present = [...day.present, ...[...present].map((id) => ({ id, name: nameOf(id) }))];
+    day.present.sort(byName);
+    day.ids.push(g.id);
+    days.set(g.date, day);
     byMeeting.set(name, days);
   }
   const meetings: MeetingSummary[] = [...byMeeting.entries()]
     .map(([name, days]) => {
-      const list = [...days.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([date, present]) => ({
-          date,
-          present: [...present].map((id) => ({ id, name: nameOf(id) })).sort(byName),
-        }));
+      const list = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
       const total = list.reduce((sum, m) => sum + m.present.length, 0);
       return {
         name,
@@ -211,7 +248,284 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   }
   const community = [...communityById.values()].sort((a, b) => b.contacts - a.contacts || byName(a, b));
 
-  return { schedule, meetings, trainees, churchStudents, community, communityItems };
+  // ── Everyone reached this term, and the meetings they came to ──
+  const attendedBy = new Map<string, string[]>();
+  for (const m of meetings) {
+    for (const day of m.meetings) {
+      for (const p of day.present) {
+        const list = attendedBy.get(p.id) ?? [];
+        if (!list.includes(day.date)) list.push(day.date);
+        attendedBy.set(p.id, list);
+      }
+    }
+  }
+  const peopleById = new Map<string, PersonFacts>();
+  const personOf = (id: string): PersonFacts =>
+    peopleById.get(id) ?? {
+      id,
+      name: nameOf(id),
+      isStudent: contactById.get(id)?.isStudent === true,
+      inChurchLife: contactById.get(id)?.inChurchLife === true,
+      days: [],
+      attended: [],
+    };
+  for (const { row, day } of inWindow) {
+    const id = row.contactId ?? '';
+    if (!id) continue;
+    const person = personOf(id);
+    if (!person.days.includes(day)) person.days.push(day);
+    peopleById.set(id, person);
+  }
+  for (const id of attendedBy.keys()) peopleById.set(id, personOf(id));
+  const people = [...peopleById.values()]
+    .map((p) => ({ ...p, attended: (attendedBy.get(p.id) ?? []).sort() }))
+    .sort(byName);
+
+  return {
+    window: { start, end },
+    term: input.term,
+    schedule,
+    meetings,
+    trainees,
+    churchStudents,
+    community,
+    communityItems,
+    people,
+    burdens: input.burdens ?? [],
+  };
+}
+
+// ── Insights: what the numbers say, for the facts column and the Report ──
+
+export type InsightKind = 'change' | 'trend' | 'dropOff' | 'effort' | 'concentration' | 'quiet' | 'burden';
+
+/** The students and YP have no SectionKey of their own yet (#2146), but the
+ *  burden check belongs to them. */
+export type InsightSection = SectionKey | 'students' | 'yp';
+
+export interface Insight {
+  /** Stable for React keys and for the report's tick boxes. */
+  id: string;
+  section: InsightSection;
+  kind: InsightKind;
+  /** The page's sentence, e.g. "semester_review.insight_change_up". */
+  key: string;
+  values: Record<string, string | number>;
+  /** The rows behind it: gathering, interaction or person ids. */
+  evidence: string[];
+  /** How big the change is, in the insight's own unit. Ranks the list. */
+  size: number;
+}
+
+/** Three a section is a page, not a spreadsheet; the top three overall lead. */
+const MAX_INSIGHTS_PER_SECTION = 3;
+/** Under five people the page counts, it never gives percentages. */
+const MIN_PEOPLE_FOR_SHARE = 5;
+/** A funnel drawn from one or two people says nothing. */
+const MIN_FUNNEL_PEOPLE = 3;
+/** Smaller movements are noise, not an insight. */
+const MIN_AVERAGE_CHANGE = 1;
+const MIN_TREND_CHANGE = 1;
+/** A trend needs a meeting or more in each half to be a trend. */
+const MIN_TREND_MEETINGS = 2;
+/** Held fewer times than this, a meeting has not tried hard enough to say. */
+const MIN_EFFORT_MEETINGS = 3;
+/** Three contacts and someone is a regular. */
+const REGULAR_CONTACTS = 3;
+/** Below half, the spread is not concentrated enough to name one person. */
+const MIN_CONCENTRATION_SHARE = 0.5;
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+function midpointOf(window: { start: string; end: string }): string {
+  const start = Date.parse(`${window.start}T00:00:00Z`);
+  const end = Date.parse(`${window.end}T00:00:00Z`);
+  return new Date(start + (end - start) / 2).toISOString().slice(0, 10);
+}
+
+function onOrBefore(day: string, edge: string): boolean {
+  return day <= edge;
+}
+
+function averageOf(days: MeetingDay[]): number {
+  return round1(days.reduce((sum, day) => sum + day.present.length, 0) / days.length);
+}
+
+/** What the term's numbers say, strongest first: each insight carries the
+ *  sentence to say, the rows behind it, and the size of the change. Every kind
+ *  is derived from the two terms' facts, so an edit in the tracker moves them
+ *  at once. */
+export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | null): Insight[] {
+  const found: Insight[] = [];
+  const mid = midpointOf(facts.window);
+  const lastTerm = lastFacts?.term ?? '';
+  const dayIds = (m: MeetingSummary) => m.meetings.flatMap((day) => day.ids);
+  const lastMeeting = (name: string) => lastFacts?.meetings.find((m) => m.name === name) ?? null;
+
+  // Change: a meeting's average this term against the term before. A term
+  // with no attendance taken is a gap, never a zero to compare against.
+  for (const m of facts.meetings) {
+    const before = lastMeeting(m.name);
+    if (m.averagePerMeeting === null || !before || before.averagePerMeeting === null) continue;
+    const delta = round1(m.averagePerMeeting - before.averagePerMeeting);
+    if (Math.abs(delta) < MIN_AVERAGE_CHANGE) continue;
+    found.push({
+      id: `change:${m.area}:${m.name}`,
+      section: m.area,
+      kind: 'change',
+      key: delta > 0 ? 'semester_review.insight_change_up' : 'semester_review.insight_change_down',
+      values: { name: m.name, avg: m.averagePerMeeting, last: before.averagePerMeeting, term: lastTerm },
+      evidence: [...dayIds(m), ...dayIds(before)],
+      size: Math.abs(delta),
+    });
+  }
+
+  // In-term trend: the first half of the term against the second.
+  for (const m of facts.meetings) {
+    const first = m.meetings.filter((day) => onOrBefore(day.date, mid));
+    const second = m.meetings.filter((day) => day.date > mid);
+    if (first.length < MIN_TREND_MEETINGS || second.length < MIN_TREND_MEETINGS) continue;
+    const firstAvg = averageOf(first);
+    const secondAvg = averageOf(second);
+    const delta = round1(secondAvg - firstAvg);
+    if (Math.abs(delta) < MIN_TREND_CHANGE) continue;
+    found.push({
+      id: `trend:${m.area}:${m.name}`,
+      section: m.area,
+      kind: 'trend',
+      key: delta < 0 ? 'semester_review.insight_trend_down' : 'semester_review.insight_trend_up',
+      values: { name: m.name, first: firstAvg, second: secondAvg },
+      evidence: dayIds(m),
+      size: Math.abs(delta),
+    });
+  }
+
+  // Drop-off: met, then a second contact, then regular, then the church life.
+  const met = facts.people.filter((p) => p.days.length > 0);
+  const stages = [
+    ['second', met.filter((p) => p.days.length >= 2)],
+    ['regular', met.filter((p) => p.days.length >= REGULAR_CONTACTS)],
+    ['church', met.filter((p) => p.inChurchLife)],
+  ] as const;
+  if (met.length >= MIN_FUNNEL_PEOPLE) {
+    for (const [stage, rows] of stages) {
+      if (rows.length >= met.length) continue;
+      found.push({
+        id: `dropOff:campus:${stage}`,
+        section: 'campus',
+        kind: 'dropOff',
+        key: `semester_review.insight_dropoff_${stage}`,
+        values: { met: met.length, n: rows.length },
+        evidence: rows.map((p) => p.id),
+        size: met.length - rows.length,
+      });
+    }
+  }
+
+  // Effort vs return: how often a meeting was held, and the new people who
+  // came back a second time. "New" needs the term before to mean anything.
+  if (lastFacts) {
+    for (const m of facts.meetings) {
+      const before = lastMeeting(m.name);
+      if (!before || m.meetings.length < MIN_EFFORT_MEETINGS) continue;
+      const seen = new Set(before.meetings.flatMap((day) => day.present.map((p) => p.id)));
+      const counts = new Map<string, number>();
+      for (const day of m.meetings) for (const p of day.present) counts.set(p.id, (counts.get(p.id) ?? 0) + 1);
+      const fresh = [...counts.keys()].filter((id) => !seen.has(id));
+      const returned = fresh.filter((id) => (counts.get(id) ?? 0) >= 2);
+      found.push({
+        id: `effort:${m.area}:${m.name}`,
+        section: m.area,
+        kind: 'effort',
+        key: returned.length ? 'semester_review.insight_effort_some' : 'semester_review.insight_effort_none',
+        values: returned.length
+          ? { name: m.name, n: m.meetings.length, people: returned.length }
+          : { name: m.name, n: m.meetings.length },
+        evidence: [...dayIds(m), ...returned],
+        size: m.meetings.length,
+      });
+    }
+  }
+
+  // Concentration: one Trainee or one saint carrying the section's contacts.
+  // With fewer than five people behind it the page counts, never gives a share.
+  const concentration = (section: InsightSection, rows: { id: string; name: string; contacts: number }[], share: string, count: string) => {
+    const total = rows.reduce((sum, row) => sum + row.contacts, 0);
+    const top = [...rows].sort((a, b) => b.contacts - a.contacts || byName(a, b))[0];
+    if (!top || !top.contacts) return;
+    const people = rows.filter((row) => row.contacts > 0).length;
+    const part = top.contacts / total;
+    if (people < 2 || part < MIN_CONCENTRATION_SHARE) return;
+    const shared = people >= MIN_PEOPLE_FOR_SHARE;
+    found.push({
+      id: `concentration:${section}`,
+      section,
+      kind: 'concentration',
+      key: shared ? share : count,
+      values: shared ? { pct: Math.round(part * 100), total } : { n: top.contacts, total },
+      evidence: [top.id],
+      size: top.contacts,
+    });
+  };
+  concentration(
+    'trainees',
+    facts.trainees.map((row) => ({ id: row.uid, name: row.name, contacts: row.contacts })),
+    'semester_review.insight_concentration_trainees',
+    'semester_review.insight_concentration_trainees_count',
+  );
+  concentration(
+    'community',
+    facts.community.map((row) => ({ id: row.id, name: row.name, contacts: row.contacts })),
+    'semester_review.insight_concentration_community',
+    'semester_review.insight_concentration_community_count',
+  );
+
+  // Went quiet: students who were regulars through the first half of the term
+  // and have had nothing since midterms.
+  const quiet = facts.people.filter(
+    (p) =>
+      p.isStudent &&
+      p.days.filter((day) => onOrBefore(day, mid)).length >= REGULAR_CONTACTS &&
+      !p.days.some((day) => day > mid),
+  );
+  if (quiet.length) {
+    found.push({
+      id: 'quiet:students',
+      section: 'students',
+      kind: 'quiet',
+      key: 'semester_review.insight_quiet',
+      values: { n: quiet.length },
+      evidence: quiet.map((p) => p.id),
+      size: quiet.length,
+    });
+  }
+
+  // Burden check: what last term asked for each student and YP, against what
+  // this term actually saw. A burden nobody came back to is the first thing.
+  for (const burden of lastFacts?.burdens ?? []) {
+    const person = facts.people.find((p) => p.id === burden.id);
+    const came = person?.attended.length ?? 0;
+    if (came > 0) continue;
+    found.push({
+      id: `burden:${burden.section}:${burden.id}`,
+      section: burden.section,
+      kind: 'burden',
+      key: 'semester_review.insight_burden',
+      values: { burden: burden.burden, n: came },
+      evidence: [burden.id],
+      size: person && person.days.length ? 1 : 2,
+    });
+  }
+
+  const perSection = new Map<InsightSection, number>();
+  return found
+    .sort((a, b) => b.size - a.size || a.id.localeCompare(b.id))
+    .filter((insight) => {
+      const used = perSection.get(insight.section) ?? 0;
+      if (used >= MAX_INSIGHTS_PER_SECTION) return false;
+      perSection.set(insight.section, used + 1);
+      return true;
+    });
 }
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
