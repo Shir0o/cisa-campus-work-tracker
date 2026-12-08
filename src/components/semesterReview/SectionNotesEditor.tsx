@@ -1,0 +1,221 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useEditor, EditorContent, type Editor } from '@tiptap/react';
+import { StarterKit } from '@tiptap/starter-kit';
+import { TaskItem } from '@tiptap/extension-task-item';
+import { Placeholder } from '@tiptap/extension-placeholder';
+import { Markdown } from 'tiptap-markdown';
+import { Bold, Italic, List, ListChecks, ListOrdered, Quote, Strikethrough, Type } from 'lucide-react';
+import { useLanguage } from '../LanguageProvider';
+import { cn } from '../../lib/utils';
+import { TightTaskList } from '../../lib/tightTaskList';
+import { SECTION_NOTES_MAX } from '../../lib/data/semesterReview';
+
+// One section's team notes, written the way Coordination notes are: a rich-text
+// (TipTap) editor whose own Markdown is what the app stores. A section with no
+// notes yet starts blank; the page shows the last term's notes beside it.
+//
+// Saving is debounced while typing and flushed on leave, so a note is not lost
+// by navigating away a moment after writing it.
+
+const editorMarkdown = (ed: Editor): string =>
+  (ed.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
+
+const SAVE_DELAY = 1200;
+
+function ToolBtn({
+  onClick,
+  on,
+  title,
+  children,
+}: {
+  onClick: () => void;
+  on?: boolean;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      aria-pressed={!!on}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className={cn(
+        'h-[30px] min-w-[30px] px-1.5 rounded-md inline-flex items-center justify-center transition-colors',
+        on ? 'bg-stage-accent-soft text-stage-accent' : 'text-on-surface-variant hover:bg-surface-variant hover:text-on-surface',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export default function SectionNotesEditor({
+  value,
+  onSave,
+  placeholder,
+  label,
+  testId,
+}: {
+  /** The saved Markdown for this term's section. */
+  value: string;
+  onSave: (markdown: string) => Promise<void>;
+  placeholder: string;
+  /** What the editor writes: the section's name, for the toolbar's controls. */
+  label: string;
+  testId?: string;
+}) {
+  const { t } = useLanguage();
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [, force] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<string | null>(null);
+  const saved = useRef(value);
+  const onSaveRef = useRef(onSave);
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  });
+
+  const save = (md: string) => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    pending.current = null;
+    if (md === saved.current) return;
+    setState('saving');
+    onSaveRef
+      .current(md)
+      .then(() => {
+        saved.current = md;
+        setState('saved');
+      })
+      .catch(() => setState('failed'));
+  };
+
+  const schedule = (md: string) => {
+    pending.current = md;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => save(md), SAVE_DELAY);
+  };
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit,
+      Markdown.configure({ html: false, tightLists: true, linkify: true, transformPastedText: true }),
+      TightTaskList,
+      TaskItem.configure({ nested: true }),
+      Placeholder.configure({ placeholder }),
+    ],
+    editorProps: {
+      attributes: { class: 'bdoc-prose bdoc-prose-section outline-none', spellcheck: 'false' },
+      handleDOMEvents: {
+        blur: () => {
+          if (pending.current !== null) save(pending.current);
+          return false;
+        },
+      },
+    },
+    onCreate: ({ editor: ed }) => {
+      if (ed.isEmpty && value) ed.commands.setContent(value);
+    },
+    onUpdate: ({ editor: ed, transaction }) => {
+      if (!transaction.docChanged) return;
+      const md = editorMarkdown(ed);
+      // Markdown's own parsers may pad; an empty document is no note at all.
+      schedule(ed.isEmpty ? '' : md.slice(0, SECTION_NOTES_MAX));
+    },
+  });
+
+  // Toolbar buttons read the selection's marks, so follow every transaction.
+  useEffect(() => {
+    if (!editor) return;
+    const f = () => force((n) => n + 1);
+    editor.on('transaction', f);
+    return () => {
+      editor.off('transaction', f);
+    };
+  }, [editor]);
+
+  // A teammate's save (or a term change) arrives through the subscription: show
+  // it unless this editor is where the typing is happening.
+  useEffect(() => {
+    if (!editor || value === saved.current) return;
+    if (editor.isFocused) return;
+    saved.current = value;
+    if (editorMarkdown(editor) !== value) editor.commands.setContent(value);
+  }, [editor, value]);
+
+  // Leaving the page saves whatever is still waiting.
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+      if (pending.current !== null) void onSaveRef.current(pending.current).catch(() => undefined);
+    },
+    [],
+  );
+
+  const chain = () => editor!.chain().focus();
+
+  return (
+    <div className="rounded-[14px] border border-outline-variant bg-background print:border-0" data-testid={testId}>
+      <div
+        className="flex flex-wrap items-center gap-0.5 border-b border-outline-variant px-1.5 py-1 print:hidden"
+        role="toolbar"
+        aria-label={label}
+      >
+        {editor && (
+          <>
+            <ToolBtn title={t('semester_review.body')} on={editor.isActive('paragraph')} onClick={() => chain().setParagraph().run()}>
+              <Type className="w-4 h-4" />
+            </ToolBtn>
+            <ToolBtn title={t('semester_review.heading')} on={editor.isActive('heading', { level: 2 })} onClick={() => chain().toggleHeading({ level: 2 }).run()}>
+              <span className="text-xs font-semibold">H2</span>
+            </ToolBtn>
+            <span className="w-px h-5 bg-outline-variant mx-1.5" />
+            <ToolBtn title={t('semester_review.bold')} on={editor.isActive('bold')} onClick={() => chain().toggleBold().run()}>
+              <Bold className="w-4 h-4" />
+            </ToolBtn>
+            <ToolBtn title={t('semester_review.italic')} on={editor.isActive('italic')} onClick={() => chain().toggleItalic().run()}>
+              <Italic className="w-4 h-4" />
+            </ToolBtn>
+            <ToolBtn title={t('semester_review.strikethrough')} on={editor.isActive('strike')} onClick={() => chain().toggleStrike().run()}>
+              <Strikethrough className="w-4 h-4" />
+            </ToolBtn>
+            <span className="w-px h-5 bg-outline-variant mx-1.5" />
+            <ToolBtn title={t('semester_review.bulleted_list')} on={editor.isActive('bulletList')} onClick={() => chain().toggleBulletList().run()}>
+              <List className="w-4 h-4" />
+            </ToolBtn>
+            <ToolBtn title={t('semester_review.numbered_list')} on={editor.isActive('orderedList')} onClick={() => chain().toggleOrderedList().run()}>
+              <ListOrdered className="w-4 h-4" />
+            </ToolBtn>
+            <ToolBtn title={t('semester_review.checklist')} on={editor.isActive('taskList')} onClick={() => chain().toggleTaskList().run()}>
+              <ListChecks className="w-4 h-4" />
+            </ToolBtn>
+            <ToolBtn title={t('semester_review.quote')} on={editor.isActive('blockquote')} onClick={() => chain().toggleBlockquote().run()}>
+              <Quote className="w-4 h-4" />
+            </ToolBtn>
+          </>
+        )}
+        {state !== 'idle' && (
+          <span
+            role="status"
+            aria-live="polite"
+            className={cn(
+              'ml-auto text-[11px] whitespace-nowrap',
+              state === 'failed' ? 'text-error' : 'text-on-surface-variant',
+            )}
+          >
+            {state === 'saving'
+              ? t('semester_review.saving')
+              : state === 'saved'
+                ? t('semester_review.saved')
+                : t('semester_review.save_failed')}
+          </span>
+        )}
+      </div>
+      <EditorContent editor={editor} className="px-3 py-2 text-sm" />
+    </div>
+  );
+}

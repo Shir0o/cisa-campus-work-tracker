@@ -20,7 +20,12 @@ import {
 } from 'firebase/firestore';
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../../types';
 import type { ReviewNote } from '../semesterReview';
+import { isSectionKey, type SectionKey } from '../semesterReviewSections';
 import { visibleToOf } from '../contactTies';
+
+/** The most a section's notes may hold; the rules allow the same. Markdown from
+ *  the rich-text editor, so it is generous. */
+export const SECTION_NOTES_MAX = 20000;
 
 /** Every interaction across every person, each with its `contactId`. */
 export function allInteractionsQuery(database: Firestore) {
@@ -184,6 +189,42 @@ export async function saveReviewList(
   await setDoc(doc(database, 'semester_reviews', termId), {
     added: [...new Set(list.added)].slice(0, 500),
     removed: [...new Set(list.removed)].slice(0, 500),
+    updatedAt: serverTimestamp(),
+    updatedBy: by.uid,
+    ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
+  });
+}
+
+/** The team's notes on the doc's other sections for one term, keyed by section,
+ *  live. Each is Markdown from the rich-text editor. */
+export function subscribeReviewSections(
+  database: Firestore,
+  termId: string,
+  cb: (sections: Partial<Record<SectionKey, string>>) => void,
+  onError?: (e: unknown) => void,
+): () => void {
+  return onSnapshot(
+    collection(database, 'semester_reviews', termId, 'sections'),
+    (snap) => {
+      const sections: Partial<Record<SectionKey, string>> = {};
+      for (const d of snap.docs) {
+        if (isSectionKey(d.id)) sections[d.id] = String(d.data().notes ?? '');
+      }
+      cb(sections);
+    },
+    (e) => (onError ? onError(e) : console.error('semester review sections subscription error', e)),
+  );
+}
+
+export async function saveReviewSection(
+  database: Firestore,
+  termId: string,
+  key: SectionKey,
+  notes: string,
+  by: { uid: string; name?: string | null },
+): Promise<void> {
+  await setDoc(doc(database, 'semester_reviews', termId, 'sections', key), {
+    notes: notes.slice(0, SECTION_NOTES_MAX),
     updatedAt: serverTimestamp(),
     updatedBy: by.uid,
     ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
