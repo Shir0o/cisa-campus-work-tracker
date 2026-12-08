@@ -75,6 +75,7 @@ export function subscribeReviewNotes(
           burden: String(data.burden ?? ''),
           howItWent: String(data.howItWent ?? ''),
           teamNotes: String(data.teamNotes ?? ''),
+          notes: String(data.notes ?? ''),
         };
       }
       cb(notes);
@@ -94,6 +95,7 @@ export async function saveReviewNote(
     burden: note.burden,
     howItWent: note.howItWent,
     teamNotes: note.teamNotes ?? '',
+    notes: note.notes ?? '',
     updatedAt: serverTimestamp(),
     updatedBy: by.uid,
     ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),

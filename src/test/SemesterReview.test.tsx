@@ -139,6 +139,35 @@ describe('Semester review page', () => {
     expect(screen.getAllByTestId('semester-student')).toHaveLength(2);
   });
 
+  it('filters the student groups by Full-timer without touching saved notes', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kevin' }));
+    expect(screen.getByText('Sam Rivera')).toBeInTheDocument();
+    expect(screen.queryByText('Ola Penn')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Not helped by anyone yet' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    const sam = await findStudent('Sam Rivera');
+    expect(await within(sam).findByDisplayValue('Read John')).toBeInTheDocument();
+    expect(screen.getByText('Ola Penn')).toBeInTheDocument();
+  });
+
+  it('folds and unfolds each Full-timer card', async () => {
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    const header = screen.getByRole('button', { name: /Kevin.*1 of 1 written/ });
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(header);
+    expect(screen.queryByText('Sam Rivera')).toBeNull();
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(header);
+    expect(screen.getByText('Sam Rivera')).toBeInTheDocument();
+  });
+
   it('offers only the semester now and the one before', async () => {
     renderPage();
     await screen.findByText('Sam Rivera');
@@ -155,11 +184,13 @@ describe('Semester review page', () => {
     expect(await within(sam).findByDisplayValue('Read John')).toBeInTheDocument();
     const box = within(sam).getByPlaceholderText("How last semester's burden went");
     fireEvent.change(box, { target: { value: 'Came every week' } });
-    fireEvent.blur(box);
+    const notesBox = within(sam).getByPlaceholderText('Anything else to remember about this person');
+    fireEvent.change(notesBox, { target: { value: 'Needs a ride' } });
+    fireEvent.blur(notesBox);
     await waitFor(() => expect(saveReviewNote).toHaveBeenCalledTimes(1));
     const [, , contactId, note, by] = saveReviewNote.mock.calls[0];
     expect(contactId).toBe('s1');
-    expect(note).toEqual({ burden: 'Read John', howItWent: 'Came every week', teamNotes: '' });
+    expect(note).toEqual({ burden: 'Read John', howItWent: 'Came every week', teamNotes: '', notes: 'Needs a ride' });
     expect(by).toEqual({ uid: 'u-tony', name: 'Tony' });
     expect(notesCallback).not.toBeNull();
   });
