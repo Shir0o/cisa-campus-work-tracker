@@ -122,7 +122,7 @@ describe('canAccessRoute()', () => {
     // '/bible-study/present' is any signed-in user's: the code anyone in the
     // room may hold up. Only '/bible-study' — the archive — stays admin.
     manager:  ['/', '/directory', '/feedback', '/settings', '/bible-study/present'],
-    admin:    ['/attendance', '/prayer', '/settings', '/feedback', '/', '/directory', '/history', '/semester-review', '/coordination', '/answered', '/bible-study', '/bible-study/present', '/around', '/ask', '/board/stages', '/trainees', 'https://shared-calendar-6u6.pages.dev/'],
+    admin:    ['/attendance', '/prayer', '/settings', '/feedback', '/', '/directory', '/history', '/semester-review', '/coordination', '/answered', '/bible-study', '/bible-study/present', '/around', '/ask', '/board/stages', '/trainees', '/visits', 'https://shared-calendar-6u6.pages.dev/'],
   };
 
   for (const [role, allowed] of Object.entries(matrix)) {
@@ -298,6 +298,7 @@ describe('TopNav primary tabs per role', () => {
       'Stage board',
       'To ask',
       'Trainees by step',
+      'Visits',
       'Your reports',
     ]);
   });
@@ -660,6 +661,26 @@ describe('Semester review', () => {
   });
 });
 
+// ── Visits, back as a page over the interaction log (#2135) ─────────────────
+// Full-timers only: the page reads the interaction log across every person,
+// which is the Firestore collection-group list a Trainee is refused.
+
+describe('Visits destination (#2135)', () => {
+  it('is reachable by a Full-timer and refused to everyone else', () => {
+    expect(canAccessRoute('admin', '/visits')).toBe(true);
+    expect(canAccessRoute('manager', '/visits')).toBe(false);
+    expect(canAccessRoute(null, '/visits')).toBe(false);
+  });
+
+  it('sits in the rail People group and in no Trainee navigation', () => {
+    const item = NAV_ITEMS.find((i) => i.href === '/visits');
+    expect(item?.label).toBe('Visits');
+    expect(item?.minRole).toBe('admin');
+    expect(groupedNavFor('admin').find((g) => g.label === 'People')?.items.map((i) => i.href)).toContain('/visits');
+    expect(moreNavFor('manager').map((i) => i.href)).not.toContain('/visits');
+  });
+});
+
 // ── Outreach is cut ─────────────────────────────────────────────────────────
 // The monthly park outing log is gone (cut-or-keep §2): no nav entry and no
 // seeing/logging predicates.
@@ -712,7 +733,7 @@ describe('groupedNavFor() — rail destination groups (#662)', () => {
   const expectedByRole: Record<string, Array<{ label: string; hrefs: string[] }>> = {
     admin: [
       { label: 'Today', hrefs: ['/', '/coordination', '/ask', '/around', '/feedback'] },
-      { label: 'People', hrefs: ['/directory', '/board/stages', '/trainees', '/history', '/semester-review'] },
+      { label: 'People', hrefs: ['/directory', '/board/stages', '/trainees', '/visits', '/history', '/semester-review'] },
       { label: 'Gatherings', hrefs: ['/attendance', '/bible-study'] },
       { label: 'Prayer', hrefs: ['/prayer', '/answered'] },
     ],

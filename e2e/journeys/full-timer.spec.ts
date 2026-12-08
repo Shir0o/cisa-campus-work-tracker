@@ -967,24 +967,34 @@ test.describe('Full-timer journey — Quick Capture and a person\'s step (#1477)
 });
 
 /**
- * Visits are an interaction type (cut-or-keep §5). The Visits page is gone: an
- * old `/visits` bookmark lands on My Day, a Visit is logged on a person's own
- * page and can name the others seen in the same visit, and a visit logged under
- * the old page still shows in each visited person's story from the interaction
- * the page mirrored onto them (the seed carries one on Lila).
+ * Visits are an interaction type (cut-or-keep §5), and the Visits page is back
+ * reading that log (#2135): a Full-timer opens `/visits` and sees the team's
+ * visits newest first, including the one the old page mirrored onto a person
+ * (the seed carries it on Lila). A Trainee is refused the page — it reads the
+ * interaction log across every person, which the rules allow only to a full
+ * roster role — and carries no link to it.
  */
-test.describe('Full-timer journey — Visits is an interaction type', () => {
-  for (const role of ['fulltimer', 'trainee'] as const) {
-    test(`an old /visits bookmark lands a ${role} on My Day (#1903)`, async ({ page }) => {
-      await signInAs(page, role);
-      await page.goto('/visits');
-      await waitForShell(page);
-      await expect(page).toHaveURL(/\/$/, { timeout: 10_000 });
-      await expect(
-        page.getByRole('navigation', { name: 'Main Navigation' }).getByRole('link', { name: /^Visits$/ }),
-      ).toHaveCount(0);
-    });
-  }
+test.describe('Full-timer journey — Visits reads the interaction log', () => {
+  test('a Full-timer opens Visits and reads a visit logged under the old page (#2135)', async ({ page }) => {
+    await signInAs(page, 'fulltimer');
+    await page.goto('/visits');
+    await waitForShell(page);
+
+    await expect(page).toHaveURL(/\/visits$/, { timeout: 10_000 });
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: 'Visits', exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(main.getByText(legacyVisitMirror().content)).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('a Trainee is bounced off Visits and carries no link to it (#2135)', async ({ page }) => {
+    await signInAs(page, 'trainee');
+    await page.goto('/visits');
+    await waitForShell(page);
+    await expect(page).toHaveURL(/\/$/, { timeout: 10_000 });
+    await expect(
+      page.getByRole('navigation', { name: 'Main Navigation' }).getByRole('link', { name: /^Visits$/ }),
+    ).toHaveCount(0);
+  });
 
   test('a visit logged under the old page still shows in the person’s story (#1903)', async ({ page }) => {
     await signInAs(page, 'fulltimer');

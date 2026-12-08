@@ -146,7 +146,7 @@ vi.mock('firebase/firestore', () => ({
     callback(
       ref?.path?.startsWith('contacts/')
         ? { exists: () => contactState.exists, id: ref.id, data: () => ({ name: 'John Doe' }) }
-        : ref?.path === 'users'
+        : ref?.path === 'users' || ref?.path === 'contacts' || ref?.group
           ? { docs: [] }
           : { data: () => ({ pairs: {} }) },
     );
@@ -155,6 +155,7 @@ vi.mock('firebase/firestore', () => ({
   collection: vi.fn((_db: any, path: string) => ({ path })),
   collectionGroup: vi.fn((_db: any, group: string) => ({ group })),
   query: vi.fn((ref: any) => ref),
+  where: vi.fn(),
   orderBy: vi.fn(),
   limit: vi.fn(),
   writeBatch: vi.fn(() => ({
@@ -573,9 +574,9 @@ describe('App Component', () => {
     });
   });
 
-  // The Visits page is cut (cut-or-keep §5): a visit is an interaction logged on
-  // the person. A bookmark lands home, rather than on a page that is gone.
-  it('sends a Full-timer who opens /visits home', async () => {
+  // Visits is back (#2135): the page reads the interaction log across everyone,
+  // so a Full-timer's bookmark opens it rather than landing home.
+  it('opens Visits for a Full-timer', async () => {
     mockAuthValue.user = { uid: '123', email: 'admin@example.com' };
     mockAuthValue.isApproved = true;
     mockAuthValue.role = 'admin';
@@ -583,8 +584,9 @@ describe('App Component', () => {
 
     render(<App />);
     await waitFor(() => {
-      expect(window.location.pathname).toBe('/');
+      expect(window.location.pathname).toBe('/visits');
     });
+    expect(await screen.findByRole('heading', { name: 'Visits' })).toBeInTheDocument();
   });
 
   // The Feedback list and its owner view are cut (cut-or-keep §15). A bookmark

@@ -24,6 +24,8 @@ interface LogInteractionModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialContactId?: string;
+  /** The kind to open on, so a page can offer its own verb (#2135). */
+  initialType?: InteractionKind;
 }
 
 type InteractionKind = 'chat' | 'email' | 'call' | 'meeting' | 'visit';
@@ -38,7 +40,7 @@ interface InteractionSnapshot {
   tasks: number;
 }
 
-export default function LogInteractionModal({ isOpen, onClose, initialContactId }: LogInteractionModalProps) {
+export default function LogInteractionModal({ isOpen, onClose, initialContactId, initialType }: LogInteractionModalProps) {
   const { user, role } = useAuth();
   const { t } = useLanguage();
   const isPhone = useMediaQuery('(max-width: 768px)');
@@ -74,15 +76,16 @@ export default function LogInteractionModal({ isOpen, onClose, initialContactId 
     }
     const startIds = initialContactId ? [initialContactId] : [];
     const startDate = format(new Date(), 'yyyy-MM-dd');
+    const startType: InteractionKind = initialType ?? 'chat';
     setSelectedContactIds(new Set(startIds));
-    setType('chat');
+    setType(startType);
     setDate(startDate);
     setNotes('');
     setTasks([]);
     setSearchQuery('');
     setNotesError(false);
     setSaveError(null);
-    setBaseline({ ids: startIds, type: 'chat', date: startDate, notes: '', tasks: 0 });
+    setBaseline({ ids: startIds, type: startType, date: startDate, notes: '', tasks: 0 });
 
     const q = query(
       collection(db, 'contacts'),
@@ -98,7 +101,7 @@ export default function LogInteractionModal({ isOpen, onClose, initialContactId 
       handleFirestoreError(error, OperationType.LIST, 'contacts');
     });
     return () => unsubscribe();
-  }, [isOpen, initialContactId]);
+  }, [isOpen, initialContactId, initialType]);
 
   const filteredContacts = useMemo(() => {
     const lower = searchQuery.toLowerCase();

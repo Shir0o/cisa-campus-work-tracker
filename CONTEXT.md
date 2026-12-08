@@ -51,7 +51,7 @@ The submitter's own side of the feedback loop: every Report they have sent, what
 _Avoid_: Your notes, feedback page, my tickets
 
 **Visit**:
-A kind of **Interaction**: having gone to where someone lives. It is logged on a person's own page like any other, and when one visit was to several people (a household) they are all picked at once — each person's story gets its own entry, and the entries share a group id so they read as one moment. There is no Visits page, no list of visits and no reading of who has not been seen. A visit logged before this is the interaction each visited person already carried, and shows in their story unchanged; the old `visits` and `homes` documents are left in Firestore, unread.
+A kind of **Interaction**: having gone to where someone lives. It is logged on a person's own page like any other, and when one visit was to several people (a household) they are all picked at once — each person's story gets its own entry, and the entries share a group id so they read as one moment. **Visits (`/visits`)** is the team's reading of them: every visit, newest first, one row per moment however many people were seen, Full-timers only — and it is a reading of the interaction log, not a record of its own, so removing a visit removes it from the page. There is still no Homes entity and no reading of who has not been seen (ADR 0054). A visit logged before the page was cut is the interaction each visited person already carried, and shows in their story and on the page unchanged; the old `visits` and `homes` documents are left in Firestore, unread.
 _Avoid_: Visitation, home visit, visit log
 
 **Remove an interaction**:

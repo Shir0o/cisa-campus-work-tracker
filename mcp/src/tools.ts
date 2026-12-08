@@ -19,7 +19,10 @@ const MAX_SCAN = 2000;
 const MAX_INTERACTIONS = 500;
 /** Cap on interactions read across every person in one call. */
 const MAX_INTERACTION_SCAN = 20000;
-const INTERACTION_TYPES = ['chat', 'email', 'call', 'meeting'] as const;
+// A visit is an interaction of kind `visit` (cut-or-keep §5): logged on the
+// person, and one visit to several people writes one entry per person sharing a
+// groupId (#2135).
+const INTERACTION_TYPES = ['chat', 'email', 'call', 'meeting', 'visit'] as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PRAYER_STATUSES = ['pending', 'answered', 'ongoing', 'unanswered'] as const;
 const AUDIT_COLLECTION = 'mcp_audit_logs';
@@ -741,6 +744,16 @@ const LogInteractionInput = z.object({
     .describe('ISO date or datetime of the interaction. Defaults to now.'),
   byId: z.string().trim().max(128).optional().describe('Firebase uid of the teammate who reached them.'),
   byName: z.string().trim().max(128).optional().describe('Display name for the teammate.'),
+  groupId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .optional()
+    .describe(
+      'Ties several entries into one moment, e.g. a visit to a household logged as one call per person. ' +
+        'The app groups them on the Visits page.'
+    ),
 });
 
 const logInteraction: ToolDef = {
@@ -748,7 +761,8 @@ const logInteraction: ToolDef = {
   title: 'Log an interaction',
   description:
     'Append an interaction to a person\'s conversation history in one transaction with the contact\'s ' +
-    'derived activity stamps (lastSeen, lastContactedBy, reachedAt). Writes an mcp_audit_logs entry.',
+    'derived activity stamps (lastSeen, lastContactedBy, reachedAt). Kind `visit` is going to where they ' +
+    'live: log several people with the same groupId and they read as one visit. Writes an mcp_audit_logs entry.',
   inputSchema: LogInteractionInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   async run(ctx, args) {
@@ -787,6 +801,7 @@ const logInteraction: ToolDef = {
         content,
         dateTime,
         type: input.type,
+        ...(input.groupId ? { groupId: input.groupId } : {}),
         createdAt: ctx.backend.serverTimestamp(),
       });
       tx.update(`contacts/${input.contactId}`, stamp);
@@ -839,7 +854,7 @@ const listInteractions: ToolDef = {
   name: 'list_interactions',
   title: 'List interactions',
   description:
-    'Read the interaction log (chats, emails, calls, meetings), for one person or across everyone, ' +
+    'Read the interaction log (chats, emails, calls, meetings, visits), for one person or across everyone, ' +
     'filtered by type, teammate, date range and text. Each row carries the person\'s id and name. ' +
     'For counts and report numbers use interaction_stats instead of paging through rows.',
   inputSchema: ListInteractionsInput.shape,
