@@ -27,6 +27,7 @@ export default function ReviewSection({
   lastNotes,
   by,
   onShow,
+  foldLast = false,
 }: {
   sectionKey: SectionKey;
   term: Term;
@@ -36,6 +37,8 @@ export default function ReviewSection({
   lastNotes: string | undefined;
   by: By;
   onShow: (detail: ReviewDetailContent) => void;
+  /** Meeting mode folds last term's notes away until the team opens them. */
+  foldLast?: boolean;
 }) {
   const { t, language } = useLanguage();
   const title = t(`semester_review.section_${sectionKey}`);
@@ -200,7 +203,18 @@ export default function ReviewSection({
             </div>
           </div>
 
-          {last && (
+          {last && foldLast && (
+            <details
+              className="rounded-[14px] border border-outline-variant p-3 print:hidden"
+              data-testid={`semester-last-${sectionKey}`}
+            >
+              <summary className="cursor-pointer select-none px-1 text-xs font-semibold text-on-surface">
+                {lastTitle}
+              </summary>
+              <p className="mt-1 whitespace-pre-line px-1 text-[13px] text-on-surface-variant">{last}</p>
+            </details>
+          )}
+          {last && !foldLast && (
             <div className="rounded-[14px] border border-outline-variant p-3 print:hidden" data-testid={`semester-last-${sectionKey}`}>
               <p className="px-1 text-xs font-semibold text-on-surface">{lastTitle}</p>
               {!sideBySide && (

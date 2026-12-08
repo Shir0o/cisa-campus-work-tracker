@@ -115,6 +115,11 @@ export default function SemesterReview() {
   const navigate = useNavigate();
   // Which section the rail has open; the page shows one at a time.
   const [activePosition, setActivePosition] = useState<Position>('numbers');
+  // Meeting mode (design B), opened from Present: one section at a time in
+  // large type for going over the review together. It holds its own position,
+  // so leaving lands the page back on the section it opened on.
+  const [presenting, setPresenting] = useState(false);
+  const [presentAt, setPresentAt] = useState<Position>('numbers');
   // The rail's column is what scrolls; a new section starts at its top.
   const column = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -409,7 +414,8 @@ export default function SemesterReview() {
 
   const showDetail = (content: ReviewDetailContent) => setDetail(content);
   // The doc's other sections, each with its numbers and its team notes.
-  const section = (key: SectionKey) =>
+  // Meeting mode folds last term's notes away until the team opens them.
+  const section = (key: SectionKey, foldLast = false) =>
     review && facts ? (
       <ReviewSection
         key={key}
@@ -421,6 +427,7 @@ export default function SemesterReview() {
         lastNotes={sections[lastTermKey]?.[key]}
         by={by}
         onShow={showDetail}
+        foldLast={foldLast}
       />
     ) : null;
 
@@ -684,6 +691,50 @@ export default function SemesterReview() {
   const previous = order > 0 ? POSITIONS[order - 1] : null;
   const next = order < POSITIONS.length - 1 ? POSITIONS[order + 1] : null;
 
+  // Meeting mode: open on the section the page is on, step with the footer or
+  // the arrow keys, and Esc or Exit returns the page to where it opened. The
+  // page's own position never moves while presenting, so leaving is just
+  // closing the overlay.
+  const present = () => {
+    setPresentAt(activePosition);
+    setPresenting(true);
+  };
+  const exitPresent = () => setPresenting(false);
+  useEffect(() => {
+    if (!presenting) return;
+    const onKey = (e: KeyboardEvent) => {
+      // Esc leaves from anywhere, even with the caret in a notes box.
+      if (e.key === 'Escape') {
+        setPresenting(false);
+        return;
+      }
+      const el = e.target as HTMLElement | null;
+      // A notes box keeps the arrow keys for moving the caret.
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      const at = POSITIONS.indexOf(presentAt);
+      if (e.key === 'ArrowRight' && at < POSITIONS.length - 1) {
+        e.preventDefault();
+        setPresentAt(POSITIONS[at + 1]);
+      } else if (e.key === 'ArrowLeft' && at > 0) {
+        e.preventDefault();
+        setPresentAt(POSITIONS[at - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [presenting, presentAt]);
+  const presentOrder = POSITIONS.indexOf(presentAt);
+  const presentPrevious = presentOrder > 0 ? POSITIONS[presentOrder - 1] : null;
+  const presentNext = presentOrder < POSITIONS.length - 1 ? POSITIONS[presentOrder + 1] : null;
+  const presentBody =
+    presentAt === 'numbers'
+      ? numbersBody
+      : presentAt === 'students'
+        ? studentsBody
+        : presentAt === 'notOnList'
+          ? notOnListBody
+          : section(presentAt, true);
+
   return (
     <div
       className="fixed inset-0 z-[60] flex flex-col bg-background print:static print:z-auto print:h-auto print:overflow-visible"
@@ -734,6 +785,14 @@ export default function SemesterReview() {
         </p>
         <button
           type="button"
+          disabled={!review}
+          onClick={present}
+          className="h-9 px-3 rounded-[12px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant transition-colors inline-flex items-center gap-1.5"
+        >
+          {t('semester_review.present')}
+        </button>
+        <button
+          type="button"
           onClick={print}
           className="h-9 px-3 rounded-[12px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant transition-colors inline-flex items-center gap-1.5"
         >
@@ -774,6 +833,9 @@ export default function SemesterReview() {
         </p>
       )}
 
+      {/* Meeting mode covers the page, so the page itself steps aside: one
+          section in the document at a time, and no duplicate notes boxes. */}
+      {!presenting && (
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <nav
           aria-label={t('semester_review.rail_label')}
@@ -866,6 +928,89 @@ export default function SemesterReview() {
           )}
         </div>
       </div>
+      )}
+
+      {presenting && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('semester_review.present')}
+          className="absolute inset-0 z-[70] flex flex-col bg-background"
+          data-testid="semester-present"
+        >
+          <header className="flex flex-wrap items-center gap-2 border-b border-outline-variant px-3 py-2 sm:px-4">
+            <button
+              type="button"
+              onClick={exitPresent}
+              className="h-9 px-3 rounded-[12px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant transition-colors"
+            >
+              {t('semester_review.exit')}
+            </button>
+            <p className="ml-auto text-sm tabular-nums text-on-surface-variant" data-testid="semester-present-progress">
+              {fill(t('semester_review.position_of'), { n: presentOrder + 1, m: POSITIONS.length })}
+            </p>
+          </header>
+          <nav
+            aria-label={t('semester_review.present_stepper')}
+            className="flex flex-wrap items-center gap-1 border-b border-outline-variant px-3 py-2 sm:px-4"
+          >
+            {POSITIONS.map((position) => {
+              const here = position === presentAt;
+              const done = writtenStates[position];
+              return (
+                <button
+                  key={position}
+                  type="button"
+                  onClick={() => setPresentAt(position)}
+                  aria-current={here ? 'page' : undefined}
+                  className={cn(
+                    'flex items-center gap-1.5 rounded-[10px] px-2 py-1 text-[13px] transition-colors',
+                    here ? 'bg-primary text-on-primary' : 'text-on-surface hover:bg-surface-variant',
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'h-2 w-2 shrink-0 rounded-full border',
+                      done ? 'border-primary bg-primary' : 'border-on-surface-variant bg-transparent',
+                      here && 'border-on-primary',
+                    )}
+                  />
+                  {positionLabel(position)}{' '}
+                  <span className="sr-only">{done ? t('semester_review.written') : t('semester_review.not_written')}</span>
+                </button>
+              );
+            })}
+          </nav>
+          {/* One section at a time, in the meeting's larger type. */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-lg leading-relaxed sm:px-8 [&_h2]:text-3xl [&_h3]:text-xl">
+            {presentBody}
+          </div>
+          <footer className="flex items-center justify-between gap-2 border-t border-outline-variant px-3 py-2 sm:px-4">
+            <button
+              type="button"
+              disabled={!presentPrevious}
+              onClick={() => presentPrevious && setPresentAt(presentPrevious)}
+              className="h-9 px-3 rounded-[12px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant disabled:opacity-40 inline-flex items-center gap-1"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              {t('semester_review.previous')}
+            </button>
+            <p className="text-sm tabular-nums text-on-surface-variant">
+              {fill(t('semester_review.position_of'), { n: presentOrder + 1, m: POSITIONS.length })}
+            </p>
+            <button
+              type="button"
+              disabled={!presentNext}
+              onClick={() => presentNext && setPresentAt(presentNext)}
+              className="h-9 px-3 rounded-[12px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant disabled:opacity-40 inline-flex items-center gap-1"
+            >
+              {t('semester_review.next')}
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </footer>
+        </div>
+      )}
 
       <ReviewDetail detail={detail} onClose={() => setDetail(null)} />
     </div>
