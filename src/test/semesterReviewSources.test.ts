@@ -127,7 +127,7 @@ describe('studentHistory', () => {
     { season: 'spring' as const, year: 2025 },
   ];
 
-  it('shows the app’s own note and the Board’s for a term, and skips empty terms', () => {
+  it('shows one entry per term: the app’s note, or the Board’s when the app has none', () => {
     const history = studentHistory(
       'ada',
       terms,
@@ -139,10 +139,9 @@ describe('studentHistory', () => {
     );
     expect(history.map((h) => [h.termKey, h.source, h.burden])).toEqual([
       ['spring-2026', 'app', 'conference'],
-      ['spring-2026', 'board', 'old words'],
       ['fall-2025', 'board', 'baptized'],
     ]);
-    expect(history[2].pageTitle).toBe('F25 review');
+    expect(history[1].pageTitle).toBe('F25 review');
   });
 });
 

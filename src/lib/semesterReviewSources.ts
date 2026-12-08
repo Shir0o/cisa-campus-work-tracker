@@ -285,9 +285,9 @@ export function pastReviewNotes(
   return out;
 }
 
-/** One student's past terms, newest first. A term shows the app's saved note
- *  and what the team's review page on the Board said, each when it has words,
- *  the app's first. Terms with nothing written are left out. */
+/** One student's past terms, newest first, one entry per term. The app's
+ *  saved note is the source of truth once the app kept one; the team's Board
+ *  review page fills a term the app has no words for. */
 export function studentHistory(
   contactId: string,
   terms: PastTerm[],
@@ -302,6 +302,7 @@ export function studentHistory(
     const howItWent = app?.howItWent?.trim() ?? '';
     if (burden || howItWent) {
       entries.push({ termKey: key, term, source: 'app', burden, howItWent });
+      continue;
     }
     const board = boardNotes[key]?.[contactId];
     if (board) entries.push({ termKey: key, term, source: 'board', ...board });
