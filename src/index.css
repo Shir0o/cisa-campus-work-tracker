@@ -628,11 +628,11 @@
   margin: 0;
   padding: 8px 10px 12px;
   min-height: 9rem;
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 16px;
+  line-height: 1.65;
 }
-.bdoc-prose.bdoc-prose-section h2 { font-size: 17px; margin: 10px 0 6px; }
-.bdoc-prose.bdoc-prose-section h3 { font-size: 15px; margin: 8px 0 4px; }
+.bdoc-prose.bdoc-prose-section h2 { font-size: 19px; margin: 10px 0 6px; }
+.bdoc-prose.bdoc-prose-section h3 { font-size: 17px; margin: 8px 0 4px; }
 /* Meeting mode (the Semester review's Present) reads a section across a room.
    Its components size their own text, so scale the utilities they use wherever
    the present frame is; h2/h3 are grown on the frame itself. */
