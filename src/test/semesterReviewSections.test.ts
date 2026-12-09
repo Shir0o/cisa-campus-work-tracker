@@ -281,6 +281,76 @@ describe('the Campus section (#2143)', () => {
     expect(facts.gospel.regular.map((p) => p.id)).toEqual(['stu-a', 'saint-c']);
   });
 
+  it('reports each Club Rush day from the tag and the day the sign-up was entered (#2144)', () => {
+    const facts = buildSectionFacts(
+      input({
+        rhythms: [rhythm('r-bs', 'Bible Study')],
+        contacts: [
+          contact('rush-1', {
+            name: 'Nora Vale',
+            tags: ['Fall 2026', 'club-rush'],
+            createdAt: '2026-08-27T16:00:00',
+            createdBy: 'u-kevin',
+            createdByName: 'Kevin',
+          }),
+          // The public form stamps `createdTime` as an ISO string.
+          contact('rush-2', {
+            name: 'Omar Pike',
+            tags: ['Club Rush'],
+            createdTime: '2026-08-27T18:00:00',
+            createdBy: 'u-tr2',
+          } as unknown as Partial<Contact>),
+          // A Firestore timestamp, the shape the in-app walk-in writes.
+          contact('rush-3', {
+            name: 'Pia Lane',
+            tags: ['Club Rush'],
+            createdAt: { toDate: () => new Date('2026-09-10T17:00:00Z') } as unknown as string,
+            createdBy: 'u-tr1',
+          }),
+          // Entered the next day, so it belongs to no table.
+          contact('rush-4', { name: 'Sid Mohr', tags: ['Club Rush'], createdAt: '2026-08-28T09:00:00' }),
+          // On the day, but never tagged Club Rush.
+          contact('stu-b', { name: 'Blake Fern', isStudent: true, createdAt: '2026-08-27T17:00:00' }),
+        ],
+        gatherings: [
+          // The second table, from a one-off gathering rather than the calendar.
+          meeting('rush-g', 'Club Rush', '2026-09-10', []),
+          meeting('bs-1', 'Bible Study', '2026-09-03', ['rush-1'], { rhythmId: 'r-bs' }),
+          meeting('bs-2', 'Bible Study', '2026-09-17', ['rush-3'], { rhythmId: 'r-bs' }),
+        ],
+        interactions: [
+          touch('rush-1', '2026-09-03', 'u-ft'),
+          touch('rush-3', '2026-09-17', 'u-ft'),
+        ],
+        oneOffs: [{ id: 'rush-cal', title: '[Campus] Club Rush', day: '2026-08-27', location: 'Quad' }],
+      }),
+    );
+
+    expect(facts.clubRush.map((r) => r.day)).toEqual(['2026-08-27', '2026-09-10']);
+    const [first, second] = facts.clubRush;
+    expect(first.signedUp.map((p) => p.id)).toEqual(['rush-1', 'rush-2']);
+    // Nora was called again and came to a study; Omar was never reached again.
+    expect(first.second.map((p) => p.id)).toEqual(['rush-1']);
+    expect(first.came.map((p) => p.id)).toEqual(['rush-1']);
+    // Who entered the sign-ups: the name on the contact, else the team list.
+    expect(first.helped).toEqual(['Kevin', 'Quinn']);
+    expect(second.signedUp.map((p) => p.id)).toEqual(['rush-3']);
+    expect(second.second.map((p) => p.id)).toEqual(['rush-3']);
+    expect(second.came.map((p) => p.id)).toEqual(['rush-3']);
+    expect(second.helped).toEqual(['Rowan']);
+    // The one-off Club Rush gathering is the report's subject, not a meeting.
+    expect(facts.meetings.map((m) => m.name)).toEqual(['Bible Study']);
+    // The frozen page carries the same line.
+    expect(sectionMarkdown('campus', facts, undefined, t)).toContain(
+      '- Club Rush · 2026-08-27 · 2 signed up, 1 contacted again, 1 came to an event · table: Kevin, Quinn',
+    );
+  });
+
+  it('has no Club Rush days when the term held none', () => {
+    const facts = buildSectionFacts(input());
+    expect(facts.clubRush).toEqual([]);
+  });
+
   it('writes the campus numbers, gaps and gospel funnel on the frozen page', () => {
     const facts = buildSectionFacts(
       input({

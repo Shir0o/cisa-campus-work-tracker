@@ -1256,3 +1256,99 @@ test.describe('Full-timer journey — semester review Coordination (#2142)', () 
     await expect(facts).not.toContainText('Missing or insufficient permissions');
   });
 });
+
+/**
+ * #2144: each Club Rush day's table. Sign-ups are people tagged Club Rush,
+ * entered on the day the team was out (ADR 0042), so the creation day is the
+ * link: the Campus facts read how many signed up, how many were reached again,
+ * how many came to a later event, and who worked the table. A sign-up entered
+ * the next day is no table's.
+ */
+test.describe('Full-timer journey — semester review Club Rush (#2144)', () => {
+  const TERM = (() => {
+    const now = new Date();
+    const month = now.getUTCMonth() + 1;
+    const year = now.getUTCFullYear();
+    return month >= 8 ? { season: 'Fall', year } : { season: 'Spring', year };
+  })();
+  const WINDOW =
+    TERM.season === 'Fall'
+      ? { start: `${TERM.year}-08-01`, end: `${TERM.year}-12-31` }
+      : { start: `${TERM.year}-01-01`, end: `${TERM.year}-05-31` };
+  const TAG = `${TERM.season} ${TERM.year}`;
+  const at = (days: number) =>
+    new Date(Date.parse(`${WINDOW.start}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+  const RUSH_DAY = at(20);
+  const NEXT_DAY = at(21);
+  const LATER = at(24);
+
+  async function seedClubRush() {
+    if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
+    const db = adminFS();
+    const signUp = (id: string, name: string, day: string, createdByName: string) => ({
+      name,
+      stage: 'Lead',
+      tags: [TAG, 'Club Rush'],
+      location: '',
+      email: '',
+      phone: '',
+      lastSeen: '',
+      initials: '',
+      carers: [],
+      isStudent: true,
+      createdAt: `${day}T16:00:00`,
+      createdByName,
+    });
+    await Promise.all([
+      // Three entered at the table, and one the day after — not its sign-up.
+      db.doc('contacts/e2e-rush-1').set(signUp('e2e-rush-1', 'Rush Nora', RUSH_DAY, 'Kevin')),
+      db.doc('contacts/e2e-rush-2').set(signUp('e2e-rush-2', 'Rush Omar', RUSH_DAY, 'Tony')),
+      db.doc('contacts/e2e-rush-3').set(signUp('e2e-rush-3', 'Rush Pia', RUSH_DAY, 'Kevin')),
+      db.doc('contacts/e2e-rush-4').set(signUp('e2e-rush-4', 'Rush Sid', NEXT_DAY, 'Kevin')),
+      db.doc('events/e2e-rush-table').set({
+        name: 'Club Rush',
+        date: RUSH_DAY,
+        order: 0,
+        createdAt: `${RUSH_DAY}T12:00:00`,
+        attendance: { present: [], absent: [] },
+      }),
+      db.doc('events/e2e-rush-study').set({
+        name: 'Bible Study',
+        date: LATER,
+        order: 0,
+        createdAt: `${LATER}T12:00:00`,
+        attendance: { present: ['e2e-rush-1'], absent: [] },
+      }),
+      ...[
+        ['e2e-rush-1', 'e2e-rush-i1'],
+        ['e2e-rush-2', 'e2e-rush-i2'],
+      ].map(([contactId, id]) =>
+        db.doc(`contacts/${contactId}/interactions/${id}`).set({
+          dateTime: `${LATER}T10:00:00`,
+          type: 'call',
+          userId: 'e2e-seed',
+        }),
+      ),
+    ]);
+  }
+
+  test('a seeded Club Rush table shows its sign-ups, follow-through and who helped (#2144)', async ({ page }) => {
+    await seedClubRush();
+    await signInAs(page, 'fulltimer');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Campus/ }).click();
+    const facts = page.getByTestId('semester-facts-campus');
+    const rush = facts.getByTestId('semester-club-rush');
+    // Three signed up at the table, two were called again, one came to the study.
+    await expect(rush).toContainText('3 signed up, 2 contacted again, 1 came to an event', { timeout: 15_000 });
+    await expect(rush).toContainText('table: Kevin, Tony');
+    // The day-after sign-up belongs to no table.
+    await expect(rush.getByRole('listitem')).toHaveCount(1);
+    // The one-off table is the report's subject, not a regular campus event.
+    await expect(facts).not.toContainText('Club Rush: held');
+    await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
+  });
+});

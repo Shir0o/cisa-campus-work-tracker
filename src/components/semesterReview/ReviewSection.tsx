@@ -193,6 +193,40 @@ export default function ReviewSection({
     );
   };
 
+  // Each Club Rush day this term: the sign-ups its table brought, how far they
+  // went, and who worked it (#2144). Nothing when the term held none, so no
+  // zero row stands in for a day that never happened.
+  const clubRushRows = () => {
+    if (!facts.clubRush.length) return null;
+    return (
+      <>
+        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+          {t('semester_review.club_rush_heading')}
+        </p>
+        <ul className="mt-1 space-y-1 px-3" data-testid="semester-club-rush">
+          {facts.clubRush.map((rush) => (
+            <li key={rush.day} className="text-sm text-on-surface">
+              <span className="font-medium">{fill(t('semester_review.club_rush_day'), { date: dayLabel(rush.day) })}</span>
+              <span className="text-on-surface-variant">
+                {' · '}
+                {fill(t('semester_review.club_rush_counts'), {
+                  signed: rush.signedUp.length,
+                  second: rush.second.length,
+                  came: rush.came.length,
+                })}
+              </span>
+              {rush.helped.length > 0 && (
+                <span className="block text-xs text-on-surface-variant">
+                  {fill(t('semester_review.club_rush_helped'), { names: rush.helped.join(', ') })}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  };
+
   const [todoState, setTodoState] = React.useState<'idle' | 'failed'>('idle');
   const markDone = async (todo: TodoRow) => {
     setTodoState('idle');
@@ -270,6 +304,7 @@ export default function ReviewSection({
     known = (
       <>
         {campusRows()}
+        {clubRushRows()}
         {gospelRows()}
         {oneOffRows('campus')}
       </>
