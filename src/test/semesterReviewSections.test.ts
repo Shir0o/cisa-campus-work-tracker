@@ -75,21 +75,35 @@ describe('section keys and meeting areas', () => {
 });
 
 describe('buildSectionFacts', () => {
-  it('lists this term\'s rhythms by weekday, monthly ones last', () => {
+  it("no longer lists Rhythms, and keeps the term's one-offs across sections with the to-dos still open (#2142)", () => {
     const facts = buildSectionFacts(
       input({
         rhythms: [
-          rhythm('r-sing', 'Singing', { cadence: { type: 'weekly', days: [4] }, location: 'Quad' }),
           rhythm('r-bs', 'Bible Study', { cadence: { type: 'weekly', days: [2, 1] } }),
           rhythm('r-ya', 'YA Meeting', { cadence: { type: 'monthly', days: [] } }),
           rhythm('r-old', 'Old club', { termEnd: '2026-05-31' }),
         ],
+        oneOffs: [
+          { id: 'retreat', title: '[Church life] Fall retreat', day: '2026-10-02', location: 'Big Bear' },
+          { id: 'rush', title: '[Campus] Club Rush', day: '2026-09-14', location: 'Quad' },
+          { id: 'spring', title: '[Campus] Spring thing', day: '2026-02-10' },
+        ],
+        openTodos: [
+          { id: 't-later', title: 'Book the room', dueDate: '2026-09-20', createdById: 'u-kevin' },
+          { id: 't-soon', title: 'Call the printer', dueDate: '2026-09-10', createdById: null },
+          { id: 't-none', title: 'Ask about rides', dueDate: null, createdById: null },
+        ],
       }),
     );
-    expect(facts.schedule.map((s) => s.name)).toEqual(['Bible Study', 'Singing', 'YA Meeting']);
-    expect(facts.schedule[0].days).toEqual([1, 2]);
-    expect(facts.schedule[1].location).toBe('Quad');
-    expect(facts.schedule[2].monthly).toBe(true);
+    // Coordination is a schedule review now: the Rhythms are gone.
+    expect((facts as unknown as Record<string, unknown>).schedule).toBeUndefined();
+    // The calendar's one-offs across sections, in day order.
+    expect(facts.oneOffs.map((ev) => [ev.section, ev.title])).toEqual([
+      ['campus', 'Club Rush'],
+      ['churchLife', 'Fall retreat'],
+    ]);
+    // The to-dos still open, soonest due first, undated last.
+    expect(facts.openTodos.map((todo) => todo.title)).toEqual(['Call the printer', 'Book the room', 'Ask about rides']);
   });
 
   it('counts each meeting\'s days and people inside the term, leaving out services, cancelled days and days with no attendance', () => {
@@ -211,6 +225,8 @@ describe('the Board page', () => {
       rhythms: [rhythm('r-bs', 'Bible Study', { location: 'Library' }), rhythm('r-ya', 'YA Meeting', { cadence: { type: 'monthly', days: [] } })],
       gatherings: [meeting('g1', 'Bible Study', '2026-09-01', ['stu-a'], { rhythmId: 'r-bs' })],
       interactions: [touch('stu-a', '2026-09-02', 'u-tr1'), touch('saint-c', '2026-09-03', 'u-ft')],
+      oneOffs: [{ id: 'rush', title: '[Campus] Club Rush', day: '2026-09-14', location: 'Quad' }],
+      openTodos: [{ id: 't1', title: 'Book the room', dueDate: '2026-09-20', createdById: 'u-ft' }],
     }),
   );
 
@@ -218,8 +234,8 @@ describe('the Board page', () => {
     expect(sectionMarkdown('coordination', facts, undefined, t)).toEqual([
       '## Coordination',
       '',
-      '- Bible Study · Wed · Library',
-      '- YA Meeting · Monthly',
+      '- Club Rush · 2026-09-14 · Campus · Quad',
+      '- To-do: Book the room · Due 2026-09-20',
       '',
     ]);
     expect(sectionMarkdown('churchLife', facts, ' YA grew ', t)).toEqual([

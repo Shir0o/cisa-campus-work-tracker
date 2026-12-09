@@ -1194,3 +1194,65 @@ test.describe('Full-timer journey — semester review insight chips (#2140)', ()
     await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
   });
 });
+
+/**
+ * #2142: Coordination is a schedule review — the term's one-off calendar
+ * events and the to-dos still open — and no longer lists Rhythms. The to-do is
+ * read live, so ticking it takes it off the section at once.
+ */
+test.describe('Full-timer journey — semester review Coordination (#2142)', () => {
+  const TODO_TITLE = 'e2e book the retreat room';
+  const DONE_TITLE = 'e2e already filed the newsletter';
+  const RHYTHM = 'e2e coordination rhythm';
+
+  async function seedCoordination() {
+    if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
+    const db = adminFS();
+    await Promise.all([
+      // A Rhythm the old Coordination listed; the section must not any more.
+      db.doc('rhythms/e2e-coordination-rhythm').set({
+        name: RHYTHM,
+        cadence: { type: 'weekly', days: [1] },
+        location: 'Library',
+        roster: [],
+      }),
+      db.doc('tasks/e2e-coordination-open').set({
+        title: TODO_TITLE,
+        status: 'pending',
+        priority: 'medium',
+        dueDate: null,
+        createdAt: new Date().toISOString(),
+      }),
+      db.doc('tasks/e2e-coordination-done').set({
+        title: DONE_TITLE,
+        status: 'completed',
+        priority: 'medium',
+        dueDate: null,
+        createdAt: new Date().toISOString(),
+      }),
+    ]);
+  }
+
+  test('Coordination shows an open to-do and no Rhythm (#2142)', async ({ page }) => {
+    await seedCoordination();
+    await signInAs(page, 'fulltimer');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Coordination/ }).click();
+    const facts = page.getByTestId('semester-facts-coordination');
+    const openTodos = facts.getByTestId('semester-open-todos');
+    await expect(openTodos).toContainText(TODO_TITLE);
+    // A completed to-do, and the Rhythm, are not the section's.
+    await expect(facts).not.toContainText(DONE_TITLE);
+    await expect(facts).not.toContainText(RHYTHM);
+
+    // Ticking it writes it done, and the live read takes it off the list. The
+    // list holds every open to-do the run has, so the assertion is this row's
+    // button, not the list's element count.
+    await facts.getByRole('button', { name: `Mark done: ${TODO_TITLE}` }).click();
+    await expect(facts.getByRole('button', { name: `Mark done: ${TODO_TITLE}` })).toHaveCount(0, { timeout: 15_000 });
+    await expect(facts).not.toContainText('Missing or insufficient permissions');
+  });
+});

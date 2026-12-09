@@ -53,7 +53,9 @@ import {
   reviewNotesQuery,
   saveReviewList,
   saveReviewNote,
+  subscribeOpenTodos,
 } from '../lib/data/semesterReview';
+import type { TodoRow } from '../lib/semesterReviewSections';
 import {
   contactReadConstraints,
   subscribeTouches,
@@ -266,6 +268,24 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
         title: 'Team page',
         md: '# Team',
         audience: 'team',
+      });
+
+      // The to-dos Coordination reads live (#2142): one still open, one done,
+      // so the query's pending filter and the section's live list can be told
+      // apart.
+      await seedDoc(db, 'tasks/t-pending', {
+        title: 'Book the room',
+        status: 'pending',
+        priority: 'medium',
+        dueDate: null,
+        createdAt: ISO,
+      });
+      await seedDoc(db, 'tasks/t-done', {
+        title: 'Filed the newsletter',
+        status: 'completed',
+        priority: 'medium',
+        dueDate: null,
+        createdAt: ISO,
       });
     });
 
@@ -717,6 +737,20 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     ).resolves.toBeUndefined();
     const saved = await getDocs(reviewNotesQuery(db, 'fall-2026'));
     expect(saved.docs.find((d) => d.id === 'c-mine')?.data().notes).toBe('needs a ride');
+  });
+
+  it('semester review — Coordination reads the open to-dos live, pending only (#2142)', async () => {
+    const res = await awaitSnapshot<TodoRow[]>((cb, onError) => subscribeOpenTodos(dbFor(ADMIN), cb, onError));
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const ids = res.value.map((todo) => todo.id);
+      expect(ids).toContain('t-pending');
+      expect(ids).not.toContain('t-done'); // negative: a completed to-do is gone
+    }
+    // Negative: an unapproved member reads no tasks, so the review's list is
+    // never theirs to load.
+    const denied = await awaitSnapshot<TodoRow[]>((cb, onError) => subscribeOpenTodos(dbFor(PENDING), cb, onError));
+    expect(denied.ok).toBe(false);
   });
 
   it('semester review — a Full-timer moves a student to another Full-timer', async () => {

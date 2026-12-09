@@ -16,11 +16,12 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   type Firestore,
 } from 'firebase/firestore';
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../../types';
 import type { ReviewNote } from '../semesterReview';
-import { isSectionKey, type SectionKey } from '../semesterReviewSections';
+import { isSectionKey, type SectionKey, type TodoRow } from '../semesterReviewSections';
 import { INSIGHT_PIN_MAX } from '../semesterReviewInsights';
 import { visibleToOf } from '../contactTies';
 
@@ -35,6 +36,12 @@ export function allInteractionsQuery(database: Firestore) {
 
 export function reviewNotesQuery(database: Firestore, termId: string) {
   return collection(database, 'semester_reviews', termId, 'notes');
+}
+
+/** The to-dos still open, which Coordination reads live: a completed one
+ *  leaves this query the moment it is ticked, and the section drops it. */
+export function openTodosQuery(database: Firestore) {
+  return query(collection(database, 'tasks'), where('status', '==', 'pending'));
 }
 
 export interface ReviewData {
@@ -89,6 +96,31 @@ export function subscribeReviewNotes(
       cb(notes);
     },
     (e) => (onError ? onError(e) : console.error('semester review notes subscription error', e)),
+  );
+}
+
+/** The open to-dos, live, for Coordination. A tick leaves the query at once. */
+export function subscribeOpenTodos(
+  database: Firestore,
+  cb: (todos: TodoRow[]) => void,
+  onError?: (e: unknown) => void,
+): () => void {
+  return onSnapshot(
+    openTodosQuery(database),
+    (snap) => {
+      cb(
+        snap.docs.map((d) => {
+          const row = d.data() as { title?: unknown; dueDate?: unknown; createdById?: unknown };
+          return {
+            id: d.id,
+            title: typeof row.title === 'string' ? row.title : '',
+            dueDate: typeof row.dueDate === 'string' ? row.dueDate : null,
+            createdById: typeof row.createdById === 'string' ? row.createdById : null,
+          };
+        }),
+      );
+    },
+    (e) => (onError ? onError(e) : console.error('semester review to-dos subscription error', e)),
   );
 }
 

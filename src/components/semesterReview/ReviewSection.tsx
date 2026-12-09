@@ -1,12 +1,12 @@
 import React from 'react';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { useLanguage } from '../LanguageProvider';
 import { saveReviewSection } from '../../lib/data/semesterReview';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
 import { insightSentence } from '../../lib/semesterReviewInsights';
-import type { Insight, MeetingArea, OneOffSection, SectionFacts, SectionKey } from '../../lib/semesterReviewSections';
+import type { Insight, MeetingArea, OneOffSection, SectionFacts, SectionKey, TodoRow } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import SectionNotesEditor from './SectionNotesEditor';
@@ -22,6 +22,11 @@ type By = { uid: string; name: string | null } | null;
 
 /** Pinning (or unpinning) writes the insight's section doc; the page owns where. */
 type PinAction = { (insight: Insight): Promise<void> };
+
+/** Marks an open to-do done; the live read then drops it from the list. */
+interface TodoDoneAction {
+  (todo: TodoRow): Promise<void>;
+}
 
 const fill = (text: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), text);
@@ -40,6 +45,7 @@ export default function ReviewSection({
   onShowInsight,
   onPin,
   onUnpin,
+  onTodoDone,
   foldLast = false,
 }: {
   sectionKey: SectionKey;
@@ -57,6 +63,8 @@ export default function ReviewSection({
   onShowInsight: (insight: Insight) => void;
   onPin: PinAction;
   onUnpin: PinAction;
+  /** Marks an open to-do done; the live read then drops it from the list. */
+  onTodoDone: TodoDoneAction;
   /** Meeting mode folds last term's notes away until the team opens them. */
   foldLast?: boolean;
 }) {
@@ -68,8 +76,8 @@ export default function ReviewSection({
   const [pinState, setPinState] = React.useState<'idle' | 'failed'>('idle');
   const pinned = insights.filter((insight) => pins.includes(insight.id));
 
-  const weekday = (day: number) =>
-    new Date(Date.UTC(2026, 0, 4 + day)).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' });
+  const dayLabel = (day: string) =>
+    new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const rowButton =
     'w-full text-left rounded-[12px] px-3 py-2 text-sm text-on-surface hover:bg-on-surface/[0.06] transition-colors';
 
@@ -114,23 +122,78 @@ export default function ReviewSection({
     );
   };
 
+  const [todoState, setTodoState] = React.useState<'idle' | 'failed'>('idle');
+  const markDone = async (todo: TodoRow) => {
+    setTodoState('idle');
+    try {
+      await onTodoDone(todo);
+    } catch {
+      setTodoState('failed');
+    }
+  };
+
   let known: React.ReactNode = null;
   if (sectionKey === 'coordination') {
-    known = facts.schedule.length ? (
-      <ul className="text-sm text-on-surface px-3 space-y-1">
-        {facts.schedule.map((item) => (
-          <li key={item.id}>
-            <span className="font-medium">{item.name}</span>
-            <span className="text-on-surface-variant">
-              {' · '}
-              {item.monthly ? t('semester_review.monthly') : item.days.map(weekday).join(', ')}
-              {item.location ? ` · ${item.location}` : ''}
-            </span>
-          </li>
-        ))}
-      </ul>
-    ) : (
-      <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_rhythms')}</p>
+    // A schedule review: the term's one-offs from the shared calendar across
+    // every section, then the to-dos still open. No Rhythms.
+    known = (
+      <>
+        <p className="px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+          {t('semester_review.coordination_oneoffs')}
+        </p>
+        {facts.oneOffs.length ? (
+          <ol className="mt-1 space-y-2 px-3" data-testid="semester-oneoff-timeline">
+            {facts.oneOffs.map((ev) => (
+              <li key={ev.id} className="flex gap-2 text-sm">
+                <span className="w-12 shrink-0 pt-0.5 text-xs text-on-surface-variant">{dayLabel(ev.day)}</span>
+                <span className="min-w-0">
+                  <span className="font-medium text-on-surface">{ev.title}</span>
+                  <span className="block text-xs text-on-surface-variant">
+                    {t(`semester_review.section_${ev.section}`)}
+                    {ev.location ? ` · ${ev.location}` : ''}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="px-3 text-sm text-on-surface-variant">{t('semester_review.coordination_oneoffs_none')}</p>
+        )}
+        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+          {t('semester_review.coordination_todos')}
+        </p>
+        {facts.openTodos.length ? (
+          <ul className="mt-1 space-y-1.5 px-3" data-testid="semester-open-todos">
+            {facts.openTodos.map((todo) => (
+              <li key={todo.id} className="flex items-start gap-2 text-sm">
+                <button
+                  type="button"
+                  aria-label={fill(t('semester_review.todo_done'), { title: todo.title })}
+                  onClick={() => void markDone(todo)}
+                  className="mt-0.5 shrink-0 rounded-[6px] border border-outline-variant p-1 text-on-surface-variant hover:bg-on-surface/[0.06] print:hidden"
+                >
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                </button>
+                <span className="min-w-0">
+                  <span className="font-medium text-on-surface">{todo.title}</span>
+                  {todo.dueDate && (
+                    <span className="block text-xs text-on-surface-variant">
+                      {fill(t('semester_review.todo_due'), { date: dayLabel(todo.dueDate) })}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-3 text-sm text-on-surface-variant">{t('semester_review.coordination_todos_none')}</p>
+        )}
+        {todoState === 'failed' && (
+          <p className="mt-2 px-3 text-[11px] text-error" role="alert">
+            {t('semester_review.save_failed')}
+          </p>
+        )}
+      </>
     );
   } else if (sectionKey === 'campus') {
     known = (
