@@ -96,7 +96,7 @@ The role-aware onboarding card (`FirstRunCard`) on the home screen and role land
 _Avoid_: Onboarding tour, walkthrough, tutorial overlay
 
 **Help**:
-The in-app, written onboarding and orientation resource at `/help` (web only). A role-filtered, bilingual corpus of markdown pages compiled at build time, explaining what the app is for, what a role means, and how cross-cutting flows fit together — the gaps the First-Run Checklist cannot express reactively. English serves as the fallback for any page with no Spanish authored (ADR 0035). Distinct from Support, which is operational contact, and from the First-Run Checklist, which is *what to do*.
+The in-app, written onboarding and orientation resource at `/help` (web only). A role-filtered corpus of markdown pages compiled at build time, explaining what the app is for, what a role means, and how cross-cutting flows fit together — the gaps the First-Run Checklist cannot express reactively. English only, since Spanish was cut (#2027, #2028). Distinct from Support, which is operational contact, and from the First-Run Checklist, which is *what to do*.
 _Avoid_: Tutorial, onboarding video, walkthrough, documentation site
 
 **Support**:
@@ -377,10 +377,6 @@ _Avoid_: Merge tags, dedupe tags, auto-fix tags
 **Standard tag**:
 A tag the Full-timers have named as canonical: it is offered as a suggestion when tagging a contact, and combine tags treats it as the preferred target for its variants.
 _Avoid_: Anchor, suggested tag, canonical tag
-
-**Content language**:
-The language a piece of user-authored content — a prayer burden, an interaction summary, a contact note, a chat message, a coordination doc — was written in. Content is stored verbatim in the author's language with no language tag; its language is judged at read time, never recorded at write time. Content may be English, Spanish, or a mix of the two.
-_Avoid_: Source language, input language, locale
 
 **App Check**:
 Firebase's request attestation mechanism that verifies traffic originates from legitimate instances of CISA Campus Work Tracker (native iOS/Android app or official web domains) rather than unauthorized scripts or abusive API clients.

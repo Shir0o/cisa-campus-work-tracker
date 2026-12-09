@@ -1,10 +1,10 @@
-# 0035. Help is a build-time-compiled, bilingual, role-filtered markdown corpus
+# 0035. Help is a build-time-compiled, role-filtered markdown corpus
 
 Date: 2026-10-04
 
 ## Status
 
-Accepted
+Accepted. Amended 2026-12-09: the bilingual part is superseded — Help is English-only, because Spanish was cut (#2027, #2028). Everything else below still holds.
 
 ## Context
 
@@ -22,7 +22,7 @@ The closest precedent is the What's New pipeline (ADR 0008): markdown in `conten
 ## Decision
 
 1. **A distinct Help surface at `/help`**, web only for now, kept separate from Support. The glossary distinguishes the two.
-2. **Markdown source in `content/help/`, authored per locale** — `<slug>.en.md` and, where available, `<slug>.es.md`. A page with no Spanish authored falls back to English. Spanish coverage is bounded by authoring capacity; the fallback is a safety net, not a translator.
+2. **Markdown source in `content/help/`, one English page per slug** — `<slug>.en.md`. *(Amended: pages were authored per locale, `<slug>.en.md` and, where available, `<slug>.es.md`, with English as the fallback for any page with no Spanish authored. Spanish was cut, so the corpus is English only and there is no per-page fallback.)*
 3. **Compiled at build time** by a pure compiler (`src/scripts/compile-help.ts`) into `src/generated/help.json`, mirroring the `compile-whats-new` shape and testability. Rendered with the existing `react-markdown` + `remark-gfm`.
 4. **Role-filtered** by an optional `audience:` frontmatter list of canonical `AppRole`s (`admin` | `manager` | `operator` | `viewer`, ADR 0030); omitted means everyone. A page outside the viewer's role is hidden from navigation and its route resolves as not-found. There is no admin super-power over the corpus.
 5. **Minimal frontmatter** — `title`, `order`, optional `category` and `audience`. Search is deferred until the corpus justifies it.
@@ -30,7 +30,7 @@ The closest precedent is the What's New pipeline (ADR 0008): markdown in `conten
 
 ## Consequences
 
-- Help diverges from whats-new on one axis: release notes are English-only, while Help is authored bilingually. That is deliberate — Help is read by Spanish-speaking operators, release notes are read once at launch.
+- Help and whats-new are both English-only. The bilingual divergence this ADR originally recorded was retired with Spanish; a second locale would have to reinstate per-locale authoring in the compiler.
 - Mobile is not covered; the corpus is web-only until there is a reason to add a mobile consumer.
 - The outward-facing static pages (`docs/support.html`, `docs/privacy.html`) are untouched; Help is in-app only.
 - Adding a help page is a content edit plus a compile, with no runtime API and no Firestore reads.

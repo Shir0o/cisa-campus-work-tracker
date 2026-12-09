@@ -19,7 +19,7 @@ Expo / React Native cross-platform mobile application for iOS, Android, and web.
 - Design Tokens: Core design tokens for typography, radius, spacing, and theme color palettes (`src/theme/tokens.ts`, `src/theme/v2.ts`)
 - `auth`, `db`, `rtdb`: Initialized Firebase Authentication, Firestore, and Realtime Database instances with React Native persistence (`src/lib/firebase.ts`)
 - `AuthProvider`: Context provider managing authentication state, user profile subscription, and admin impersonation (`src/lib/AuthProvider.tsx`)
-- `LanguageProvider`: i18n localization provider for English and Spanish (`src/lib/LanguageProvider.tsx`)
+- `LanguageProvider`: i18n localization provider, English only (`src/lib/LanguageProvider.tsx`)
 - `routeForNotificationLink`, `useNotificationTapRouting`: Deep link parser and tap listener mapping web notification URLs to native screens (`src/lib/notificationRouting.ts`)
 - Data Layer: Typed Firestore operations for notifications, prayers, contacts, chat, and attendances (`src/lib/data/*`)
 - UI & V2 Primitives: `Widget`, `Room`, `V2RowCard`, `BufferedTextInput`, `KeyboardScrollView`, `ImpersonateLayer`, `QueueDrawer` (`src/components/*`)

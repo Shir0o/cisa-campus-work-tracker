@@ -185,9 +185,9 @@ export const docGroup = (
 };
 
 // Status chip shown on the open document (reuses sessionStatus from the date).
-// Keyed, not literal: the chip is translated with t(key), so a Spanish page
-// says "Hoy" like the list card does. Tone stays here because it is design, not
-// copy.
+// Keyed, not literal: the chip is translated with t(key), so its copy comes
+// from the dictionary like the list card's. Tone stays here because it is
+// design, not copy.
 export const DOC_STATUS: Record<SessionStatus, { key: string; tone: Tone | '' }> = {
   today: { key: 'coordination.today', tone: 'accent' },
   upcoming: { key: 'coordination.status_upcoming', tone: '' },

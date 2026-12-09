@@ -56,12 +56,11 @@ Unlike conventional sales CRMs, church management databases, or generic task tra
 
 - **Tone & Voice**: Warm, sober, relational, supportive, and unpretentious; free from corporate sales jargon or gamified pressure.
 - **Design System Tokens**: Monotonic border radius scale (Shell 32px, Card 24px, Sub-container 20px, Nested panel 14px, Control 10px; no lozenge inputs), high-contrast distinct interactive `--accent` with persistent underlines for links.
-- **Bilingual Commitment**: English and Spanish support across core help and orientation surfaces (ADR 0035).
 
 ## Evidence on Hand
 
 - Canonical glossary and domain model in [`CONTEXT.md`](CONTEXT.md).
-- Architectural Decision Records in `docs/adr/` (ADR 0009 border radius, ADR 0010 reactive first-run checklists, ADR 0029 mandatory 2FA, ADR 0031 notifications, ADR 0035 bilingual help).
+- Architectural Decision Records in `docs/adr/` (ADR 0009 border radius, ADR 0010 reactive first-run checklists, ADR 0029 mandatory 2FA, ADR 0031 notifications, ADR 0035 build-time help corpus).
 - Production web application in `src/` and native mobile application in `apps/mobile/`.
 - Security rules and query contracts in `firestore.rules` and `src/test/queryContract.test.ts`.
 - Absence note: No marketing landing page or public promotional web surface exists; the application is an authenticated, access-gated tool for ministry workers and students.
@@ -79,4 +78,3 @@ Unlike conventional sales CRMs, church management databases, or generic task tra
 - WCAG AA color contrast standards across all themes and dark/light appearances.
 - High-contrast interactive text signal: `--accent` token must remain distinctly legible against surface, backed by persistent underlines for links.
 - Monotonic radius hierarchy and touch target minimums (44×44 pt on iOS, 48×48 dp on Android).
-- Bilingual accessibility with English and Spanish language options.

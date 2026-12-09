@@ -192,8 +192,8 @@ function roleLabel(t: (key: string, fallback?: string) => string, role: AppRole 
 
 // Ordered low → high for the selects. The Full-timer (admin) option is only
 // offered to admins (RBAC) — handled where the options are rendered. The
-// labels are not stored here: both pickers resolve `roleLabel()` so a Spanish
-// session never reads a literal English constant (#1818).
+// labels are not stored here: both pickers resolve `roleLabel()` so no literal
+// English constant is rendered (#1818).
 const ROLE_OPTIONS: { value: AppRole }[] = [
   { value: 'manager' },
   { value: 'admin' },

@@ -8,9 +8,9 @@ import { claimDocumentTitle } from '../../lib/documentTitle';
  * #1838). Both reading routes share it, so a page that names itself on screen
  * is never titled with the internal app name.
  *
- * It depends on the active language (`t`), so a Spanish reader's tab is renamed
- * on a language switch rather than reverting to the app name; the claim tells
- * `LanguageProvider` not to overwrite it.
+ * It depends on `t`, so the title comes back from the dictionary on unmount
+ * instead of a literal — the claim tells `LanguageProvider` not to overwrite
+ * it.
  */
 export function useDocumentTitle(title: string | null) {
   const { t } = useLanguage();
