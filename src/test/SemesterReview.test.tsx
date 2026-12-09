@@ -193,7 +193,12 @@ function ypDataset() {
   ];
   return {
     ...baseDataset,
-    contacts: [...baseDataset.contacts, ...young],
+    contacts: [
+      ...baseDataset.contacts,
+      ...young,
+      // No term tag and no contact yet: only the YP picker can add her.
+      { id: 'y5', name: 'Nadia Sophomore', stage: '', tags: [], isStudent: false, year: 'High school sophomore' },
+    ],
     interactions: [
       ...baseDataset.interactions,
       ...young.map((person, index) => ({
@@ -492,22 +497,41 @@ describe('Semester review page', () => {
     expect(within(pane).getByRole('heading', { name: 'YP' })).toBeInTheDocument();
     const groups = within(pane).getAllByTestId('semester-group');
     expect(groups.map((group) => within(group).getByRole('heading').textContent)).toEqual([
-      'College age',
       'Seniors',
       'Juniors',
       'Younger',
     ]);
-    expect(within(groups[1]).getByText('Yara Senior')).toBeInTheDocument();
-    expect(within(groups[2]).getByText('Yuki Junior')).toBeInTheDocument();
-    expect(within(groups[0]).getByText('Yves Age')).toBeInTheDocument();
-    expect(within(groups[3]).getByText('Yannis Young')).toBeInTheDocument();
-    // A young person's list is read from `year`, so there is nothing to add or
-    // remove here, and the Students picker does not offer them either.
+    expect(within(groups[0]).getByText('Yara Senior')).toBeInTheDocument();
+    expect(within(groups[1]).getByText('Yuki Junior')).toBeInTheDocument();
+    expect(within(groups[2]).getByText('Yannis Young')).toBeInTheDocument();
+    // The college-age band is gone; a college year is not YP.
+    expect(within(pane).queryByText('Yves Age')).toBeNull();
+    expect(within(pane).getByRole('button', { name: 'Add YP' })).toBeInTheDocument();
+    // YP has its own add/remove; the Students picker does not offer them.
     expect(within(pane).queryByRole('button', { name: /^Add student$/ })).toBeNull();
     openSection('Students');
     fireEvent.click(screen.getByRole('button', { name: /^Add student$/ }));
     fireEvent.change(screen.getByLabelText('Search people by name'), { target: { value: 'Yara' } });
     expect(screen.getByText('No one by that name.')).toBeInTheDocument();
+  });
+
+  it('adds and removes a YP by hand', async () => {
+    reviewDataset = ypDataset();
+    renderPage();
+    openSection('YP');
+    const pane = await screen.findByTestId('semester-pane-yp');
+
+    fireEvent.click(within(pane).getByRole('button', { name: 'Add YP' }));
+    fireEvent.change(within(pane).getByLabelText('Search people by name'), { target: { value: 'Nadia' } });
+    fireEvent.click(within(within(pane).getByTestId('semester-add-yp')).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(1));
+    expect(saveReviewList.mock.calls[0][2]).toEqual({ added: ['y5'], removed: [] });
+
+    const yara = within(pane).getAllByTestId('semester-student').find((card) => card.textContent?.includes('Yara Senior'))!;
+    fireEvent.click(within(yara).getByRole('button', { name: /Take off the list/ }));
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Take off the list' })).getByRole('button', { name: 'Take off' }));
+    await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(2));
+    expect(saveReviewList.mock.calls[1][2]).toEqual({ added: [], removed: ['y1'] });
   });
 
   it('leaves a high-schooler out of College students (#2146)', async () => {
