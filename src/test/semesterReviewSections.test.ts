@@ -12,7 +12,7 @@ import {
   type SectionInput,
 } from '../lib/semesterReviewSections';
 import en from '../locales/en.json';
-import type { Contact, Gathering, Interaction, Rhythm } from '../types';
+import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../types';
 
 const strings = en.semester_review as Record<string, string>;
 const t = (key: string) => strings[key.replace('semester_review.', '')] ?? key;
@@ -660,6 +660,202 @@ describe('buildInsights', () => {
     const counts = new Map<string, number>();
     for (const i of all) counts.set(i.section, (counts.get(i.section) ?? 0) + 1);
     expect([...counts.values()].every((n) => n <= 3)).toBe(true);
+  });
+});
+
+describe('the Trainees section: pairs by step, To ask and weekly checks (#2145)', () => {
+  const STAGES = [
+    { id: 'st1', label: 'First Contact', color: '', order: 0 },
+    { id: 'st2', label: 'Second Contact', color: '', order: 1 },
+    { id: 'st3', label: 'Regular', color: '', order: 2 },
+  ] as Stage[];
+  const PAIRINGS = [{ id: 'p1', members: ['u-tr1', 'u-tr2'], startDate: '2026-08-01' }];
+  const founded = (id: string, name: string, stage: string, createdAt: string, founders = ['u-tr1', 'u-tr2']) =>
+    contact(id, { name, stage, createdAt, founders, createdBy: founders[0] });
+  const render = (i: Insight) =>
+    Object.entries(i.values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), t(i.key));
+
+  it('gives each pair the people it founded this term, by step, from the founding set', () => {
+    const facts = buildSectionFacts(
+      input({
+        stages: STAGES,
+        pairings: PAIRINGS,
+        asOf: '2026-10-01',
+        contacts: [
+          founded('f1', 'Fay Young', 'First Contact', '2026-09-02'),
+          founded('f2', 'Gus Hall', 'Regular', '2026-09-03'),
+          // Founded by Rowan alone: not this pair's row.
+          founded('f3', 'Abe Stone', 'First Contact', '2026-09-04', ['u-tr1']),
+        ],
+        interactions: [touch('f2', '2026-09-06', 'u-tr1')],
+      }),
+    );
+    expect(facts.traineePairs).toHaveLength(1);
+    const row = facts.traineePairs[0];
+    expect(row.memberIds).toEqual(['u-tr1', 'u-tr2']);
+    expect(row.names).toEqual(['Rowan', 'Quinn']);
+    expect(row.founded).toBe(2);
+    expect(row.stages.map((cell) => [cell.label, cell.people.map((p) => p.name)])).toEqual([
+      ['First Contact', ['Fay Young']],
+      ['Second Contact', []],
+      ['Regular', ['Gus Hall']],
+    ]);
+    expect(row.stallStage).toBe('First Contact');
+    expect(row.contacts).toBe(1);
+  });
+
+  it('gives the pair the median days from adding a person to its first contact', () => {
+    const facts = buildSectionFacts(
+      input({
+        stages: STAGES,
+        pairings: PAIRINGS,
+        asOf: '2026-10-01',
+        contacts: [
+          founded('f1', 'Fay Young', 'First Contact', '2026-09-01'),
+          founded('f2', 'Gus Hall', 'First Contact', '2026-09-02'),
+          founded('f3', 'Hal Reed', 'First Contact', '2026-09-03'),
+        ],
+        interactions: [
+          // Two days, six days, one day: the median is two.
+          touch('f1', '2026-09-03', 'u-tr1'),
+          touch('f2', '2026-09-08', 'u-tr2'),
+          touch('f3', '2026-09-04', 'u-tr1'),
+        ],
+      }),
+    );
+    expect(facts.traineePairs[0].followUpDays).toBe(2);
+  });
+
+  it('counts each pair\'s To ask signals from the shared Thread and log, never a notepad', () => {
+    const facts = buildSectionFacts(
+      input({
+        stages: STAGES,
+        pairings: PAIRINGS,
+        asOf: '2026-10-01',
+        contacts: [founded('f1', 'Fay Young', 'First Contact', '2026-09-25')],
+        threads: [
+          {
+            id: 'm1',
+            contactId: 'f1',
+            from: 'u-tr1',
+            fromName: 'Rowan',
+            kind: 'nudge',
+            body: 'Ask them about the study',
+            at: '2026-09-27T10:00:00',
+            parentId: null,
+          },
+        ],
+      }),
+    );
+    // Added six days ago and never reached, with a follow-up ask open four
+    // days: both signals are the pair's.
+    expect(facts.traineePairs[0].toAsk.notReached).toBe(1);
+    expect(facts.traineePairs[0].toAsk.ask).toBe(1);
+    // Added six days before the review's day, read to the end of it.
+    expect(facts.traineePairs[0].toAsk.oldestDays).toBe(7);
+  });
+
+  it('moves the weekly checks from Coordination onto the Trainees facts', () => {
+    const facts = buildSectionFacts(
+      input({
+        stages: STAGES,
+        pairings: PAIRINGS,
+        asOf: '2026-10-01',
+        contacts: [
+          founded('f1', 'Fay Young', 'First Contact', '2026-09-02'),
+          founded('f2', 'Gus Hall', 'First Contact', '2026-09-10'),
+        ],
+        interactions: [
+          touch('f1', '2026-09-03', 'u-tr1'),
+          touch('f1', '2026-09-04', 'u-tr2'),
+        ],
+      }),
+    );
+    expect(facts.traineeWeekly).toEqual({ contacts: 2, newPeople: 2, addedNeverFollowedUp: 1 });
+  });
+
+  it('says where a pair\'s people stall', () => {
+    const facts = buildSectionFacts(
+      input({
+        stages: STAGES,
+        pairings: PAIRINGS,
+        asOf: '2026-11-20',
+        contacts: [
+          founded('f1', 'Fay Young', 'First Contact', '2026-09-01'),
+          founded('f2', 'Gus Hall', 'First Contact', '2026-09-02'),
+          founded('f3', 'Hal Reed', 'Second Contact', '2026-09-03'),
+          founded('f4', 'Ivy Lane', 'Regular', '2026-09-04'),
+        ],
+      }),
+    );
+    const stall = buildInsights(facts, null).find((insight) => insight.kind === 'stall')!;
+    expect(stall.values).toEqual({ pair: 'Rowan & Quinn', n: 2, m: 4, stage: 'First Contact' });
+    expect(render(stall)).toBe('2 of 4 people Rowan & Quinn founded are still at First Contact.');
+  });
+
+  it('gives how fast the pair followed up', () => {
+    const facts = buildSectionFacts(
+      input({
+        stages: STAGES,
+        pairings: PAIRINGS,
+        asOf: '2026-10-01',
+        contacts: [
+          founded('f1', 'Fay Young', 'First Contact', '2026-09-01'),
+          founded('f2', 'Gus Hall', 'First Contact', '2026-09-02'),
+          founded('f3', 'Hal Reed', 'First Contact', '2026-09-03'),
+        ],
+        interactions: [
+          // Two days, six days, one day: the median is two.
+          touch('f1', '2026-09-03', 'u-tr1'),
+          touch('f2', '2026-09-08', 'u-tr2'),
+          touch('f3', '2026-09-04', 'u-tr1'),
+        ],
+      }),
+    );
+    const speed = buildInsights(facts, null).find((insight) => insight.kind === 'speed')!;
+    expect(speed.values).toEqual({ pair: 'Rowan & Quinn', days: 2 });
+    expect(render(speed)).toBe('Rowan & Quinn followed up on the people they founded in a median of 2 days.');
+  });
+
+  it('names the people a pair founded who went quiet', () => {
+    const facts = buildSectionFacts(
+      input({
+        stages: STAGES,
+        pairings: PAIRINGS,
+        asOf: '2026-11-20',
+        contacts: [
+          founded('f1', 'Fay Young', 'Regular', '2026-09-01'),
+          founded('f2', 'Gus Hall', 'Regular', '2026-09-02'),
+        ],
+        interactions: [
+          touch('f1', '2026-09-03', 'u-ft'),
+          touch('f2', '2026-09-04', 'u-ft'),
+        ],
+      }),
+    );
+    const quiet = buildInsights(facts, null).find(
+      (insight) => insight.kind === 'quiet' && insight.section === 'trainees',
+    )!;
+    expect(quiet.values).toEqual({ pair: 'Rowan & Quinn', n: 2 });
+    expect(quiet.evidence).toEqual(['f1', 'f2']);
+  });
+
+  it('writes the pairs, their steps and the weekly checks onto the frozen page', () => {
+    const facts = buildSectionFacts(
+      input({
+        stages: STAGES,
+        pairings: PAIRINGS,
+        asOf: '2026-10-01',
+        contacts: [founded('f1', 'Fay Young', 'First Contact', '2026-09-02')],
+        interactions: [touch('f1', '2026-09-03', 'u-tr1')],
+      }),
+    );
+    const md = sectionMarkdown('trainees', facts, undefined, t);
+    expect(md).toContain('- Rowan & Quinn: 1 people founded · 1 contacts');
+    expect(md).toContain('- Rowan & Quinn: First Contact 1');
+    expect(md).toContain('- 1 contacts logged by Trainees');
+    expect(md).toContain('- 1 new people added');
+    expect(md).toContain('- 0 added and never followed up');
   });
 });
 

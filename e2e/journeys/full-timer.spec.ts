@@ -53,7 +53,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { signInAs } from '../helpers/auth';
 import { legacyVisitMirror } from '../../src/test/fixtures/visits';
 import { initializeApp, getApps } from 'firebase-admin';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore as adminFS } from 'firebase-admin/firestore';
+import { DEFAULT_CREDENTIALS } from '../helpers/auth-defaults';
 
 const CARE_CONTACT = 'Lila Chen';
 const CARE_ID = 'e2e-contact-lila';
@@ -1350,5 +1352,105 @@ test.describe('Full-timer journey — semester review Club Rush (#2144)', () => 
     // The one-off table is the report's subject, not a regular campus event.
     await expect(facts).not.toContainText('Club Rush: held');
     await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
+  });
+});
+
+/**
+ * #2145: the Trainees section. Each pair's people this term, by step, from the
+ * same founding-set derivation People → Trainees by step reads; the To ask
+ * counts per pair from shared signals; and the weekly checks moved out of
+ * Coordination. A stage cell opens exactly its people. A Trainee may not open
+ * the review at all (negative).
+ */
+test.describe('Full-timer journey — semester review Trainees (#2145)', () => {
+  const TERM = (() => {
+    const now = new Date();
+    const month = now.getUTCMonth() + 1;
+    const year = now.getUTCFullYear();
+    return month >= 8 ? { season: 'Fall', year } : { season: 'Spring', year };
+  })();
+  const WINDOW =
+    TERM.season === 'Fall'
+      ? { start: `${TERM.year}-08-01`, end: `${TERM.year}-12-31` }
+      : { start: `${TERM.year}-01-01`, end: `${TERM.year}-05-31` };
+  const TAG = `${TERM.season} ${TERM.year}`;
+  const at = (days: number) =>
+    new Date(Date.parse(`${WINDOW.start}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+  const FOUNDED = at(12);
+  const CONTACT = at(14);
+
+  async function seedTraineePair() {
+    if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
+    const auth = getAuth();
+    const trainee = await auth.getUserByEmail(DEFAULT_CREDENTIALS.trainee.email);
+    const trainee2 = await auth.getUserByEmail(DEFAULT_CREDENTIALS.trainee2.email);
+    const db = adminFS();
+    const person = (name: string) => ({
+      name,
+      stage: 'Regular',
+      tags: [TAG],
+      isStudent: true,
+      location: '',
+      email: '',
+      phone: '',
+      lastSeen: '',
+      initials: '',
+      carers: [],
+      createdAt: `${FOUNDED}T09:00:00`,
+      founders: [trainee.uid, trainee2.uid],
+      createdBy: trainee.uid,
+      createdByName: DEFAULT_CREDENTIALS.trainee.label,
+    });
+    await Promise.all([
+      db.doc('settings/partners').set({
+        pairings: [{ id: 'e2e-trainee-pair', members: [trainee.uid, trainee2.uid], startDate: WINDOW.start }],
+      }),
+      db.doc('contacts/e2e-pair-1').set(person('Pair Nora')),
+      db.doc('contacts/e2e-pair-2').set(person('Pair Omar')),
+      db.doc('contacts/e2e-pair-1/interactions/e2e-pair-i1').set({
+        dateTime: `${CONTACT}T10:00:00`,
+        type: 'call',
+        userId: trainee.uid,
+        userName: DEFAULT_CREDENTIALS.trainee.label,
+      }),
+    ]);
+  }
+
+  test('a seeded pair shows its people by step, a cell opens them, and a Trainee cannot open the review (#2145)', async ({
+    page,
+  }) => {
+    await seedTraineePair();
+    await signInAs(page, 'fulltimer');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Trainees/ }).click();
+    const facts = page.getByTestId('semester-facts-trainees');
+    const pair = facts
+      .getByTestId('semester-trainee-pair')
+      .filter({ hasText: `${DEFAULT_CREDENTIALS.trainee.label} & ${DEFAULT_CREDENTIALS.trainee2.label}` });
+    await expect(pair).toBeVisible({ timeout: 15_000 });
+    await expect(pair).toContainText('people founded');
+
+    // A stage cell opens exactly its people.
+    await pair.getByRole('button', { name: /at Regular$/ }).click();
+    const detail = page.getByTestId('semester-detail');
+    await expect(detail).toContainText('Pair Nora');
+    await expect(detail).toContainText('Pair Omar');
+
+    // The weekly checks moved out of Coordination onto the Trainees facts.
+    const weekly = facts.getByTestId('semester-trainee-weekly');
+    await expect(weekly).toContainText(/\d+ contacts logged by Trainees/);
+    await expect(weekly).toContainText(/\d+ new people added/);
+    await expect(weekly).toContainText(/\d+ added and never followed up/);
+    await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
+
+    // Negative: the review is Full-timers only.
+    await signInAs(page, 'trainee');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByTestId('semester-review-overlay')).toHaveCount(0);
+    expect(new URL(page.url()).pathname).not.toBe('/semester-review');
   });
 });

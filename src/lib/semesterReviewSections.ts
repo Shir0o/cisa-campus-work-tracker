@@ -5,8 +5,14 @@
 //
 // Pure: the page reads the data and hands it here, and the Board page a review
 // freezes into is written from the same result.
-import type { Contact, Gathering, Interaction, Rhythm } from '../types';
+import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../types';
 import { normalizeTag } from './tags';
+import { contactKind as personKind } from './contactKind';
+import { cleanPairings, type PartnerPairing } from './partnersModel';
+import { computePipelineMetrics } from '../components/pipeline/pipelineLogic';
+import { buildToAsk, type ToAskLine, type ToAskThreadMessage } from '../../packages/core/src/toAsk';
+import { reachByContact } from '../../packages/core/src/reach';
+import { parseMs } from '../../packages/core/src/myday';
 import {
   contactKind,
   dayOf,
@@ -183,6 +189,65 @@ export interface TraineeRow {
   items: ContactItem[];
 }
 
+/** How many To ask lines a pair's people have waiting, from the shared signals
+ *  only — the notepad is private and never read (#2145). */
+export interface PairToAsk {
+  notReached: number;
+  /** Follow-up asks still open, from the Thread. */
+  ask: number;
+  /** Questions with no reply, from the Thread. */
+  question: number;
+  /** Texts with nothing logged back for seven days. */
+  noReply: number;
+  /** Whole days the pair's oldest open line has waited; null when none. */
+  oldestDays: number | null;
+}
+
+/** One stage of a pair's people this term. */
+export interface PairStagePeople {
+  stageId: string;
+  label: string;
+  people: PersonRef[];
+}
+
+/** A pair's people this term, by the step each stands at — the same derivation
+ *  as People → Trainees by step (#1981): the founding set, the pairing that
+ *  covered the founding day, and the term's window (#2145). */
+export interface TraineePairRow {
+  /** The pairing's id. */
+  id: string;
+  memberIds: string[];
+  names: string[];
+  /** Everyone this pair founded this term. */
+  founded: number;
+  /** The people at each step, in the steps' own order. */
+  stages: PairStagePeople[];
+  /** Founded, but on no step yet. */
+  unplaced: PersonRef[];
+  /** The step most of the pair's people are still at, when it is not the last
+   *  one; null when nobody stalls. */
+  stallStage: string | null;
+  /** Contacts either member logged this term. */
+  contacts: number;
+  /** This pair's share of the term's Trainee contacts, when the term has
+   *  enough contacts for a share to mean something. */
+  sharePct: number | null;
+  /** Median days from a person being added to the pair's first contact with
+   *  them; null when nobody has been followed up. */
+  followUpDays: number | null;
+  /** Founded people nobody has reached in 30+ days. */
+  quiet: PersonRef[];
+  toAsk: PairToAsk;
+}
+
+/** The weekly checks the team used to keep in Coordination, moved to Trainees
+ *  (#2145): what the Trainees logged, added, and never came back to. */
+export interface TraineeWeeklyChecks {
+  contacts: number;
+  newPeople: number;
+  addedNeverFollowedUp: number;
+}
+
 export interface CommunityRow extends PersonRef {
   contacts: number;
   inPerson: number;
@@ -197,6 +262,10 @@ export interface SectionFacts {
   term: string;
   meetings: MeetingSummary[];
   trainees: TraineeRow[];
+  /** This term's pairs, their people by step, and what each pair owes (#2145). */
+  traineePairs: TraineePairRow[];
+  /** The weekly checks moved from Coordination (#2145). */
+  traineeWeekly: TraineeWeeklyChecks;
   /** Students on this term's list who are in the church life. */
   churchStudents: PersonRef[];
   /** Saints in the church life who aren't students, reached this term. */
@@ -227,6 +296,16 @@ export interface SectionInput {
   rhythms: Rhythm[];
   /** The Trainees, by uid. */
   trainees: { uid: string; name: string }[];
+  /** The steps People → Trainees by step lays a person on, in order (#2145). */
+  stages?: Stage[];
+  /** The gospel-partner pairings, dated; the term's pairs are those that
+   *  covered the term (#2145). */
+  pairings?: PartnerPairing[];
+  /** The Thread messages the To ask signals read, for the counts per pair
+   *  (#2145). Never the Full-timer's private notepad. */
+  threads?: ToAskThreadMessage[];
+  /** The day the review runs to; defaults to the end of the term's window. */
+  asOf?: string;
   nameByUid: Record<string, string | undefined>;
   /** The students on this term's list. */
   studentIds: ReadonlySet<string>;
@@ -309,6 +388,83 @@ function takeawayOf(held: number, fresh: number, returned: number): string | nul
 function between(day: string, from: string, to: string): boolean {
   if (day < from) return false;
   return day <= to;
+}
+
+/** The middle of a list of whole numbers, or null when it is empty. */
+function medianOf(values: readonly number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+/** The To ask signals this review counts per pair (#2145). Mentions and the
+ *  Full-timer's own hand-written lines are not among them. */
+const COUNTED_SIGNAL_KINDS = ['notReached', 'ask', 'question', 'noReply'] as const;
+type CountedSignalKind = (typeof COUNTED_SIGNAL_KINDS)[number];
+
+const isCountedSignal = (line: ToAskLine): line is ToAskLine & { kind: CountedSignalKind } =>
+  (COUNTED_SIGNAL_KINDS as readonly string[]).includes(line.kind);
+
+/** Each Trainee's open To ask lines, by line key, from the shared signals the
+ *  derivation reads: the roster, the reach stamps, the Thread and the log. The
+ *  Full-timer's private notepad is never passed, so nothing here is theirs
+ *  alone (#2145). */
+function toAskSignalsByTrainee(
+  input: SectionInput,
+  nowDay: string,
+): Map<string, Map<string, { kind: CountedSignalKind; days: number }>> {
+  const out = new Map<string, Map<string, { kind: CountedSignalKind; days: number }>>();
+  if (!input.trainees.length || !input.contacts.length) return out;
+  const nowMs = Date.parse(`${nowDay}T23:59:59`);
+  if (Number.isNaN(nowMs)) return out;
+  const people = input.contacts.map((c) => ({
+    id: c.id,
+    name: c.name,
+    kind: personKind(c),
+    createdAtMs: parseMs(c.createdAt),
+    createdBy: c.createdBy ?? null,
+    addedBy: c.addedBy ?? null,
+    coCreators: c.coCreators ?? null,
+    founders: c.founders ?? null,
+    carers: c.carers ?? null,
+    unfollowedBy: c.unfollowedBy ?? null,
+  }));
+  const reach = reachByContact({
+    interactions: input.interactions.map((row) => ({
+      contactId: row.contactId ?? '',
+      ms: parseMs(row.dateTime || row.createdAt) ?? Number.NaN,
+    })),
+    gatherings: input.gatherings,
+    contacts: input.contacts,
+  });
+  const view = buildToAsk({
+    uid: 'semester-review',
+    now: nowMs,
+    people,
+    reach,
+    trainees: input.trainees.map((t) => ({ uid: t.uid, name: t.name })),
+    messages: input.threads ?? [],
+    interactions: input.interactions.map((row) => ({
+      id: row.id,
+      contactId: row.contactId ?? '',
+      ms: parseMs(row.dateTime || row.createdAt) ?? Number.NaN,
+      userId: row.reachedById ?? row.userId ?? null,
+      userName: row.reachedByName ?? row.userName ?? null,
+      type: row.type ?? null,
+    })),
+    notepad: null,
+  });
+  for (const group of view.groups) {
+    if (group.kind !== 'trainee' || !group.traineeUid) continue;
+    const lines = new Map<string, { kind: CountedSignalKind; days: number }>();
+    for (const line of group.lines) {
+      if (line.state !== 'open' || !isCountedSignal(line)) continue;
+      lines.set(line.key, { kind: line.kind, days: line.signal?.days ?? 0 });
+    }
+    out.set(group.traineeUid, lines);
+  }
+  return out;
 }
 
 export function buildSectionFacts(input: SectionInput): SectionFacts {
@@ -428,6 +584,115 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
       return { uid, name, contacts: items.length, people: people.size, students: students.length, items };
     })
     .sort((a, b) => b.contacts - a.contacts || byName(a, b));
+
+  // ── Trainees: the term's pairs, their people by step, and the weekly checks
+  //    the team used to keep in Coordination (#2145) ──
+  const stages = [...(input.stages ?? [])].sort((a, b) => a.order - b.order);
+  const personRef = (id: string): PersonRef => ({ id, name: nameOf(id) });
+  const traineeUids = new Set(input.trainees.map((t) => t.uid));
+  const traineeContacts = trainees.reduce((sum, row) => sum + row.contacts, 0);
+
+  // Each contact's interaction days this term, for the follow-up speed and the
+  // added-never-followed-up check.
+  const interactionDays = new Map<string, string[]>();
+  for (const { row, day } of inWindow) {
+    const id = row.contactId ?? '';
+    if (!id) continue;
+    const days = interactionDays.get(id) ?? [];
+    days.push(day);
+    interactionDays.set(id, days);
+  }
+
+  const newPeople = input.contacts.filter((c) => {
+    const day = createdDay(c);
+    return day && between(day, start, end) && c.createdBy && traineeUids.has(c.createdBy);
+  });
+  const traineeWeekly: TraineeWeeklyChecks = {
+    contacts: traineeContacts,
+    newPeople: newPeople.length,
+    addedNeverFollowedUp: newPeople.filter((c) => {
+      const created = createdDay(c);
+      return !(interactionDays.get(c.id) ?? []).some((day) => day > created);
+    }).length,
+  };
+
+  // The open To ask signals per Trainee, from the shared data only: the
+  // Full-timer's notepad is private and never passed in (#2145). Only the term
+  // on screen (which has the pairings) reads them; the term before does not.
+  const toAskByTrainee =
+    input.pairings?.length && stages.length ? toAskSignalsByTrainee(input, dayOf(input.asOf) || end) : new Map<string, Map<string, { kind: CountedSignalKind; days: number }>>();
+
+  const pairNames: Record<string, string> = {};
+  for (const [uid, name] of Object.entries(input.nameByUid)) if (name) pairNames[uid] = name;
+  const coveredDay = input.asOf && input.asOf < end ? input.asOf : end;
+  const pipelineRows = stages.length
+    ? computePipelineMetrics(cleanPairings(input.pairings ?? []), stages, input.contacts, pairNames, {
+        today: coveredDay,
+        since: start,
+      })
+    : [];
+  const traineePairs: TraineePairRow[] = pipelineRows.map((row) => {
+    const at = stages.map((stage) => ({
+      stageId: stage.id,
+      label: stage.label,
+      people: (row.stageContactIds[stage.id] ?? []).map(personRef).sort(byName),
+    }));
+    // Where people stall: the step before the last that most of the pair's
+    // people still stand at.
+    const lastId = stages[stages.length - 1]?.id;
+    const stalled = at
+      .filter((cell) => cell.stageId !== lastId && cell.people.length > 0)
+      .sort((a, b) => b.people.length - a.people.length)[0];
+    const members = new Set(row.memberIds);
+    const contacts = inWindow.filter(({ row: interaction }) => members.has(reacherOf(interaction))).length;
+    // The pair's own first contact with each person it founded, for the speed.
+    const memberDays = new Map<string, string[]>();
+    for (const { row: interaction, day } of inWindow) {
+      if (!members.has(reacherOf(interaction))) continue;
+      const id = interaction.contactId ?? '';
+      if (!id) continue;
+      const days = memberDays.get(id) ?? [];
+      days.push(day);
+      memberDays.set(id, days);
+    }
+    const followedUp = (row.stageContactIds ? Object.values(row.stageContactIds).flat() : [])
+      .concat(row.unplacedContactIds)
+      .map((id) => {
+        const contact = contactById.get(id);
+        const created = contact ? createdDay(contact) : '';
+        const first = (memberDays.get(id) ?? []).sort()[0];
+        if (!created || !first || first < created) return null;
+        return Math.round((Date.parse(`${first}T00:00:00Z`) - Date.parse(`${created}T00:00:00Z`)) / 86_400_000);
+      })
+      .filter((days): days is number => days !== null);
+    const ask = { notReached: 0, ask: 0, question: 0, noReply: 0, oldestDays: null as number | null };
+    const seenSignals = new Set<string>();
+    for (const uid of row.memberIds) {
+      for (const [key, signal] of toAskByTrainee.get(uid) ?? []) {
+        if (seenSignals.has(key)) continue;
+        seenSignals.add(key);
+        ask[signal.kind] += 1;
+        ask.oldestDays = Math.max(ask.oldestDays ?? 0, signal.days);
+      }
+    }
+    return {
+      id: row.pairingId,
+      memberIds: row.memberIds,
+      names: row.memberNames,
+      founded: row.totalFoundedContacts,
+      stages: at,
+      unplaced: row.unplacedContactIds.map(personRef).sort(byName),
+      stallStage: stalled?.label ?? null,
+      contacts,
+      sharePct:
+        traineeContacts >= MIN_PEOPLE_FOR_SHARE && contacts
+          ? Math.round((contacts / traineeContacts) * 100)
+          : null,
+      followUpDays: medianOf(followedUp),
+      quiet: row.quietContactIds.map(personRef).sort(byName),
+      toAsk: ask,
+    };
+  });
 
   const churchStudents = [...input.studentIds]
     .map((id) => contactById.get(id))
@@ -557,6 +822,8 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     term: input.term,
     meetings,
     trainees,
+    traineePairs,
+    traineeWeekly,
     churchStudents,
     community,
     communityItems,
@@ -571,7 +838,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
 
 // ── Insights: what the numbers say, for the facts column and the Report ──
 
-export type InsightKind = 'change' | 'trend' | 'dropOff' | 'effort' | 'concentration' | 'quiet' | 'burden';
+export type InsightKind = 'change' | 'trend' | 'dropOff' | 'effort' | 'concentration' | 'stall' | 'speed' | 'quiet' | 'burden';
 
 /** The students and YP have no SectionKey of their own yet (#2146), but the
  *  burden check belongs to them. */
@@ -756,6 +1023,49 @@ export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | nul
     'semester_review.insight_concentration_community_count',
   );
 
+  // Trainees: where each pair's people stall, how fast the pair followed up,
+  // and the people it founded who have since gone quiet (#2145).
+  for (const pair of facts.traineePairs) {
+    const names = pair.names.join(' & ');
+    const stalled = pair.stallStage ? pair.stages.find((cell) => cell.label === pair.stallStage) : undefined;
+    if (stalled && pair.founded >= MIN_FUNNEL_PEOPLE && stalled.people.length >= 2) {
+      found.push({
+        id: `stall:trainees:${pair.id}`,
+        section: 'trainees',
+        kind: 'stall',
+        key: 'semester_review.insight_stall_pair',
+        values: { pair: names, n: stalled.people.length, m: pair.founded, stage: stalled.label },
+        evidence: stalled.people.map((p) => p.id),
+        size: stalled.people.length,
+      });
+    }
+    if (pair.followUpDays !== null && pair.founded >= MIN_FUNNEL_PEOPLE) {
+      found.push({
+        id: `speed:trainees:${pair.id}`,
+        section: 'trainees',
+        kind: 'speed',
+        key: 'semester_review.insight_speed_pair',
+        values: { pair: names, days: pair.followUpDays },
+        evidence: [
+          ...pair.stages.flatMap((cell) => cell.people.map((p) => p.id)),
+          ...pair.unplaced.map((p) => p.id),
+        ],
+        size: pair.founded,
+      });
+    }
+    if (pair.quiet.length >= 2) {
+      found.push({
+        id: `quiet:trainees:${pair.id}`,
+        section: 'trainees',
+        kind: 'quiet',
+        key: 'semester_review.insight_quiet_pair',
+        values: { pair: names, n: pair.quiet.length },
+        evidence: pair.quiet.map((p) => p.id),
+        size: pair.quiet.length,
+      });
+    }
+  }
+
   // Went quiet: students who were regulars through the first half of the term
   // and have had nothing since midterms.
   const quiet = facts.people.filter(
@@ -881,6 +1191,25 @@ export function sectionMarkdown(
   if (key === 'trainees') {
     for (const r of facts.trainees) {
       add(fill('semester_review.trainee_line', { name: r.name, n: r.contacts, people: r.people, students: r.students }));
+    }
+    for (const pair of facts.traineePairs) {
+      add(
+        fill('semester_review.trainee_pair_line', {
+          names: pair.names.join(' & '),
+          people: pair.founded,
+          contacts: pair.contacts,
+        }),
+      );
+      const seats = pair.stages
+        .filter((cell) => cell.people.length > 0)
+        .map((cell) => `${cell.label} ${cell.people.length}`)
+        .join(', ');
+      if (seats) add(`${pair.names.join(' & ')}: ${seats}`);
+    }
+    if (facts.trainees.length) {
+      add(fill('semester_review.trainee_weekly_contacts', { n: facts.traineeWeekly.contacts }));
+      add(fill('semester_review.trainee_weekly_new', { n: facts.traineeWeekly.newPeople }));
+      add(fill('semester_review.trainee_weekly_never', { n: facts.traineeWeekly.addedNeverFollowedUp }));
     }
   }
   if (key === 'community') {
