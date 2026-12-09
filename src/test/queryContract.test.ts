@@ -48,6 +48,7 @@ import { contactVisibilityConstraints } from '../lib/contactQueries';
 import { boardDocsQuery } from '../lib/data/board';
 import {
   allInteractionsQuery,
+  allThreadsQuery,
   freezeReviewToBoard,
   moveContactCarer,
   reviewNotesQuery,
@@ -711,6 +712,10 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
   it('semester review — a Full-timer reads the log, saves a note and freezes a page', async () => {
     const db = dbFor(ADMIN);
     await assertSucceeds(getDocs(allInteractionsQuery(db)));
+    // The Trainees section's To ask counts read the Thread across every person
+    // (#2145); a Trainee may not list it.
+    const threads = await assertSucceeds(getDocs(allThreadsQuery(db)));
+    expect(threads.docs.map((d) => d.id)).toContain('t-nudge');
     await expect(
       saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'Read John', howItWent: '' }, { uid: ADMIN, name: 'Admin' }),
     ).resolves.toBeUndefined();
@@ -723,6 +728,7 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
   it('semester review — a Trainee reads no log or note and saves nothing (negative)', async () => {
     const db = dbFor(TRAINEE);
     await assertFails(getDocs(allInteractionsQuery(db)));
+    await assertFails(getDocs(allThreadsQuery(db)));
     await assertFails(getDocs(reviewNotesQuery(db, 'fall-2026')));
     await assertFails(saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'x', howItWent: '' }, { uid: TRAINEE, name: 'Tr' }));
     await assertFails(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: [] }, { uid: TRAINEE, name: 'Tr' }));

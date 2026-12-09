@@ -18,8 +18,10 @@ import {
   updateDoc,
   where,
   type Firestore,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../../types';
+import type { ToAskThreadMessage } from '../../../packages/core/src/toAsk';
 import type { ReviewNote } from '../semesterReview';
 import { isSectionKey, type SectionKey, type TodoRow } from '../semesterReviewSections';
 import { INSIGHT_PIN_MAX } from '../semesterReviewInsights';
@@ -32,6 +34,13 @@ export const SECTION_NOTES_MAX = 20000;
 /** Every interaction across every person, each with its `contactId`. */
 export function allInteractionsQuery(database: Firestore) {
   return query(collectionGroup(database, 'interactions'));
+}
+
+/** Every Thread message across every person, read once per review: the To ask
+ *  signals behind the Trainees section's counts per pair (#2145). The rules let
+ *  the roles that see every person list them. */
+export function allThreadsQuery(database: Firestore) {
+  return query(collectionGroup(database, 'threads'));
 }
 
 export function reviewNotesQuery(database: Firestore, termId: string) {
@@ -50,17 +59,46 @@ export interface ReviewData {
   gatherings: Gathering[];
   rhythms: Rhythm[];
   stages: Stage[];
+  /** Every Thread message, for the To ask signals the Trainees facts count
+   *  (#2145). Team-scope messages are left out; the discussion stream is not a
+   *  signal about a person. */
+  threads: ToAskThreadMessage[];
+}
+
+/** One Thread message as the To ask derivation reads it. A message's contact is
+ *  the `contacts/{id}` segment of its own path. */
+function threadMessageOf(doc: QueryDocumentSnapshot): ToAskThreadMessage {
+  const data = doc.data() as Record<string, unknown>;
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  return {
+    id: doc.id,
+    contactId: doc.ref.path.split('/')[1] ?? '',
+    interactionId: typeof data.interactionId === 'string' ? data.interactionId : null,
+    from: text(data.from),
+    fromName: text(data.fromName) || null,
+    kind: text(data.kind),
+    body: text(data.body),
+    at: text(data.at),
+    closedAt: text(data.closedAt) || null,
+    closedByName: text(data.closedByName) || null,
+    parentId: text(data.parentId) || null,
+    scope: null,
+    mentionedUserIds: Array.isArray(data.mentionedUserIds)
+      ? data.mentionedUserIds.filter((id): id is string => typeof id === 'string')
+      : null,
+  };
 }
 
 /** One read of everything the review is computed from. A report is read
  *  once per visit rather than held live: the whole log is a big listener. */
 export async function loadReviewData(database: Firestore): Promise<ReviewData> {
-  const [contacts, interactions, gatherings, rhythms, stages] = await Promise.all([
+  const [contacts, interactions, gatherings, rhythms, stages, threads] = await Promise.all([
     getDocs(collection(database, 'contacts')),
     getDocs(allInteractionsQuery(database)),
     getDocs(collection(database, 'events')),
     getDocs(collection(database, 'rhythms')),
     getDocs(query(collection(database, 'stages'), orderBy('order', 'asc'))),
+    getDocs(allThreadsQuery(database)),
   ]);
   return {
     contacts: contacts.docs.map((d) => ({ id: d.id, ...d.data() }) as Contact),
@@ -70,6 +108,9 @@ export async function loadReviewData(database: Firestore): Promise<ReviewData> {
     gatherings: gatherings.docs.map((d) => ({ id: d.id, ...d.data() }) as Gathering),
     rhythms: rhythms.docs.map((d) => ({ id: d.id, ...d.data() }) as Rhythm),
     stages: stages.docs.map((d) => ({ id: d.id, ...d.data() }) as Stage),
+    // The Discussion stream is not a signal about a person, so it stays out of
+    // the To ask counts, the same way the To ask page leaves it out (#2145).
+    threads: threads.docs.filter((d) => d.data().scope !== 'team').map(threadMessageOf),
   };
 }
 

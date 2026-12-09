@@ -57,6 +57,7 @@ import {
   type TodoRow,
 } from '../lib/semesterReviewSections';
 import { setTodoDone } from '../lib/todos';
+import { usePartners } from '../lib/partners';
 import { insightDetailKind, insightSentence, isPinned, pinnedSentences, togglePin } from '../lib/semesterReviewInsights';
 import {
   normalizeName,
@@ -393,6 +394,10 @@ export default function SemesterReview() {
     [data],
   );
 
+  // The gospel-partner pairings, live, so the Trainees facts read the same
+  // dated history People → Trainees by step does (#2145).
+  const pairings = usePartners();
+
   const facts = useMemo(() => {
     if (!data || !review) return null;
     return buildSectionFacts({
@@ -403,13 +408,17 @@ export default function SemesterReview() {
       gatherings: data.gatherings,
       rhythms: data.rhythms,
       trainees: traineeUsers,
+      stages: data.stages,
+      pairings,
+      threads: data.threads,
+      asOf: today,
       nameByUid,
       studentIds: listedIds,
       burdens: burdensOf(notes),
       oneOffs,
       openTodos,
     });
-  }, [data, review, term, traineeUsers, nameByUid, listedIds, notes, burdensOf, oneOffs, openTodos]);
+  }, [data, review, term, traineeUsers, pairings, today, nameByUid, listedIds, notes, burdensOf, oneOffs, openTodos]);
 
   // The term before, on the same data: the insights that compare two terms need
   // its numbers, and the burden check reads the burdens written then. The
@@ -550,7 +559,18 @@ export default function SemesterReview() {
         return;
       }
       if (kind === 'people') {
-        const people = describePeople(facts.people.filter((person) => ids.has(person.id)).map(({ id: personId, name }) => ({ id: personId, name })));
+        // A pair's people can be founded this term without being reached, so
+        // they may not be among `facts.people`; the roster still names them.
+        const people = describePeople(
+          [...ids]
+            .map((id) => {
+              const person = facts.people.find((row) => row.id === id);
+              if (person) return { id: person.id, name: person.name };
+              const contact = data?.contacts.find((row) => row.id === id);
+              return contact ? { id: contact.id, name: contact.name } : null;
+            })
+            .filter((person): person is { id: string; name: string } => person !== null),
+        );
         setDetail({ kind: 'people', title, subtitle, people });
         return;
       }
@@ -560,7 +580,7 @@ export default function SemesterReview() {
           : facts.communityItems.filter((item) => ids.has(item.contactId));
       setDetail({ kind: 'contacts', title, subtitle, items });
     },
-    [facts, t, term, describePeople],
+    [facts, t, term, describePeople, data],
   );
 
   // The doc's other sections, each with its numbers, insights and team notes.

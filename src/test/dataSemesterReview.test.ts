@@ -76,13 +76,23 @@ describe('loadReviewData', () => {
       .mockResolvedValueOnce(snap([{ id: 'i1', data: { type: 'call' }, path: 'contacts/c1/interactions/i1' }]))
       .mockResolvedValueOnce(snap([{ id: 'g1', data: {} }]))
       .mockResolvedValueOnce(snap([{ id: 'r1', data: {} }]))
-      .mockResolvedValueOnce(snap([{ id: 's1', data: { order: 0 } }]));
+      .mockResolvedValueOnce(snap([{ id: 's1', data: { order: 0 } }]))
+      .mockResolvedValueOnce(
+        snap([
+          { id: 't1', data: { from: 'u1', kind: 'nudge', body: 'ask', at: '2026-09-01T10:00:00' }, path: 'contacts/c1/threads/t1' },
+          { id: 't2', data: { from: 'u1', kind: 'comment', body: 'team', at: '2026-09-02T10:00:00', scope: 'team' }, path: 'contacts/c1/threads/t2' },
+        ]),
+      );
     const data = await loadReviewData(db);
     expect(data.contacts).toEqual([{ id: 'c1', name: 'A' }]);
     expect(data.interactions).toEqual([{ id: 'i1', type: 'call', contactId: 'c1' }]);
     expect(data.gatherings).toHaveLength(1);
     expect(data.rhythms).toHaveLength(1);
     expect(data.stages).toEqual([{ id: 's1', order: 0 }]);
+    // The Thread is read once for the To ask counts; the Discussion stream is
+    // not a signal about a person, so it stays out (#2145).
+    expect(data.threads).toHaveLength(1);
+    expect(data.threads[0]).toMatchObject({ id: 't1', contactId: 'c1', kind: 'nudge', body: 'ask' });
   });
 });
 

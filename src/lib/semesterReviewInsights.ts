@@ -17,6 +17,8 @@ const KIND_KEYS: Record<InsightKind, string> = {
   dropOff: 'semester_review.insight_kind_drop_off',
   effort: 'semester_review.insight_kind_effort',
   concentration: 'semester_review.insight_kind_concentration',
+  stall: 'semester_review.insight_kind_stall',
+  speed: 'semester_review.insight_kind_speed',
   quiet: 'semester_review.insight_kind_quiet',
   burden: 'semester_review.insight_kind_burden',
 };
@@ -28,6 +30,8 @@ const COMPARE_KEYS: Record<InsightKind, string> = {
   dropOff: 'semester_review.insight_compare_funnel',
   effort: 'semester_review.insight_compare_effort',
   concentration: 'semester_review.insight_compare_share',
+  stall: 'semester_review.insight_compare_stall',
+  speed: 'semester_review.insight_compare_speed',
   quiet: 'semester_review.insight_compare_quiet',
   burden: 'semester_review.insight_compare_burden',
 };
@@ -42,6 +46,8 @@ const DETAIL_KINDS: Record<InsightKind, InsightDetailKind> = {
   trend: 'meetings',
   effort: 'meetings',
   dropOff: 'people',
+  stall: 'people',
+  speed: 'people',
   quiet: 'people',
   burden: 'people',
   concentration: 'contacts',

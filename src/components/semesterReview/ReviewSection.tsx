@@ -237,6 +237,111 @@ export default function ReviewSection({
     }
   };
 
+  // The term's pairs, each row's people by step, what the pair owes and how
+  // fast it followed up (#2145). A stage cell opens exactly its people.
+  const pairRows = () => {
+    if (!facts.traineePairs.length) {
+      return <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_trainee_pairs')}</p>;
+    }
+    return (
+      <ul className="space-y-2 px-3" data-testid="semester-trainee-pairs">
+        {facts.traineePairs.map((pair) => {
+          const names = pair.names.join(' & ');
+          const ask = pair.toAsk;
+          const askParts = [
+            ask.notReached ? fill(t('semester_review.trainee_toask_not_reached'), { n: ask.notReached }) : '',
+            ask.ask ? fill(t('semester_review.trainee_toask_ask'), { n: ask.ask }) : '',
+            ask.question ? fill(t('semester_review.trainee_toask_question'), { n: ask.question }) : '',
+            ask.noReply ? fill(t('semester_review.trainee_toask_no_reply'), { n: ask.noReply }) : '',
+          ].filter(Boolean);
+          return (
+            <li key={pair.id} className="rounded-[12px] bg-background/60 px-2.5 py-2" data-testid="semester-trainee-pair">
+              <div className="text-sm font-medium text-on-surface">{names}</div>
+              <div className="text-xs text-on-surface-variant">
+                {fill(t('semester_review.trainee_pair_founded'), { people: pair.founded, contacts: pair.contacts })}
+                {pair.sharePct !== null && ` · ${fill(t('semester_review.trainee_pair_share'), { pct: pair.sharePct })}`}
+                {pair.followUpDays !== null &&
+                  ` · ${fill(t('semester_review.trainee_pair_follow_up'), { days: pair.followUpDays })}`}
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {pair.stages.map((cell) => (
+                  <button
+                    key={cell.stageId}
+                    type="button"
+                    disabled={!cell.people.length}
+                    aria-label={fill(t('semester_review.trainee_pair_cell'), {
+                      names,
+                      stage: cell.label,
+                      n: cell.people.length,
+                    })}
+                    onClick={() =>
+                      onShow({ kind: 'people', title: cell.label, subtitle: `${names} · ${termLabel(term)}`, people: cell.people })
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-outline-variant px-2 py-0.5 text-[12px] text-on-surface disabled:opacity-50"
+                  >
+                    <span className="text-on-surface-variant">{cell.label}</span>
+                    <span className="font-semibold tabular-nums">{cell.people.length}</span>
+                  </button>
+                ))}
+                {pair.unplaced.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label={fill(t('semester_review.trainee_pair_cell'), {
+                      names,
+                      stage: t('semester_review.not_on_step'),
+                      n: pair.unplaced.length,
+                    })}
+                    onClick={() =>
+                      onShow({
+                        kind: 'people',
+                        title: t('semester_review.not_on_step'),
+                        subtitle: `${names} · ${termLabel(term)}`,
+                        people: pair.unplaced,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-outline-variant px-2 py-0.5 text-[12px] text-on-surface"
+                  >
+                    <span className="text-on-surface-variant">{t('semester_review.not_on_step')}</span>
+                    <span className="font-semibold tabular-nums">{pair.unplaced.length}</span>
+                  </button>
+                )}
+              </div>
+              <div className="mt-1 text-xs text-on-surface-variant">
+                {pair.stallStage && <span>{fill(t('semester_review.trainee_pair_stall'), { stage: pair.stallStage })}</span>}
+                {pair.quiet.length > 0 && (
+                  <span>{pair.stallStage ? ' · ' : ''}{fill(t('semester_review.trainee_pair_quiet'), { n: pair.quiet.length })}</span>
+                )}
+              </div>
+              {askParts.length > 0 && (
+                <div className="mt-1 text-xs text-on-surface" data-testid="semester-trainee-toask">
+                  <span className="font-medium">{t('semester_review.trainee_toask_heading')}: </span>
+                  {askParts.join(' · ')}
+                  {ask.oldestDays !== null &&
+                    ` · ${fill(t('semester_review.trainee_toask_oldest'), { days: ask.oldestDays })}`}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
+
+  // The weekly checks moved from Coordination (#2145): what the Trainees
+  // logged, added, and never came back to.
+  const weeklyRows = () => (
+    <div className="mt-3 px-3" data-testid="semester-trainee-weekly">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+        {t('semester_review.trainee_weekly_heading')}
+      </p>
+      <ul className="mt-1 space-y-0.5 text-sm text-on-surface">
+        <li>{fill(t('semester_review.trainee_weekly_contacts'), { n: facts.traineeWeekly.contacts })}</li>
+        <li>{fill(t('semester_review.trainee_weekly_new'), { n: facts.traineeWeekly.newPeople })}</li>
+        <li>{fill(t('semester_review.trainee_weekly_never'), { n: facts.traineeWeekly.addedNeverFollowedUp })}</li>
+      </ul>
+    </div>
+  );
+
   let known: React.ReactNode = null;
   if (sectionKey === 'coordination') {
     // A schedule review: the term's one-offs from the shared calendar across
@@ -326,19 +431,25 @@ export default function ReviewSection({
       </>
     );
   } else if (sectionKey === 'trainees') {
-    known = facts.trainees.some((r) => r.contacts) ? (
-      facts.trainees.map((r) => (
-        <button
-          key={r.uid}
-          type="button"
-          className={rowButton}
-          onClick={() => onShow({ kind: 'contacts', title: r.name, subtitle: termLabel(term), items: r.items })}
-        >
-          {fill(t('semester_review.trainee_line'), { name: r.name, n: r.contacts, people: r.people, students: r.students })}
-        </button>
-      ))
-    ) : (
-      <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_trainee_contacts')}</p>
+    known = (
+      <>
+        {pairRows()}
+        {weeklyRows()}
+        {facts.trainees.some((r) => r.contacts) ? (
+          facts.trainees.map((r) => (
+            <button
+              key={r.uid}
+              type="button"
+              className={rowButton}
+              onClick={() => onShow({ kind: 'contacts', title: r.name, subtitle: termLabel(term), items: r.items })}
+            >
+              {fill(t('semester_review.trainee_line'), { name: r.name, n: r.contacts, people: r.people, students: r.students })}
+            </button>
+          ))
+        ) : (
+          <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_trainee_contacts')}</p>
+        )}
+      </>
     );
   } else if (sectionKey === 'community') {
     known = (

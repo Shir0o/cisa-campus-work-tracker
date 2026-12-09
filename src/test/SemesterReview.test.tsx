@@ -24,10 +24,16 @@ vi.mock('../lib/announcements', () => ({
     { uid: 'u-kevin', displayName: 'Kevin', role: 'admin', approved: true },
     { uid: 'u-tony', displayName: 'Tony', role: 'admin', approved: true },
     { uid: 'u-trainee', displayName: 'Trina', role: 'manager', approved: true },
+    { uid: 'u-trainee2', displayName: 'Quinn', role: 'manager', approved: true },
   ],
 }));
 
 vi.mock('../lib/data/board', () => ({ boardDocsQuery: vi.fn(() => ({})) }));
+
+// The gospel-partner pairings the Trainees facts read (#2145). Swapped per
+// test; empty by default so the older tests see no pairs.
+let partnerPairings: { id: string; members: string[]; startDate: string }[] = [];
+vi.mock('../lib/partners', () => ({ usePartners: () => partnerPairings }));
 
 // The shared calendar this page reads for its one-offs (#2141): one tagged for
 // Campus, one with no tag at all, one from a term that is not this one.
@@ -587,6 +593,53 @@ describe('Semester review page', () => {
     expect(funnel).toHaveTextContent('1 met on the gospel');
     fireEvent.click(within(funnel).getByRole('button', { name: '1 met on the gospel' }));
     expect(await screen.findByTestId('semester-detail')).toHaveTextContent('Sam Rivera');
+  });
+
+  it("shows the term's pairs by step, the To ask counts and the weekly checks, and a cell opens its people (#2145)", async () => {
+    partnerPairings = [{ id: 'pair-1', members: ['u-trainee', 'u-trainee2'], startDate: baseWindow.start }];
+    reviewDataset = {
+      ...baseDataset,
+      contacts: [
+        {
+          id: 'pf1',
+          name: 'Pair Fay',
+          stage: 'First Contact',
+          createdAt: at(10),
+          founders: ['u-trainee', 'u-trainee2'],
+          createdBy: 'u-trainee',
+          tags: [baseTag],
+          isStudent: true,
+        },
+      ],
+      stages: [
+        { id: 'st1', label: 'First Contact', color: '', order: 0 },
+        { id: 'st2', label: 'Second Contact', color: '', order: 1 },
+      ],
+      interactions: [
+        { id: 'pi1', contactId: 'pf1', dateTime: `${at(11)}T10:00:00`, type: 'meeting', userId: 'u-trainee' },
+      ],
+    } as unknown as typeof baseDataset;
+
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Trainees');
+
+    const facts = screen.getByTestId('semester-facts-trainees');
+    const pair = within(facts).getByTestId('semester-trainee-pair');
+    expect(pair).toHaveTextContent('Trina & Quinn');
+    expect(pair).toHaveTextContent('1 people founded · 1 contacts');
+
+    // A stage cell opens exactly its people.
+    fireEvent.click(within(pair).getByRole('button', { name: 'Trina & Quinn: 1 at First Contact' }));
+    expect(await screen.findByTestId('semester-detail')).toHaveTextContent('Pair Fay');
+
+    const weekly = within(facts).getByTestId('semester-trainee-weekly');
+    expect(weekly).toHaveTextContent('1 contacts logged by Trainees');
+    expect(weekly).toHaveTextContent('1 new people added');
+    expect(weekly).toHaveTextContent('0 added and never followed up');
+
+    reviewDataset = baseDataset;
+    partnerPairings = [];
   });
 
   it('shows the calendar\'s one-offs in their section, and the untagged one in Miscellaneous (#2141)', async () => {
