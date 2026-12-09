@@ -768,7 +768,9 @@ describe('Semester review page', () => {
     openSection('Campus');
     expect(screen.getByTestId('semester-section-campus')).toHaveTextContent('Singing grew');
 
-    const box = screen.getByTestId('semester-editor-campus');
+    // Notes written before sub-sections read as one untitled sub-section.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Notes' }));
+    const box = screen.getByTestId('semester-notes-editor-campus');
     fireEvent.change(box, { target: { value: '- **Gospel night** grew' } });
     fireEvent.blur(box);
     await waitFor(() =>
@@ -967,33 +969,164 @@ describe('Semester review page', () => {
     expect(within(misc).getAllByTestId('semester-oneoff-row')).toHaveLength(12);
   });
 
-  it('offers last term\'s notes beside the editor in Coordination, and omits Read side by side in Miscellaneous', async () => {
-    sectionStore[lastKey] = { ...defaultSections(lastKey), coordination: notesOf('Last term agenda') };
+  it('shows last term\'s notes in a tab beside the facts, as sub-sections to copy from', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
     openSection('Miscellaneous');
-    const lastMisc = screen.getByTestId('semester-last-misc');
-    expect(lastMisc).toHaveTextContent('Spring trip and newsletter');
-    expect(within(lastMisc).queryByRole('button', { name: 'Read side by side' })).toBeNull();
+    const pane = screen.getByTestId('semester-section-misc');
+    const tabs = within(pane).getByRole('tablist');
+    const factsTab = within(tabs).getByRole('tab', { name: 'What the app knows' });
+    const lastTab = within(tabs).getByRole('tab', { name: `${termLabel(lastTerm)} notes · 1` });
+    // The facts lead; last term's notes wait behind their tab.
+    expect(factsTab).toHaveAttribute('aria-selected', 'true');
+    expect(within(pane).getByRole('tabpanel')).toContainElement(screen.getByTestId('semester-facts-misc'));
+    fireEvent.click(lastTab);
+    expect(lastTab).toHaveAttribute('aria-selected', 'true');
+    const last = screen.getByTestId('semester-last-misc');
+    expect(within(pane).getByRole('tabpanel')).toContainElement(last);
+    // Legacy notes with no headings read as one sub-section.
+    expect(last).toHaveTextContent('Spring trip and newsletter');
+    expect(within(last).getByText('Notes')).toBeInTheDocument();
 
-    fireEvent.click(within(lastMisc).getByRole('button', { name: 'Start from these' }));
+    fireEvent.click(within(last).getByRole('button', { name: `Start a ${termLabel(nowTerm)} section from this` }));
     await waitFor(() =>
       expect(saveReviewSection).toHaveBeenCalledWith(
         {},
-        expect.any(String),
+        nowKey,
         'misc',
-        { notes: 'Spring trip and newsletter', pins: [] },
+        { notes: '## Notes\n\nSpring trip and newsletter', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    // Copied once: the card now says it is in this term.
+    expect(within(last).getByText(`In ${termLabel(nowTerm)} ✓`)).toBeInTheDocument();
+    expect(within(last).queryByRole('button', { name: /^Start a/ })).toBeNull();
+  });
+
+  it('shows no tabs when last term has no notes for the section', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Coordination');
+    const pane = screen.getByTestId('semester-section-coordination');
+    expect(within(pane).queryByRole('tablist')).toBeNull();
+    expect(screen.getByTestId('semester-facts-coordination')).toBeVisible();
+  });
+
+  it('copies every last-term sub-section not already in this term (facts-first section)', async () => {
+    sectionStore[nowKey] = { campus: notesOf('## lunch\n\nPatio') };
+    sectionStore[lastKey] = { campus: notesOf('## Lunch\n\nLibrary room\n\n## Bible study\n\nThursday') };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    const last = screen.getByTestId('semester-last-campus');
+    // Campus leads with its facts, so the side column holds only last term's cards.
+    expect(last.closest('aside')).not.toBeNull();
+    expect(within(screen.getByTestId('semester-section-campus')).queryByRole('tablist')).toBeNull();
+    expect(within(last).getByText(`In ${termLabel(nowTerm)} ✓`)).toBeInTheDocument();
+
+    fireEvent.click(within(last).getByRole('button', { name: 'Copy all' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenCalledWith(
+        {},
+        nowKey,
+        'campus',
+        { notes: '## lunch\n\nPatio\n\n## Bible study\n\nThursday', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    expect(within(last).getAllByText(`In ${termLabel(nowTerm)} ✓`)).toHaveLength(2);
+  });
+
+  it('adds a sub-section, with a default title when left blank', async () => {
+    sectionStore[nowKey] = { coordination: notesOf('## Lunch\n\nPatio') };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Coordination');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add section' }));
+    const title = screen.getByLabelText('Section title');
+    expect(title).toHaveFocus();
+    fireEvent.change(title, { target: { value: 'Club Rush' } });
+    fireEvent.blur(title);
+    const body = screen.getByTestId('semester-notes-editor-coordination');
+    fireEvent.change(body, { target: { value: 'Split the list' } });
+    fireEvent.blur(body);
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Lunch\n\nPatio\n\n## Club Rush\n\nSplit the list', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('heading', { name: 'Club Rush' })).toBeInTheDocument();
+
+    // The dashed button at the bottom adds one too; a blank title gets a default.
+    fireEvent.click(screen.getByRole('button', { name: '+ Add a section' }));
+    const more = screen.getByTestId('semester-notes-editor-coordination');
+    fireEvent.change(more, { target: { value: 'More' } });
+    fireEvent.blur(more);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Lunch\n\nPatio\n\n## Club Rush\n\nSplit the list\n\n## Untitled section\n\nMore', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+  });
+
+  it('edits a sub-section\'s title, and deletes one with undo', async () => {
+    sectionStore[nowKey] = { coordination: notesOf('## Lunch\n\nPatio\n\n## Gospel\n\nTwo new') };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Coordination');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Lunch' }));
+    fireEvent.change(screen.getByLabelText('Section title'), { target: { value: 'Lunch fellowship' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Lunch fellowship\n\nPatio\n\n## Gospel\n\nTwo new', pins: [] },
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
 
-    openSection('Coordination');
-    const lastCoord = screen.getByTestId('semester-last-coordination');
-    const sideBySide = within(lastCoord).getByRole('button', { name: 'Read side by side' });
-    fireEvent.click(sideBySide);
-    expect(sideBySide).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('semester-last-beside-coordination')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Lunch fellowship' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Gospel\n\nTwo new', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    const pane = screen.getByTestId('semester-section-coordination');
+    const status = within(pane).getByRole('status');
+    expect(status).toHaveTextContent('Deleted “Lunch fellowship”.');
+    expect(screen.queryByRole('heading', { name: 'Lunch fellowship' })).toBeNull();
+
+    fireEvent.click(within(status).getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Lunch fellowship\n\nPatio\n\n## Gospel\n\nTwo new', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    expect(within(pane).queryByRole('status')).toBeNull();
   });
 
   it("compares a section with last term's notes, copies a block across and goes back", async () => {
@@ -1001,6 +1134,7 @@ describe('Semester review page', () => {
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
     openSection('Miscellaneous');
+    fireEvent.click(screen.getByRole('tab', { name: `${termLabel(lastTerm)} notes · 1` }));
     fireEvent.click(within(screen.getByTestId('semester-last-misc')).getByRole('button', { name: 'Compare' }));
 
     const compare = screen.getByTestId('semester-compare');
@@ -1125,7 +1259,8 @@ describe('Semester review page', () => {
     expect(last).toBeInstanceOf(HTMLDetailsElement);
     expect(last).not.toHaveAttribute('open');
     // The meeting reads; it does not start this term from last term's notes.
-    expect(within(last).queryByRole('button', { name: 'Start from these' })).toBeNull();
+    expect(within(last).queryByRole('button', { name: /^Start a/ })).toBeNull();
+    expect(within(last).queryByRole('button', { name: 'Copy all' })).toBeNull();
   });
 
   it('meeting mode is read-only: the notes render as Markdown, with no editor or pin actions (#2176)', async () => {

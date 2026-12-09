@@ -1,0 +1,303 @@
+import React from 'react';
+import { ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useLanguage } from '../LanguageProvider';
+import { composeNotesSections, parseNotesSections, type NotesSection } from '../../lib/notesSections';
+import SectionNotesEditor, { type SaveNotes } from './SectionNotesEditor';
+import NotesMarkdown from './NotesMarkdown';
+
+// A review section's team notes as sub-sections (the `## Title` blocks of its
+// one Markdown text): this term's to add, edit and delete one at a time, and
+// last term's to read and copy from.
+
+export type NotesItem = NotesSection & { id: number };
+
+let seq = 0;
+const withIds = (list: NotesSection[]): NotesItem[] => list.map((section) => ({ ...section, id: ++seq }));
+
+const fill = (text: string, values: Record<string, string | number>) =>
+  Object.entries(values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), text);
+
+/** This term's sub-sections, kept locally while one is open for editing; every
+ *  change writes the whole notes back through `save`. */
+export function useNotesSections(notes: string, save: SaveNotes) {
+  const [items, setItems] = React.useState<NotesItem[]>(() => withIds(parseNotesSections(notes)));
+  const itemsRef = React.useRef(items);
+  const [editing, setEditingState] = React.useState<number | null>(null);
+  const editingRef = React.useRef<number | null>(null);
+  const setEditing = (id: number | null) => {
+    editingRef.current = id;
+    setEditingState(id);
+  };
+  const set = (next: NotesItem[]) => {
+    itemsRef.current = next;
+    setItems(next);
+  };
+  // A teammate's save (or the echo of ours) arrives through the subscription:
+  // show it unless a sub-section is open for editing.
+  React.useEffect(() => {
+    if (editingRef.current !== null) return;
+    const parsed = parseNotesSections(notes);
+    if (composeNotesSections(itemsRef.current) === composeNotesSections(parsed)) return;
+    set(withIds(parsed));
+  }, [notes]);
+  const update = (change: (prev: NotesItem[]) => NotesItem[]) => {
+    const next = change(itemsRef.current);
+    set(next);
+    return save(composeNotesSections(next));
+  };
+  const append = (sections: NotesSection[]) => update((prev) => [...prev, ...withIds(sections)]);
+  return { items, itemsRef, editing, setEditing, set, update, append };
+}
+
+type NotesState = ReturnType<typeof useNotesSections>;
+
+export function CurrentNotes({
+  state,
+  notes,
+  sectionKey,
+  label,
+  term,
+}: {
+  state: NotesState;
+  /** The saved notes, to tell whether closing a sub-section has anything to write. */
+  notes: string;
+  sectionKey: string;
+  /** The review section's name, for the editor's toolbar. */
+  label: string;
+  term: string;
+}) {
+  const { t } = useLanguage();
+  const { items, itemsRef, editing, setEditing, set, update } = state;
+  const [draft, setDraft] = React.useState('');
+  const [newId, setNewId] = React.useState<number | null>(null);
+  const [removed, setRemoved] = React.useState<{ item: NotesItem; index: number } | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const untitled = t('semester_review.notes_untitled');
+  const shown = (item: NotesSection) => item.title || t('semester_review.notes_fallback_title');
+
+  const run = (write: Promise<void>) => {
+    setFailed(false);
+    write.catch(() => setFailed(true));
+  };
+  // A blank title takes the default, except on the untitled lead-in of notes
+  // written before sub-sections, which stays untitled.
+  const titled = (item: NotesItem) => ({ ...item, title: draft.trim() || (item.title === '' ? '' : untitled) });
+
+  const finish = () => {
+    const item = itemsRef.current.find((it) => it.id === editing);
+    setEditing(null);
+    setNewId(null);
+    if (!item) return;
+    const blankNew = item.id === newId && !draft.trim() && !item.body.trim();
+    const next = blankNew
+      ? itemsRef.current.filter((it) => it.id !== item.id)
+      : itemsRef.current.map((it) => (it.id === item.id ? titled(it) : it));
+    if (composeNotesSections(next) === composeNotesSections(parseNotesSections(notes))) set(next);
+    else run(update(() => next));
+  };
+  const open = (item: NotesItem) => {
+    if (editing !== null) finish();
+    setDraft(item.title);
+    setEditing(item.id);
+  };
+  const add = () => {
+    if (editing !== null) finish();
+    const [item] = withIds([{ title: untitled, body: '' }]);
+    set([...itemsRef.current, item]);
+    setDraft('');
+    setNewId(item.id);
+    setEditing(item.id);
+  };
+  const commitTitle = (item: NotesItem) => {
+    const next = titled(item);
+    if (next.title !== item.title) run(update((prev) => prev.map((it) => (it.id === item.id ? next : it))));
+  };
+  const remove = (item: NotesItem, index: number) => {
+    setRemoved({ item, index });
+    run(update((prev) => prev.filter((it) => it.id !== item.id)));
+  };
+  const undo = () => {
+    if (!removed) return;
+    setRemoved(null);
+    run(
+      update((prev) => {
+        const next = prev.slice();
+        next.splice(Math.min(removed.index, next.length), 0, removed.item);
+        return next;
+      }),
+    );
+  };
+
+  const addButton = 'inline-flex items-center gap-1.5 rounded-[12px] text-[13px] font-medium text-on-surface print:hidden';
+  const iconButton =
+    'h-9 w-9 inline-flex items-center justify-center rounded-[12px] text-on-surface-variant hover:bg-surface-variant hover:text-on-surface';
+
+  return (
+    <div data-testid={`semester-editor-${sectionKey}`}>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-on-surface-variant">{fill(t('semester_review.notes_heading'), { term })}</span>
+        {items.length > 0 && (
+          <span className="text-[11px] text-on-surface-variant">
+            {fill(t(items.length === 1 ? 'semester_review.notes_count_one' : 'semester_review.notes_count'), { n: items.length })}
+          </span>
+        )}
+        <button type="button" onClick={add} className={`${addButton} ml-auto h-9 px-3 border border-outline-variant hover:bg-surface-variant`}>
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          {t('semester_review.notes_add')}
+        </button>
+      </div>
+      {removed && (
+        <div
+          role="status"
+          className="mb-2 flex items-center gap-3 rounded-[14px] bg-surface-variant px-3 py-2 text-[13px] text-on-surface print:hidden"
+        >
+          <span className="flex-1">{fill(t('semester_review.notes_deleted'), { title: shown(removed.item) })}</span>
+          <button type="button" onClick={undo} className="h-8 px-3 rounded-[12px] font-medium text-on-surface hover:bg-on-surface/[0.06]">
+            {t('semester_review.notes_undo')}
+          </button>
+        </div>
+      )}
+      {failed && (
+        <p className="mb-2 text-[11px] text-error" role="alert">
+          {t('semester_review.save_failed')}
+        </p>
+      )}
+      <div className="space-y-2">
+        {items.map((item, index) =>
+          item.id === editing ? (
+            <div key={item.id} className="space-y-2 rounded-[16px] border border-outline-variant bg-background p-3">
+              <label className="block text-xs font-medium text-on-surface-variant" htmlFor={`notes-title-${sectionKey}-${item.id}`}>
+                {t('semester_review.notes_title_label')}
+              </label>
+              <input
+                id={`notes-title-${sectionKey}-${item.id}`}
+                // Opening a sub-section is a request to write in it.
+                autoFocus
+                value={draft}
+                placeholder={shown(item)}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={() => commitTitle(item)}
+                className="h-9 w-full rounded-[12px] border border-outline-variant bg-background px-3 text-sm font-semibold text-on-surface outline-none focus:border-primary"
+              />
+              <SectionNotesEditor
+                value={item.body}
+                onSave={(md) => update((prev) => prev.map((it) => (it.id === item.id ? { ...titled(it), body: md } : it)))}
+                label={label}
+                placeholder={t('semester_review.section_placeholder')}
+                testId={`semester-notes-editor-${sectionKey}`}
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={finish}
+                  className="h-9 px-4 rounded-[12px] bg-primary text-on-primary text-sm font-medium hover:opacity-90"
+                >
+                  {t('semester_review.notes_done')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <article key={item.id} className="rounded-[16px] border border-outline-variant bg-background p-3 break-inside-avoid">
+              <div className="flex items-start gap-1">
+                <h3 className="flex-1 min-w-0 pt-1.5 text-[15px] font-semibold text-on-surface">{shown(item)}</h3>
+                <button
+                  type="button"
+                  onClick={() => open(item)}
+                  aria-label={fill(t('semester_review.notes_edit'), { title: shown(item) })}
+                  className={`${iconButton} print:hidden`}
+                >
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => remove(item, index)}
+                  aria-label={fill(t('semester_review.notes_delete'), { title: shown(item) })}
+                  className={`${iconButton} print:hidden`}
+                >
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+              {item.body && (
+                <div className="mt-1 text-sm text-on-surface">
+                  <NotesMarkdown markdown={item.body} />
+                </div>
+              )}
+            </article>
+          ),
+        )}
+        <button
+          type="button"
+          onClick={add}
+          className={`${addButton} w-full h-11 justify-center border border-dashed border-outline-variant text-on-surface-variant hover:bg-surface-variant hover:text-on-surface`}
+        >
+          {t('semester_review.notes_add_bottom')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Last term's sub-sections, each foldable, to read beside this term's and copy
+ *  from. Without `onCopy` (the meeting) the cards only read. */
+export function LastNotes({
+  sections,
+  current,
+  term,
+  onCopy,
+}: {
+  sections: readonly NotesSection[];
+  /** This term's sub-sections, to mark the ones already copied. */
+  current: readonly NotesSection[];
+  term: string;
+  onCopy?: (sections: NotesSection[]) => void;
+}) {
+  const { t } = useLanguage();
+  const shown = (section: NotesSection) => section.title || t('semester_review.notes_fallback_title');
+  const have = new Set(current.map((section) => shown(section).toLowerCase()));
+  const copyOf = (section: NotesSection) => ({ title: shown(section), body: section.body });
+  const missing = sections.filter((section) => !have.has(shown(section).toLowerCase()));
+
+  return (
+    <>
+      {onCopy && missing.length > 0 && (
+        <div className="flex justify-end print:hidden">
+          <button
+            type="button"
+            onClick={() => onCopy(missing.map(copyOf))}
+            className="h-8 px-3 rounded-[12px] border border-outline-variant bg-background text-[13px] font-medium text-on-surface hover:bg-surface-variant"
+          >
+            {t('semester_review.notes_copy_all')}
+          </button>
+        </div>
+      )}
+      {sections.map((section, index) => {
+        const copied = have.has(shown(section).toLowerCase());
+        return (
+          <details key={index} open className="group rounded-[12px] bg-surface-variant px-3 py-2.5 break-inside-avoid">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-on-surface [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="w-4 h-4 shrink-0 text-on-surface-variant transition-transform group-open:rotate-90" aria-hidden="true" />
+              <span className="min-w-0 flex-1">{shown(section)}</span>
+              {onCopy && copied && (
+                <span className="shrink-0 text-[11px] font-medium text-on-surface-variant">{fill(t('semester_review.notes_copied'), { term })}</span>
+              )}
+            </summary>
+            {section.body && (
+              <div className="mt-1 text-[13px] text-on-surface-variant">
+                <NotesMarkdown markdown={section.body} />
+              </div>
+            )}
+            {onCopy && !copied && (
+              <button
+                type="button"
+                onClick={() => onCopy([copyOf(section)])}
+                className="mt-2 h-8 px-3 rounded-[10px] border border-outline-variant bg-background text-[12px] font-medium text-on-surface hover:bg-surface-variant print:hidden"
+              >
+                {fill(t('semester_review.notes_copy_one'), { term })}
+              </button>
+            )}
+          </details>
+        );
+      })}
+    </>
+  );
+}

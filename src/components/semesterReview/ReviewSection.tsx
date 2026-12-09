@@ -11,15 +11,15 @@ import { insightSentence } from '../../lib/semesterReviewInsights';
 import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoRow, TraineePairRow } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
-import SectionNotesEditor from './SectionNotesEditor';
+import { CurrentNotes, LastNotes, useNotesSections } from './NotesSections';
+import { parseNotesSections } from '../../lib/notesSections';
 import CompareView from './CompareView';
-import NotesMarkdown from './NotesMarkdown';
 
 // One section of the review doc after the students. The main column is the
-// team's notes, with the insights the numbers hold above them and the ones the
-// team pinned to the notes as live chips; the facts column holds what the app
-// already knows for the section and the term before's notes, to read beside or
-// start from. The Board page a review freezes into is written from the same
+// team's notes, as sub-sections, with the insights the numbers hold above them
+// and the ones the team pinned to the notes as live chips; the side column holds
+// what the app already knows for the section and the term before's notes, as
+// sub-sections to read beside this term's or copy from. The Board page a review freezes into is written from the same
 // numbers, pins and notes.
 
 type By = { uid: string; name: string | null } | null;
@@ -97,9 +97,8 @@ export default function ReviewSection({
 }) {
   const { t, language } = useLanguage();
   const title = t(`semester_review.section_${sectionKey}`);
-  // The last term's notes can sit beside the editor instead of in the facts
-  // column, for reading one against the other.
-  const [sideBySide, setSideBySide] = React.useState(false);
+  // The side column shows the facts or last term's notes, one tab at a time.
+  const [besideTab, setBesideTab] = React.useState<'facts' | 'last'>('facts');
   const [comparing, setComparing] = React.useState(false);
   const [pinState, setPinState] = React.useState<'idle' | 'failed'>('idle');
   // The Coordination timeline folds after ten rows until the team asks (#2175).
@@ -804,15 +803,12 @@ export default function ReviewSection({
       setPinState('failed');
     }
   };
-  const [seedState, setSeedState] = React.useState<'idle' | 'failed'>('idle');
-  const startFromLast = async () => {
-    if (!last) return;
-    setSeedState('idle');
-    try {
-      await save(last);
-    } catch {
-      setSeedState('failed');
-    }
+  const notesState = useNotesSections(notes ?? '', save);
+  const lastSections = React.useMemo(() => parseNotesSections(last ?? ''), [last]);
+  const [copyState, setCopyState] = React.useState<'idle' | 'failed'>('idle');
+  const copyFromLast = (sections: Parameters<typeof notesState.append>[0]) => {
+    setCopyState('idle');
+    notesState.append(sections).catch(() => setCopyState('failed'));
   };
 
   const factsFirst = FACTS_FIRST.has(sectionKey);
@@ -844,7 +840,9 @@ export default function ReviewSection({
           {t('semester_review.save_failed')}
         </p>
       )}
-      <span className="block text-xs font-medium text-on-surface-variant mb-1">{t('semester_review.section_notes')}</span>
+      {presenting && (
+        <span className="block text-xs font-medium text-on-surface-variant mb-1">{t('semester_review.section_notes')}</span>
+      )}
       {pinned.length > 0 && (
         <ul className="mb-2 flex flex-wrap gap-1.5" data-testid={`semester-pins-${sectionKey}`} aria-label={t('semester_review.insights_pinned_heading')}>
           {pinned.map(({ id, insight }, index) => {
@@ -877,43 +875,19 @@ export default function ReviewSection({
           })}
         </ul>
       )}
-      <div className={cn('gap-4', !factsFirst && !presenting && sideBySide && last && 'grid xl:grid-cols-2')}>
-        {presenting ? (
-          <div
-            className="bdoc-prose-viewer rounded-[14px] border border-outline-variant bg-background px-3 py-2"
-            data-testid={`semester-notes-${sectionKey}`}
-          >
-            {notes?.trim() ? (
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{notes}</ReactMarkdown>
-            ) : (
-              <p className="text-on-surface-variant">{t('semester_review.section_notes_none')}</p>
-            )}
-          </div>
-        ) : (
-          <SectionNotesEditor
-            value={notes ?? ''}
-            onSave={save}
-            label={title}
-            placeholder={t('semester_review.section_placeholder')}
-            testId={`semester-editor-${sectionKey}`}
-          />
-        )}
-        {!factsFirst && !presenting && sideBySide && last && (
-          <div
-            className="rounded-[14px] border border-outline-variant bg-surface-variant p-3 text-[13px]"
-            data-testid={`semester-last-beside-${sectionKey}`}
-          >
-            <p className="text-xs font-semibold text-on-surface">{lastTitle}</p>
-            <div className="mt-1 text-on-surface">
-              <NotesMarkdown markdown={last} />
-            </div>
-          </div>
-        )}
-      </div>
-      {seedState === 'failed' && (
-        <p className="mt-2 text-[11px] text-error" role="alert">
-          {t('semester_review.save_failed')}
-        </p>
+      {presenting ? (
+        <div
+          className="bdoc-prose-viewer rounded-[14px] border border-outline-variant bg-background px-3 py-2"
+          data-testid={`semester-notes-${sectionKey}`}
+        >
+          {notes?.trim() ? (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{notes}</ReactMarkdown>
+          ) : (
+            <p className="text-on-surface-variant">{t('semester_review.section_notes_none')}</p>
+          )}
+        </div>
+      ) : (
+        <CurrentNotes state={notesState} notes={notes ?? ''} sectionKey={sectionKey} label={title} term={termLabel(term)} />
       )}
     </>
   );
@@ -929,66 +903,109 @@ export default function ReviewSection({
     </div>
   );
 
-  // Last term's notes sit beside the editor in a facts-first section, and in
-  // the side column otherwise, where the team can also read them side by side.
-  const lastBlock = (beside: boolean) => {
-    if (!last) return null;
-    if (foldLast) {
-      return (
-        <details
-          className="rounded-[14px] border border-outline-variant p-3 print:hidden"
-          data-testid={`semester-last-${sectionKey}`}
-        >
-          <summary className="cursor-pointer select-none px-1 text-xs font-semibold text-on-surface">
-            {lastTitle}
-          </summary>
-          <div className="mt-1 px-1 text-[13px] text-on-surface-variant">
-            <NotesMarkdown markdown={last} />
-          </div>
-        </details>
-      );
-    }
-    return (
-      <div className="min-w-0 rounded-[14px] border border-outline-variant p-3 print:hidden" data-testid={`semester-last-${sectionKey}`}>
-        <p className="px-1 text-xs font-semibold text-on-surface">{lastTitle}</p>
-        {!sideBySide && (
-          <div className="mt-1 px-1 text-[13px] text-on-surface-variant">
-            <NotesMarkdown markdown={last} />
-          </div>
-        )}
-        <div className="mt-2 flex flex-wrap gap-2">
-          {!presenting && (
-            <button
-              type="button"
-              onClick={() => setComparing(true)}
-              className="h-8 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
-            >
-              {t('semester_review.compare')}
-            </button>
-          )}
-          {!presenting && !beside && sectionKey !== 'misc' && (
-            <button
-              type="button"
-              aria-pressed={sideBySide}
-              onClick={() => setSideBySide((on) => !on)}
-              className="h-8 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
-            >
-              {t('semester_review.read_side_by_side')}
-            </button>
-          )}
-          {!presenting && !notes?.trim() && (
-            <button
-              type="button"
-              onClick={startFromLast}
-              className="h-8 px-3 rounded-[12px] bg-primary text-on-primary text-[13px] font-medium hover:opacity-90"
-            >
-              {t('semester_review.start_from_these')}
-            </button>
-          )}
+  // Last term's notes, as sub-sections. The meeting folds them away until the
+  // team opens them, and only reads them.
+  const lastCards = (
+    <LastNotes
+      sections={lastSections}
+      current={notesState.items}
+      term={termLabel(term)}
+      onCopy={presenting ? undefined : copyFromLast}
+    />
+  );
+  const lastBlock = !last ? null : foldLast ? (
+    <details className="rounded-[14px] border border-outline-variant p-3 print:hidden" data-testid={`semester-last-${sectionKey}`}>
+      <summary className="cursor-pointer select-none px-1 text-xs font-semibold text-on-surface">{lastTitle}</summary>
+      <div className="mt-2 space-y-2">{lastCards}</div>
+    </details>
+  ) : (
+    <section
+      className="space-y-2 rounded-[16px] border border-outline-variant p-3"
+      aria-label={lastTitle}
+      data-testid={`semester-last-${sectionKey}`}
+    >
+      <div className="flex items-start justify-between gap-2 px-1">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-on-surface">{lastTitle}</p>
+          <p className="text-[11px] text-on-surface-variant">{t('semester_review.section_last_sub')}</p>
         </div>
+        {!presenting && (
+          <button
+            type="button"
+            onClick={() => setComparing(true)}
+            className="h-8 shrink-0 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
+          >
+            {t('semester_review.compare')}
+          </button>
+        )}
       </div>
-    );
-  };
+      {copyState === 'failed' && (
+        <p className="text-[11px] text-error" role="alert">
+          {t('semester_review.save_failed')}
+        </p>
+      )}
+      {lastCards}
+    </section>
+  );
+
+  // Beside the notes in the default layout: the facts and last term's notes as
+  // two tabs, the facts first. Printing shows both.
+  const tabs = [
+    { key: 'facts' as const, label: t('semester_review.facts_heading'), body: factsBlock },
+    {
+      key: 'last' as const,
+      label: fill(t('semester_review.section_last_count'), { term: termLabel(lastTerm), n: lastSections.length }),
+      body: lastBlock,
+    },
+  ];
+  const tabId = (key: string) => `semester-beside-${sectionKey}-${key}`;
+  const besideTabs = (
+    <>
+      <div
+        role="tablist"
+        aria-label={t('semester_review.beside_notes')}
+        className="grid grid-cols-2 gap-1 rounded-[14px] bg-surface-variant p-1 print:hidden"
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          const next = besideTab === 'facts' ? 'last' : 'facts';
+          setBesideTab(next);
+          document.getElementById(`${tabId(next)}-tab`)?.focus();
+        }}
+      >
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            id={`${tabId(tab.key)}-tab`}
+            aria-selected={besideTab === tab.key}
+            aria-controls={`${tabId(tab.key)}-panel`}
+            tabIndex={besideTab === tab.key ? 0 : -1}
+            onClick={() => setBesideTab(tab.key)}
+            className={cn(
+              'min-h-9 rounded-[10px] px-2 py-1.5 text-[13px] font-medium transition-colors',
+              besideTab === tab.key ? 'bg-background text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface',
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      {tabs.map((tab) => (
+        <div
+          key={tab.key}
+          role="tabpanel"
+          id={`${tabId(tab.key)}-panel`}
+          aria-labelledby={`${tabId(tab.key)}-tab`}
+          hidden={besideTab !== tab.key}
+          // `!` overrides the `hidden` attribute Tailwind makes !important.
+          className="print:block!"
+        >
+          {tab.body}
+        </div>
+      ))}
+    </>
+  );
 
   if (comparing && last && !presenting) {
     return (
@@ -1019,7 +1036,7 @@ export default function ReviewSection({
           <div className="mb-5">{factsBlock}</div>
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
             <div className="min-w-0">{notesBlock}</div>
-            <aside className="min-w-0 space-y-3">{lastBlock(true)}</aside>
+            <aside className="min-w-0 space-y-3">{lastBlock}</aside>
           </div>
         </>
       ) : (
@@ -1029,8 +1046,14 @@ export default function ReviewSection({
             {notesBlock}
           </div>
           <aside className="min-w-0 space-y-3">
-            {factsBlock}
-            {lastBlock(false)}
+            {last && !foldLast ? (
+              besideTabs
+            ) : (
+              <>
+                {factsBlock}
+                {lastBlock}
+              </>
+            )}
           </aside>
         </div>
       )}

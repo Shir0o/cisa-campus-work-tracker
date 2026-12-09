@@ -186,8 +186,9 @@ export default function SectionNotesEditor({
             <ToolBtn title={t('semester_review.body')} on={editor.isActive('paragraph')} onClick={() => chain().setParagraph().run()}>
               <Type className="w-4 h-4" />
             </ToolBtn>
-            <ToolBtn title={t('semester_review.heading')} on={editor.isActive('heading', { level: 2 })} onClick={() => chain().toggleHeading({ level: 2 }).run()}>
-              <span className="text-xs font-semibold">H2</span>
+            {/* `## ` starts a sub-section of the notes, so a heading inside one is H3. */}
+            <ToolBtn title={t('semester_review.heading')} on={editor.isActive('heading', { level: 3 })} onClick={() => chain().toggleHeading({ level: 3 }).run()}>
+              <span className="text-xs font-semibold">H3</span>
             </ToolBtn>
             <span className="w-px h-5 bg-outline-variant mx-1.5" />
             <ToolBtn title={t('semester_review.bold')} on={editor.isActive('bold')} onClick={() => chain().toggleBold().run()}>
