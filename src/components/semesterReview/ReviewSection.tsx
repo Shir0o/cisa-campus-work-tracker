@@ -501,9 +501,58 @@ export default function ReviewSection({
       </>
     );
   } else if (sectionKey === 'community') {
-    known = (
+    // The local saints' visits, the ones not seen, the contacts, and the
+    // prayers carried for them (#2149).
+    const visitedPeople = [
+      ...new Map(facts.communityVisits.flatMap((visit) => visit.people.map((p) => [p.id, p] as const))).values(),
+    ];
+    const whoWent = [...new Set(facts.communityVisits.map((visit) => visit.by).filter(Boolean))];
+    const raisedPrayers = facts.communityPrayers.filter((prayer) => prayer.raisedThisTerm);
+    const answeredPrayers = facts.communityPrayers.filter((prayer) => prayer.answeredThisTerm);
+    const prayingFor = new Set(raisedPrayers.map((prayer) => prayer.contactId)).size;
+    const hasCommunity =
+      facts.community.length > 0 ||
+      facts.communityVisits.length > 0 ||
+      facts.saintsNotVisited.length > 0 ||
+      facts.communityPrayers.length > 0;
+    known = hasCommunity ? (
       <>
-        {facts.community.length ? (
+        {facts.communityVisits.length > 0 && (
+          <button
+            type="button"
+            className={rowButton}
+            onClick={() =>
+              onShow({ kind: 'people', title: t('semester_review.community_visits'), subtitle: termLabel(term), people: visitedPeople })
+            }
+          >
+            {fill(t('semester_review.community_visits'), {
+              n: facts.communityVisits.length,
+              people: visitedPeople.length,
+            })}
+            {whoWent.length > 0 && (
+              <span className="block text-xs text-on-surface-variant">
+                {fill(t('semester_review.community_visits_by'), { by: whoWent.join(', ') })}
+              </span>
+            )}
+          </button>
+        )}
+        {facts.saintsNotVisited.length > 0 && (
+          <button
+            type="button"
+            className={rowButton}
+            onClick={() =>
+              onShow({
+                kind: 'people',
+                title: t('semester_review.community_not_visited'),
+                subtitle: termLabel(term),
+                people: facts.saintsNotVisited,
+              })
+            }
+          >
+            {fill(t('semester_review.community_not_visited'), { n: facts.saintsNotVisited.length })}
+          </button>
+        )}
+        {facts.community.length > 0 && (
           <button
             type="button"
             className={rowButton}
@@ -517,11 +566,40 @@ export default function ReviewSection({
                 .join(', ')}
             </span>
           </button>
-        ) : (
-          <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_community')}</p>
+        )}
+        {facts.communityPrayers.length > 0 && (
+          <div className="px-3 py-2" data-testid="semester-community-prayers">
+            {raisedPrayers.length > 0 && (
+              <p className="text-sm text-on-surface">
+                {fill(t('semester_review.community_prayers'), { n: raisedPrayers.length, people: prayingFor })}
+              </p>
+            )}
+            {answeredPrayers.length > 0 && (
+              <p className="text-xs text-on-surface-variant">
+                {fill(t('semester_review.community_prayers_answered'), { n: answeredPrayers.length })}
+              </p>
+            )}
+            <ul className="mt-1 space-y-1">
+              {facts.communityPrayers.map((prayer) => (
+                <li key={prayer.id} className="text-xs text-on-surface-variant">
+                  <span className="text-on-surface">
+                    {fill(t('semester_review.community_prayer_line'), { name: prayer.name, burden: prayer.burden })}
+                  </span>
+                  {prayer.answeredOn && (
+                    <span className="block">
+                      {fill(t('semester_review.community_prayer_answered'), { day: dayLabel(prayer.answeredOn) })}
+                    </span>
+                  )}
+                  {prayer.answer && <span className="block italic">{prayer.answer}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {oneOffRows('community')}
       </>
+    ) : (
+      <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_community')}</p>
     );
   } else if (sectionKey === 'misc') {
     // The calendar's one-offs that belong to no other section, above the notes

@@ -20,7 +20,7 @@ import {
   type Firestore,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
-import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../../types';
+import type { Contact, Gathering, Interaction, PrayerRecord, Rhythm, Stage } from '../../types';
 import type { ToAskThreadMessage } from '../../../packages/core/src/toAsk';
 import type { ReviewNote } from '../semesterReview';
 import { isSectionKey, type SectionKey, type TodoRow } from '../semesterReviewSections';
@@ -43,6 +43,13 @@ export function allThreadsQuery(database: Firestore) {
   return query(collectionGroup(database, 'threads'));
 }
 
+/** Every prayer, read once per review for the Community saints section's
+ *  burdens and answers (#2149). The same approved-user list the Prayer page
+ *  makes; only a Full-timer opens the review. */
+export function allPrayersQuery(database: Firestore) {
+  return query(collection(database, 'prayers'));
+}
+
 export function reviewNotesQuery(database: Firestore, termId: string) {
   return collection(database, 'semester_reviews', termId, 'notes');
 }
@@ -63,6 +70,9 @@ export interface ReviewData {
    *  (#2145). Team-scope messages are left out; the discussion stream is not a
    *  signal about a person. */
   threads: ToAskThreadMessage[];
+  /** Every prayer, for the Community saints section's burdens and answers
+   *  (#2149). */
+  prayers: PrayerRecord[];
 }
 
 /** One Thread message as the To ask derivation reads it. A message's contact is
@@ -92,13 +102,14 @@ function threadMessageOf(doc: QueryDocumentSnapshot): ToAskThreadMessage {
 /** One read of everything the review is computed from. A report is read
  *  once per visit rather than held live: the whole log is a big listener. */
 export async function loadReviewData(database: Firestore): Promise<ReviewData> {
-  const [contacts, interactions, gatherings, rhythms, stages, threads] = await Promise.all([
+  const [contacts, interactions, gatherings, rhythms, stages, threads, prayers] = await Promise.all([
     getDocs(collection(database, 'contacts')),
     getDocs(allInteractionsQuery(database)),
     getDocs(collection(database, 'events')),
     getDocs(collection(database, 'rhythms')),
     getDocs(query(collection(database, 'stages'), orderBy('order', 'asc'))),
     getDocs(allThreadsQuery(database)),
+    getDocs(allPrayersQuery(database)),
   ]);
   return {
     contacts: contacts.docs.map((d) => ({ id: d.id, ...d.data() }) as Contact),
@@ -111,6 +122,7 @@ export async function loadReviewData(database: Firestore): Promise<ReviewData> {
     // The Discussion stream is not a signal about a person, so it stays out of
     // the To ask counts, the same way the To ask page leaves it out (#2145).
     threads: threads.docs.filter((d) => d.data().scope !== 'team').map(threadMessageOf),
+    prayers: prayers.docs.map((d) => ({ id: d.id, ...d.data() }) as PrayerRecord),
   };
 }
 

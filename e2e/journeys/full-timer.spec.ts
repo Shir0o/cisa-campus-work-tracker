@@ -1521,3 +1521,106 @@ test.describe('Full-timer journey — semester review YP (#2146)', () => {
     await expect(students.getByText('Yp Senior')).toHaveCount(0);
   });
 });
+
+/**
+ * #2149: the review's Community saints section reads this term's visits and
+ * prayers from the log the Visits page reads. A visit to a local saint shows
+ * with who went; a local saint with no visit shows as not visited; a prayer
+ * burden and its answer show. A student visited this term is not a community
+ * saint and never appears (negative).
+ */
+test.describe('Full-timer journey — semester review Community saints (#2149)', () => {
+  const TERM = (() => {
+    const now = new Date();
+    const month = now.getUTCMonth() + 1;
+    const year = now.getUTCFullYear();
+    return month >= 8 ? { season: 'Fall', year } : { season: 'Spring', year };
+  })();
+  const WINDOW =
+    TERM.season === 'Fall'
+      ? { start: `${TERM.year}-08-01`, end: `${TERM.year}-12-31` }
+      : { start: `${TERM.year}-01-01`, end: `${TERM.year}-05-31` };
+  const TAG = `${TERM.season} ${TERM.year}`;
+  const at = (days: number) =>
+    new Date(Date.parse(`${WINDOW.start}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+  const VISIT = at(30);
+  const ANSWERED = at(40);
+
+  async function seedCommunitySaints() {
+    if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
+    const auth = getAuth();
+    const fulltimer = await auth.getUserByEmail(DEFAULT_CREDENTIALS.fulltimer.email);
+    const db = adminFS();
+    const person = (name: string, extra: Record<string, unknown> = {}) => ({
+      name,
+      stage: 'Regular',
+      tags: [TAG],
+      isStudent: false,
+      inChurchLife: true,
+      location: '',
+      email: '',
+      phone: '',
+      lastSeen: '',
+      initials: '',
+      carers: [fulltimer.uid],
+      ...extra,
+    });
+    const visit = (contactId: string, id: string) => ({
+      dateTime: `${VISIT}T10:00:00`,
+      type: 'visit',
+      userId: fulltimer.uid,
+      userName: DEFAULT_CREDENTIALS.fulltimer.label,
+      content: 'Visited their home',
+      createdAt: `${VISIT}T10:00:00`,
+      id,
+    });
+    await Promise.all([
+      db.doc('contacts/e2e-comm-ruth').set(person('Comm Ruth')),
+      db.doc('contacts/e2e-comm-eden').set(person('Comm Eden')),
+      // A student in the church life: not a local saint.
+      db.doc('contacts/e2e-comm-stu').set(person('Comm Stu', { isStudent: true })),
+      db
+        .doc('contacts/e2e-comm-ruth/interactions/e2e-comm-v1')
+        .set(visit('e2e-comm-ruth', 'e2e-comm-v1')),
+      db
+        .doc('contacts/e2e-comm-stu/interactions/e2e-comm-v2')
+        .set(visit('e2e-comm-stu', 'e2e-comm-v2')),
+      db.doc('prayers/e2e-comm-p1').set({
+        contactId: 'e2e-comm-ruth',
+        date: VISIT,
+        burden: 'Recover from surgery',
+        status: 'answered',
+        answeredAt: `${ANSWERED}T09:00:00.000Z`,
+        answer: 'Healed',
+        updatedAt: VISIT,
+      }),
+    ]);
+  }
+
+  test('a seeded visit, the saints not visited and a prayer show in Community saints (#2149)', async ({ page }) => {
+    await seedCommunitySaints();
+    await signInAs(page, 'fulltimer');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Community saints/ }).click();
+    const facts = page.getByTestId('semester-facts-community');
+    await expect(facts.getByText('1 visits to 1 saints this semester')).toBeVisible({ timeout: 15_000 });
+    await expect(facts.getByText(`by ${DEFAULT_CREDENTIALS.fulltimer.label}`)).toBeVisible();
+    await expect(facts.getByText('1 saints not visited this semester')).toBeVisible();
+    await expect(facts.getByText('Comm Ruth: Recover from surgery')).toBeVisible();
+    await expect(facts.getByText('Healed')).toBeVisible();
+
+    // The saints not visited open as their own list, without the one visited.
+    await facts.getByRole('button', { name: '1 saints not visited this semester' }).click();
+    const detail = page.getByTestId('semester-detail');
+    await expect(detail).toContainText('Comm Eden');
+    await expect(detail).not.toContainText('Comm Ruth');
+
+    // Negative: the visited student is no community saint, so the section
+    // never names them.
+    await expect(facts.getByText('Comm Stu')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
+  });
+});

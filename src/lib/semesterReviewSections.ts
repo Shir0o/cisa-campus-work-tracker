@@ -5,7 +5,7 @@
 //
 // Pure: the page reads the data and hands it here, and the Board page a review
 // freezes into is written from the same result.
-import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../types';
+import type { Contact, Gathering, Interaction, PrayerRecord, Rhythm, Stage } from '../types';
 import { normalizeTag } from './tags';
 import { contactKind as personKind } from './contactKind';
 import { cleanPairings, type PartnerPairing } from './partnersModel';
@@ -13,6 +13,7 @@ import { computePipelineMetrics } from '../components/pipeline/pipelineLogic';
 import { buildToAsk, type ToAskLine, type ToAskThreadMessage } from '../../packages/core/src/toAsk';
 import { reachByContact } from '../../packages/core/src/reach';
 import { parseMs } from '../../packages/core/src/myday';
+import { groupVisits } from './visitLog';
 import {
   contactKind,
   dayOf,
@@ -257,6 +258,36 @@ export interface CommunityRow extends PersonRef {
   by: string[];
 }
 
+/** One visit this term, folded from the interaction log (#2149): one row per
+ *  moment, however many local saints were seen. */
+export interface CommunityVisitRow {
+  /** The shared group, or the lone entry's id. */
+  id: string;
+  /** ISO yyyy-mm-dd. */
+  day: string;
+  /** The local saints who were seen. */
+  people: PersonRef[];
+  /** Who went: the visit's reacher, else whoever logged it. */
+  by: string;
+}
+
+/** One prayer carried for a local saint this term, and how it was answered
+ *  (#2149). A burden raised last term but answered this term is kept too: the
+ *  answer is news of this term. */
+export interface CommunityPrayerRow {
+  id: string;
+  contactId: string;
+  name: string;
+  burden: string;
+  /** ISO yyyy-mm-dd when the burden was recorded, or ''. */
+  day: string;
+  raisedThisTerm: boolean;
+  /** The day it was answered, or null. */
+  answeredOn: string | null;
+  answeredThisTerm: boolean;
+  answer: string;
+}
+
 /** One listed student's Fridays in a small group (#2147). */
 export interface SmallGroupStudent extends PersonRef {
   /** The group's meetings they came to this term. */
@@ -299,6 +330,12 @@ export interface SectionFacts {
   /** Saints in the church life who aren't students, reached this term. */
   community: CommunityRow[];
   communityItems: ContactItem[];
+  /** This term's visits to local saints, newest first, and who went (#2149). */
+  communityVisits: CommunityVisitRow[];
+  /** Local saints with no visit logged this term (#2149). */
+  saintsNotVisited: PersonRef[];
+  /** Prayer burdens for local saints this term, and the answers seen (#2149). */
+  communityPrayers: CommunityPrayerRow[];
   /** Everyone reached this term, and where they came. */
   people: PersonFacts[];
   /** The gospel follow-through for the Campus section (#2143). */
@@ -339,6 +376,9 @@ export interface SectionInput {
   studentIds: ReadonlySet<string>;
   /** The burdens written this term, which the next term's review reads back. */
   burdens?: BurdenRow[];
+  /** Every prayer the team carries, for the local saints' burdens and answers
+   *  (#2149). The review reads the whole collection, like the Prayer page. */
+  prayers?: PrayerRecord[];
   /** The shared calendar's one-offs; the term's window decides which count. */
   oneOffs?: OneOffInput[];
   /** The to-dos still open; completed ones are filtered out by the query. */
@@ -791,6 +831,66 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   }
   const community = [...communityById.values()].sort((a, b) => b.contacts - a.contacts || byName(a, b));
 
+  // ── Community saints: the term's visits, the saints not seen, and prayers
+  //    (#2149). A local saint is in the church life and not a student; a visit
+  //    is an interaction of kind `visit`, folded into one row per moment. ──
+  const isLocalSaint = (person: Contact | undefined): person is Contact =>
+    Boolean(person && person.inChurchLife === true && person.isStudent !== true);
+  const localSaints = input.contacts.filter(isLocalSaint);
+
+  // Who went: the reacher if one was named, else the logger. The log records
+  // the one person, not the team, so a row names one teammate.
+  const visitBy = (entries: readonly Interaction[]): string => {
+    for (const entry of entries) {
+      const name = ((entry.reachedById ? entry.reachedByName : entry.userName) || input.nameByUid[reacherOf(entry)] || '').trim();
+      if (name) return name;
+    }
+    return '';
+  };
+  const visitNames = Object.fromEntries(input.contacts.map((c) => [c.id, c.name]));
+  const communityVisits: CommunityVisitRow[] = groupVisits(
+    inWindow.map(({ row }) => row),
+    visitNames,
+  )
+    .map((row) => {
+      const people = row.people.filter((p) => isLocalSaint(contactById.get(p.id)));
+      return people.length
+        ? { id: row.id, day: dayOf(row.dateTime), people, by: visitBy(row.entries) }
+        : null;
+    })
+    .filter((row): row is CommunityVisitRow => row !== null);
+
+  const visitedIds = new Set(communityVisits.flatMap((row) => row.people.map((p) => p.id)));
+  const saintsNotVisited: PersonRef[] = localSaints
+    .filter((c) => !visitedIds.has(c.id))
+    .map((c) => ({ id: c.id, name: c.name }))
+    .sort(byName);
+
+  const communityPrayers: CommunityPrayerRow[] = (input.prayers ?? [])
+    .map((prayer) => {
+      const person = contactById.get(prayer.contactId);
+      if (!isLocalSaint(person)) return null;
+      const day = dayOf(prayer.date);
+      const answeredOn = dayOf(prayer.answeredAt) || null;
+      const raisedThisTerm = Boolean(day) && between(day, start, end);
+      const answeredThisTerm = answeredOn !== null && between(answeredOn, start, end);
+      // A burden outside the term with no answer inside it is last term's news.
+      if (!raisedThisTerm && !answeredThisTerm) return null;
+      return {
+        id: prayer.id,
+        contactId: person.id,
+        name: person.name,
+        burden: (prayer.burden ?? '').trim(),
+        day,
+        raisedThisTerm,
+        answeredOn,
+        answeredThisTerm,
+        answer: (prayer.answer ?? '').trim(),
+      };
+    })
+    .filter((row): row is CommunityPrayerRow => row !== null)
+    .sort((a, b) => b.day.localeCompare(a.day) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+
   // ── Everyone reached this term, and the meetings they came to ──
   const attendedBy = new Map<string, string[]>();
   for (const m of meetings) {
@@ -898,6 +998,9 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     churchStudents,
     community,
     communityItems,
+    communityVisits,
+    saintsNotVisited,
+    communityPrayers,
     people,
     gospel,
     clubRush,
@@ -1304,8 +1407,37 @@ export function sectionMarkdown(
     }
   }
   if (key === 'community') {
+    // The term's visits and the saints not seen (#2149), then the contacts.
+    const visited = new Set(facts.communityVisits.flatMap((row) => row.people.map((p) => p.id)));
+    const whoWent = [...new Set(facts.communityVisits.map((row) => row.by).filter(Boolean))];
+    if (facts.communityVisits.length) {
+      add(fill('semester_review.community_visits', { n: facts.communityVisits.length, people: visited.size }));
+      if (whoWent.length) add(fill('semester_review.community_visits_by', { by: whoWent.join(', ') }));
+    }
+    if (facts.saintsNotVisited.length) {
+      add(fill('semester_review.community_not_visited', { n: facts.saintsNotVisited.length }));
+    }
     for (const r of facts.community) {
       add(fill('semester_review.community_line', { name: r.name, n: r.contacts, by: r.by.join(', ') || '-' }));
+    }
+    // The burdens carried for them this term, and the answers seen (#2149).
+    const raised = facts.communityPrayers.filter((prayer) => prayer.raisedThisTerm);
+    const answered = facts.communityPrayers.filter((prayer) => prayer.answeredThisTerm);
+    if (raised.length) {
+      add(fill('semester_review.community_prayers', { n: raised.length, people: new Set(raised.map((prayer) => prayer.contactId)).size }));
+    }
+    if (answered.length) add(fill('semester_review.community_prayers_answered', { n: answered.length }));
+    for (const prayer of facts.communityPrayers) {
+      add(
+        prayer.answeredOn
+          ? fill('semester_review.community_prayer_answered_line', {
+              name: prayer.name,
+              burden: prayer.burden,
+              day: prayer.answeredOn,
+            })
+          : fill('semester_review.community_prayer_line', { name: prayer.name, burden: prayer.burden }),
+      );
+      if (prayer.answer) lines.push(`  - ${prayer.answer}`);
     }
   }
   // The one-offs the calendar gave this section, above its notes.

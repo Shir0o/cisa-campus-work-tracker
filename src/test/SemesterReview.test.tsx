@@ -120,7 +120,8 @@ const baseDataset = {
 type ReviewDataset =
   | typeof baseDataset
   | ReturnType<typeof insightDataset>
-  | ReturnType<typeof ypDataset>;
+  | ReturnType<typeof ypDataset>
+  | ReturnType<typeof communityDataset>;
 let reviewDataset: ReviewDataset = baseDataset;
 
 /** A term that gives the page real insights: a Bible study that was full in
@@ -196,6 +197,42 @@ function ypDataset() {
         type: 'call',
         userId: 'u-kevin',
       })),
+    ],
+  };
+}
+
+/** The Community saints facts (#2149): a local saint visited this term, one
+ *  not visited, and a prayer burden answered for the visited one. */
+function communityDataset() {
+  return {
+    ...baseDataset,
+    contacts: [
+      ...baseDataset.contacts,
+      { id: 'saint1', name: 'Ruth Bell', stage: '', tags: [], isStudent: false, inChurchLife: true },
+      { id: 'saint2', name: 'Eden Cross', stage: '', tags: [], isStudent: false, inChurchLife: true },
+    ],
+    interactions: [
+      ...baseDataset.interactions,
+      {
+        id: 'v1',
+        contactId: 'saint1',
+        dateTime: `${baseDay}T15:00:00`,
+        type: 'visit',
+        userId: 'u-kevin',
+        userName: 'Kevin',
+      },
+    ],
+    prayers: [
+      {
+        id: 'p1',
+        contactId: 'saint1',
+        date: baseDay,
+        burden: 'Recover from surgery',
+        status: 'answered',
+        answeredAt: `${at(20)}T09:00:00.000Z`,
+        answer: 'Healed',
+        updatedAt: baseDay,
+      },
     ],
   };
 }
@@ -386,7 +423,29 @@ describe('Semester review page', () => {
     expect(screen.getByTestId('semester-pane-campus')).toHaveAttribute('hidden');
   });
 
-  it('shows the report numbers worked out from the app\'s own data', async () => {
+  it("shows this term's visits, the saints not visited and their prayer burdens (#2149)", async () => {
+    reviewDataset = communityDataset();
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Community saints');
+    const facts = await screen.findByTestId('semester-facts-community');
+    // A visit to Ruth, with who went; Eden was not visited.
+    expect(within(facts).getByText('1 visits to 1 saints this semester')).toBeInTheDocument();
+    expect(within(facts).getByText('by Kevin')).toBeInTheDocument();
+    expect(within(facts).getByText('1 saints not visited this semester')).toBeInTheDocument();
+    // Ruth's burden and its answer read in the facts column.
+    expect(within(facts).getByText('Ruth Bell: Recover from surgery')).toBeInTheDocument();
+    expect(within(facts).getByText('Healed')).toBeInTheDocument();
+
+    // The saints not visited open as their own list, without the one visited.
+    fireEvent.click(within(facts).getByRole('button', { name: '1 saints not visited this semester' }));
+    const detail = screen.getByTestId('semester-detail');
+    expect(detail).toHaveTextContent('Eden Cross');
+    expect(detail).not.toHaveTextContent('Ruth Bell');
+  });
+
+  it("shows the report numbers worked out from the app's own data", async () => {
     renderPage();
 
     const numbers = await screen.findByTestId('semester-report-numbers');

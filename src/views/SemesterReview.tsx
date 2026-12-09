@@ -426,6 +426,7 @@ export default function SemesterReview() {
       nameByUid,
       studentIds: listedIds,
       burdens: burdensOf(notes),
+      prayers: data.prayers,
       oneOffs,
       openTodos,
     });
