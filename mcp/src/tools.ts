@@ -2181,6 +2181,151 @@ const createRhythm: ToolDef = {
   },
 };
 
+const ListRhythmsInput = z.object({
+  smallGroup: z.boolean().optional().describe('Filter to Rhythms marked as small groups (true) or not (false).'),
+  name: z.string().trim().max(128).optional().describe('Case-insensitive substring match on the Rhythm name.'),
+});
+
+const listRhythms: ToolDef = {
+  name: 'list_rhythms',
+  title: 'List Rhythms',
+  description:
+    'List recurring gatherings (Rhythms) with their id, name, cadence, location, standing roster, ' +
+    'smallGroup marker, and termStart/termEnd dates.',
+  inputSchema: ListRhythmsInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = ListRhythmsInput.parse(args);
+    const needle = input.name?.toLowerCase();
+    const docs = await ctx.backend.listCollection('rhythms', { limit: MAX_SCAN });
+    const rhythms = docs
+      .map((doc) => {
+        const d = doc.data;
+        const kind = asString(d.kind) || null;
+        return {
+          id: doc.id,
+          name: asString(d.name),
+          cadence: d.cadence ?? null,
+          location: asString(d.location) || null,
+          roster: Array.isArray(d.roster) ? d.roster.map((id) => asString(id)).filter(Boolean) : [],
+          kind,
+          smallGroup: kind === 'smallGroup',
+          termStart: asString(d.termStart),
+          termEnd: asString(d.termEnd),
+          createdAt: asString(d.createdAt),
+          createdById: asString(d.createdById),
+        };
+      })
+      .filter((r) => (input.smallGroup === undefined ? true : r.smallGroup === input.smallGroup))
+      .filter((r) => (needle ? r.name.toLowerCase().includes(needle) : true))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return json({ count: rhythms.length, rhythms });
+  },
+};
+
+const UpdateRhythmInput = z.object({
+  rhythmId: z.string().trim().min(1).describe('The Rhythm to update.'),
+  name: z.string().trim().min(1).max(128).optional(),
+  location: z.string().trim().max(128).optional().describe('Pass empty string to clear.'),
+  smallGroup: z
+    .boolean()
+    .optional()
+    .describe('true marks this Rhythm as a Church-life small group; false clears the marker.'),
+  roster: z.array(z.string().trim().min(1)).max(200).optional().describe('Replaces the standing roster (contact ids).'),
+  termStart: z.string().regex(DATE_PATTERN).optional().describe('YYYY-MM-DD.'),
+  termEnd: z.string().regex(DATE_PATTERN).optional().describe('YYYY-MM-DD; extending past current termEnd generates new occasions.'),
+});
+
+const updateRhythm: ToolDef = {
+  name: 'update_rhythm',
+  title: 'Update a Rhythm',
+  description:
+    'Update an existing Rhythm: rename, set/clear location, toggle smallGroup marker, replace standing roster, ' +
+    'or update termStart/termEnd. When termEnd is extended past the current termEnd, new occasions are generated ' +
+    'and renumbered in date order. Writes an mcp_audit_logs entry.',
+  inputSchema: UpdateRhythmInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = UpdateRhythmInput.parse(args);
+    const path = `rhythms/${input.rhythmId}`;
+    const existing = await ctx.backend.getDoc(path);
+    if (!existing) throw new Error(`No Rhythm with id "${input.rhythmId}".`);
+
+    const oldTermStart = asString(existing.data.termStart);
+    const oldTermEnd = asString(existing.data.termEnd);
+    const nextTermStart = input.termStart ?? oldTermStart;
+    const nextTermEnd = input.termEnd ?? oldTermEnd;
+    if (nextTermStart && nextTermEnd && nextTermEnd < nextTermStart) {
+      throw new Error(`termEnd (${nextTermEnd}) must be on or after termStart (${nextTermStart}).`);
+    }
+
+    const patch: FirestoreData = {};
+    if (input.name !== undefined) patch.name = input.name;
+    if (input.location !== undefined) patch.location = input.location || null;
+    if (input.smallGroup !== undefined) patch.kind = input.smallGroup ? 'smallGroup' : null;
+    if (input.roster !== undefined) patch.roster = [...new Set(input.roster)];
+    if (input.termStart !== undefined) patch.termStart = input.termStart;
+    if (input.termEnd !== undefined) patch.termEnd = input.termEnd;
+
+    const merged = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No Rhythm with id "${input.rhythmId}".`);
+      if (Object.keys(patch).length > 0) tx.update(path, patch);
+      return { ...current.data, ...patch };
+    });
+
+    let addedOccurrences = 0;
+    if (input.termEnd !== undefined && oldTermEnd && input.termEnd > oldTermEnd) {
+      const nextDay = utcDay(oldTermEnd);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      const dates = cadenceDates(merged.cadence, nextTermStart || oldTermStart, ymd(nextDay), input.termEnd);
+      if (dates.length > 0) {
+        const events = await ctx.backend.listCollection('events', { limit: MAX_SCAN });
+        const existingForRhythm = events.filter((e) => asString(e.data.rhythmId) === input.rhythmId);
+        const existingDates = new Set(existingForRhythm.map((e) => dayOf(e.data.date)).filter(Boolean));
+        let maxOrder = existingForRhythm.reduce((max, e) => Math.max(max, Number(e.data.order ?? -1)), -1);
+        const now = new Date().toISOString();
+        const rhythmName = asString(merged.name);
+        for (const date of dates) {
+          if (existingDates.has(date)) continue;
+          maxOrder += 1;
+          await ctx.backend.addDoc('events', {
+            name: rhythmName,
+            date,
+            order: maxOrder,
+            rhythmId: input.rhythmId,
+            createdAt: now,
+          });
+          addedOccurrences += 1;
+        }
+        if (addedOccurrences > 0) {
+          await renumberRhythmOccasions(ctx.backend, input.rhythmId);
+        }
+      }
+    }
+
+    const changed = Object.keys(patch);
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'update_rhythm',
+      action: 'update',
+      targetType: 'rhythm',
+      targetId: input.rhythmId,
+      summary:
+        (changed.length ? `Updated ${changed.join(', ')}` : 'No fields changed') +
+        (addedOccurrences > 0 ? `; added ${addedOccurrences} occasion(s)` : ''),
+      changes: { ...patch, ...(addedOccurrences > 0 ? { addedOccurrences } : {}) },
+    });
+
+    return json({
+      ok: true,
+      rhythmId: input.rhythmId,
+      rhythm: { id: input.rhythmId, ...asRecord(merged) },
+      addedOccurrences,
+    });
+  },
+};
+
 const DeleteGatheringInput = z.object({ gatheringId: z.string().trim().min(1) });
 
 const deleteGathering: ToolDef = {
@@ -2924,7 +3069,9 @@ export const TOOLS: readonly ToolDef[] = [
   listGatherings,
   getGathering,
   createGathering,
+  listRhythms,
   createRhythm,
+  updateRhythm,
   updateGathering,
   renumberRhythm,
   setGatheringAttendance,

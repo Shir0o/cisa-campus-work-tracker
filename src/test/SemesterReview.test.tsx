@@ -801,11 +801,13 @@ describe('Semester review page', () => {
     expect(within(row!).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Bible Study', '1', '2', '2', '0', '0']);
     // A Rhythm the term never took attendance for is a gap, not a zero.
     expect(facts).toHaveTextContent('College meeting (Fullerton): no attendance taken this semester.');
-    // The gospel follow-through, each stage counting only Outreach people.
+    // The gospel follow-through counts Outreach people and non-church-life cohort members.
     const funnel = within(facts).getByTestId('semester-gospel-funnel');
-    expect(funnel).toHaveTextContent('1 met on the gospel');
-    fireEvent.click(within(funnel).getByRole('button', { name: '1 met on the gospel' }));
-    expect(await screen.findByTestId('semester-detail')).toHaveTextContent('Sam Rivera');
+    expect(funnel).toHaveTextContent('2 met on the gospel');
+    fireEvent.click(within(funnel).getByRole('button', { name: '2 met on the gospel' }));
+    const detail = await screen.findByTestId('semester-detail');
+    expect(detail).toHaveTextContent('Sam Rivera');
+    expect(detail).toHaveTextContent('Tia Moss');
   });
 
   it("shows the term's pairs by step, the To ask counts and the weekly checks, and a cell opens its people (#2145)", async () => {
@@ -965,20 +967,17 @@ describe('Semester review page', () => {
     expect(within(misc).getAllByTestId('semester-oneoff-row')).toHaveLength(12);
   });
 
-  it('offers last term\'s notes beside the editor, or to start this term from them', async () => {
+  it('offers last term\'s notes beside the editor in Coordination, and omits Read side by side in Miscellaneous', async () => {
+    sectionStore[lastKey] = { ...defaultSections(lastKey), coordination: notesOf('Last term agenda') };
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
     openSection('Miscellaneous');
-    const last = screen.getByTestId('semester-last-misc');
-    expect(last).toHaveTextContent('Spring trip and newsletter');
+    const lastMisc = screen.getByTestId('semester-last-misc');
+    expect(lastMisc).toHaveTextContent('Spring trip and newsletter');
+    expect(within(lastMisc).queryByRole('button', { name: 'Read side by side' })).toBeNull();
 
-    const sideBySide = within(last).getByRole('button', { name: 'Read side by side' });
-    fireEvent.click(sideBySide);
-    expect(sideBySide).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('semester-last-beside-misc')).toHaveTextContent('Spring trip and newsletter');
-
-    fireEvent.click(within(last).getByRole('button', { name: 'Start from these' }));
+    fireEvent.click(within(lastMisc).getByRole('button', { name: 'Start from these' }));
     await waitFor(() =>
       expect(saveReviewSection).toHaveBeenCalledWith(
         {},
@@ -988,6 +987,13 @@ describe('Semester review page', () => {
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
+
+    openSection('Coordination');
+    const lastCoord = screen.getByTestId('semester-last-coordination');
+    const sideBySide = within(lastCoord).getByRole('button', { name: 'Read side by side' });
+    fireEvent.click(sideBySide);
+    expect(sideBySide).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('semester-last-beside-coordination')).toBeInTheDocument();
   });
 
   it("compares a section with last term's notes, copies a block across and goes back", async () => {

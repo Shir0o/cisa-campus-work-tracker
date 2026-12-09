@@ -966,7 +966,7 @@ export default function ReviewSection({
               {t('semester_review.compare')}
             </button>
           )}
-          {!presenting && !beside && (
+          {!presenting && !beside && sectionKey !== 'misc' && (
             <button
               type="button"
               aria-pressed={sideBySide}

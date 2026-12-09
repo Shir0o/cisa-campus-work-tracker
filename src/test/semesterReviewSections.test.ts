@@ -294,6 +294,34 @@ describe('the Campus section (#2143)', () => {
     expect(facts.gospel.regular.map((p) => p.id)).toEqual(['stu-a', 'saint-c']);
   });
 
+  it('counts non-church-life cohort members and expanded gospel tags in the gospel funnel', () => {
+    const facts = buildSectionFacts(
+      input({
+        term: "Fall '26",
+        contacts: [
+          contact('cohort-new', { name: 'Cohort New', tags: ['Fall 2026'], isStudent: true }),
+          contact('cohort-shorthand', { name: 'Cohort Shorthand', tags: ["Fall '26"] }),
+          contact('cohort-saint', { name: 'Cohort Saint', tags: ['Fall 2026'], inChurchLife: true }),
+          contact('tagged-gospel', { name: 'Tagged Gospel', tags: ['Gospel'] }),
+          contact('tagged-bfa', { name: 'Tagged BFA', tags: ['Bibles for America'] }),
+          contact('tagged-tabling', { name: 'Tagged Tabling', tags: ['tabling'] }),
+        ],
+        interactions: [
+          touch('tagged-gospel', '2026-09-05', 'u-ft'),
+          touch('tagged-bfa', '2026-09-06', 'u-ft'),
+          touch('tagged-tabling', '2026-09-07', 'u-ft'),
+        ],
+      }),
+    );
+    expect(facts.gospel.met.map((p) => p.id)).toEqual([
+      'cohort-new',
+      'cohort-shorthand',
+      'tagged-bfa',
+      'tagged-gospel',
+      'tagged-tabling',
+    ]);
+  });
+
   it('reports each Club Rush day from the tag and the day the sign-up was entered (#2144)', () => {
     const facts = buildSectionFacts(
       input({

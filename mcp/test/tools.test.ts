@@ -1319,13 +1319,14 @@ describe('gathering writes', () => {
   });
 });
 
+async function occasionsOf(backend: FirestoreBackend, rhythmId: string) {
+  return (await backend.listCollection('events', { limit: 100 }))
+    .filter((event) => event.data.rhythmId === rhythmId)
+    .sort((left, right) => String(left.data.date).localeCompare(String(right.data.date)))
+    .map((event) => [event.data.date, event.data.order]);
+}
+
 describe('create_rhythm', () => {
-  async function occasionsOf(backend: FirestoreBackend, rhythmId: string) {
-    return (await backend.listCollection('events', { limit: 100 }))
-      .filter((event) => event.data.rhythmId === rhythmId)
-      .sort((left, right) => String(left.data.date).localeCompare(String(right.data.date)))
-      .map((event) => [event.data.date, event.data.order]);
-  }
 
   it('creates a weekly Rhythm and its term of occasions, and audits once', async () => {
     const backend = new MemoryBackend();
@@ -1429,5 +1430,75 @@ describe('create_rhythm', () => {
     expect(await backend.listCollection('rhythms')).toHaveLength(0);
     expect(await backend.listCollection('events')).toHaveLength(0);
     expect(await audits(backend)).toHaveLength(0);
+  });
+});
+
+describe('list_rhythms and update_rhythm', () => {
+  it('lists rhythms with smallGroup and name filters', async () => {
+    const backend = new MemoryBackend();
+    await call(backend, 'create_rhythm', {
+      name: 'Singing',
+      cadence: { type: 'weekly', days: [2] },
+      location: 'JSC',
+      termStart: '2026-09-01',
+      termEnd: '2026-09-08',
+    });
+    await call(backend, 'create_rhythm', {
+      name: 'Smith household',
+      cadence: { type: 'weekly', days: [5] },
+      roster: ['c1', 'c2'],
+      termStart: '2026-09-04',
+      termEnd: '2026-09-11',
+      smallGroup: true,
+    });
+
+    const all = await call(backend, 'list_rhythms', {});
+    expect(all.body.count).toBe(2);
+    expect(all.body.rhythms.map((r: { name: string }) => r.name)).toEqual(['Singing', 'Smith household']);
+
+    const groups = await call(backend, 'list_rhythms', { smallGroup: true });
+    expect(groups.body.count).toBe(1);
+    expect(groups.body.rhythms[0].name).toBe('Smith household');
+    expect(groups.body.rhythms[0].roster).toEqual(['c1', 'c2']);
+
+    const named = await call(backend, 'list_rhythms', { name: 'sing' });
+    expect(named.body.count).toBe(1);
+    expect(named.body.rhythms[0].name).toBe('Singing');
+  });
+
+  it('updates smallGroup, roster, location, and generates new occasions when termEnd extends', async () => {
+    const backend = new MemoryBackend();
+    const created = await call(backend, 'create_rhythm', {
+      name: 'Friday group',
+      cadence: { type: 'weekly', days: [5] },
+      location: 'Room 101',
+      roster: ['c1'],
+      termStart: '2026-09-04',
+      termEnd: '2026-09-11',
+    });
+    const rhythmId = created.body.rhythmId as string;
+
+    const updated = await call(backend, 'update_rhythm', {
+      rhythmId,
+      smallGroup: true,
+      roster: ['c1', 'c2'],
+      location: '',
+      termEnd: '2026-09-25',
+    });
+    expect(updated.body.ok).toBe(true);
+    expect(updated.body.addedOccurrences).toBe(2);
+    expect(updated.body.rhythm.kind).toBe('smallGroup');
+    expect(updated.body.rhythm.roster).toEqual(['c1', 'c2']);
+    expect(updated.body.rhythm.location).toBeNull();
+    expect(await occasionsOf(backend, rhythmId)).toEqual([
+      ['2026-09-04', 0],
+      ['2026-09-11', 1],
+      ['2026-09-18', 2],
+      ['2026-09-25', 3],
+    ]);
+
+    const cleared = await call(backend, 'update_rhythm', { rhythmId, smallGroup: false });
+    expect(cleared.body.rhythm.kind).toBeNull();
+    expect((await audits(backend)).at(-1)?.data.tool).toBe('update_rhythm');
   });
 });

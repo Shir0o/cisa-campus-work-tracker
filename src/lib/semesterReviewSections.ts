@@ -445,22 +445,29 @@ function signedUpAtClubRush(contact: Contact): boolean {
   return (contact.tags ?? []).some((tag) => normalizeTag(tag) === 'Club Rush');
 }
 
-/** The tags the team puts on a person it met at its own table: Club Rush and
- *  BFA. `normalizeTag` only fixes the spellings it knows, so the comparison is
- *  lower case. */
-const GOSPEL_TAGS = new Set(['club rush', 'bfa']);
+/** The tags the team puts on a person it met on the gospel or at its own
+ *  table. `normalizeTag` only fixes the spellings it knows, so the comparison
+ *  is lower case. */
+const GOSPEL_TAGS = new Set(['club rush', 'bfa', 'bibles for america', 'gospel', 'outreach', 'tabling']);
 
-/** Whether a person was tagged at a campus table, which records how they met
- *  the team even when "How we met" was never filled in (#2170). */
+/** Whether a person was tagged at a campus table or gospel outreach, which
+ *  records how they met the team even when "How we met" was never filled in (#2170). */
 function metAtCampusEvent(contact: Contact): boolean {
   return (contact.tags ?? []).some((tag) => GOSPEL_TAGS.has(normalizeTag(tag).toLowerCase()));
 }
 
-/** Whether a person met the team on the gospel: they signed up at a table the
- *  team worked, or "How we met" says Outreach (#2143, #2170). */
-function metOnTheGospel(contact: Contact | undefined): boolean {
+/** Whether a person met the team on the gospel: they signed up at a table /
+ *  gospel tag, are in this term's cohort without being in the church life, or
+ *  legacy "How we met" says Outreach (#2143, #2170). */
+function metOnTheGospel(contact: Contact | undefined, cohortTag?: string): boolean {
   if (!contact) return false;
-  return (contact.metVia ?? '').trim().toLowerCase() === 'outreach' || metAtCampusEvent(contact);
+  return (
+    (contact.metVia ?? '').trim().toLowerCase() === 'outreach' ||
+    metAtCampusEvent(contact) ||
+    (Boolean(cohortTag) &&
+      contact.inChurchLife !== true &&
+      (contact.tags ?? []).some((tag) => normalizeTag(tag) === cohortTag))
+  );
 }
 
 /** A sign-up entered this many days after a table still counts as that day's:
@@ -966,6 +973,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
       }
     }
   }
+  const cohortTag = normalizeTag(input.term);
   const peopleById = new Map<string, PersonFacts>();
   const personOf = (id: string): PersonFacts =>
     peopleById.get(id) ?? {
@@ -973,7 +981,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
       name: nameOf(id),
       isStudent: contactById.get(id)?.isStudent === true,
       inChurchLife: contactById.get(id)?.inChurchLife === true,
-      metOnGospel: metOnTheGospel(contactById.get(id)),
+      metOnGospel: metOnTheGospel(contactById.get(id), cohortTag),
       days: [],
       attended: [],
     };
@@ -985,17 +993,24 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     peopleById.set(id, person);
   }
   for (const id of attendedBy.keys()) peopleById.set(id, personOf(id));
-  // Someone tagged at a campus table met the team there even before anyone
-  // logged a contact this term, so the gospel funnel counts them (#2170). The
-  // table is also their first contact day: one follow-up after it is a second
-  // contact, the way the Club Rush report reads it (#2186).
+  // Someone tagged at a campus table or in this term's non-church-life cohort
+  // met the team on the gospel even before anyone logged a contact this term,
+  // so the gospel funnel counts them (#2170). For table sign-ups, the table is
+  // also their first contact day: one follow-up after it is a second contact,
+  // the way the Club Rush report reads it (#2186).
   const tableDayById = new Map<string, string>();
   for (const c of input.contacts) {
-    if (!metAtCampusEvent(c)) continue;
-    const entered = createdDay(c);
-    if (!entered || !between(entered, start, end)) continue;
-    tableDayById.set(c.id, entered);
-    if (!peopleById.has(c.id)) peopleById.set(c.id, personOf(c.id));
+    if (metAtCampusEvent(c)) {
+      const entered = createdDay(c);
+      if (entered && between(entered, start, end)) {
+        tableDayById.set(c.id, entered);
+        if (!peopleById.has(c.id)) peopleById.set(c.id, personOf(c.id));
+      }
+      continue;
+    }
+    if (cohortTag && c.inChurchLife !== true && (c.tags ?? []).some((tag) => normalizeTag(tag) === cohortTag)) {
+      if (!peopleById.has(c.id)) peopleById.set(c.id, personOf(c.id));
+    }
   }
   const people = [...peopleById.values()]
     .map((p) => ({ ...p, attended: (attendedBy.get(p.id) ?? []).sort() }))
