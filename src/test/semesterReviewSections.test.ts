@@ -887,7 +887,7 @@ describe('buildInsights', () => {
     expect(buildInsights(facts, null).some((i) => i.kind === 'trend')).toBe(false);
   });
 
-  it('reads the drop-off on the gospel funnel, ignores everyone else, and says only its largest loss (#2171)', () => {
+  it('reads the drop-off on the gospel funnel, ignores everyone else, and names the step that lost the most (#2171, #2185)', () => {
     const gospel = ['g-a', 'g-b', 'g-c', 'g-d'].map((id) => contact(id, { name: id, metVia: 'Outreach' }));
     const facts = buildSectionFacts(
       input({
@@ -911,10 +911,59 @@ describe('buildInsights', () => {
     );
     const found = allInsights(facts, null).filter((i) => i.kind === 'dropOff');
     expect(found).toHaveLength(1);
-    // met 4 → second 2 → came 2 → regular 1: the regular step lost the most.
-    expect(found[0].key).toBe('semester_review.insight_dropoff_regular');
-    expect(found[0].values).toEqual({ met: 4, n: 1 });
-    expect(found[0].evidence).toEqual(['g-a']);
+    // met 4 → second 2 → came 2 → regular 1: met → second lost 2, the most.
+    expect(found[0].key).toBe('semester_review.insight_dropoff_second');
+    expect(found[0].values).toEqual({ from: 4, n: 2 });
+    expect(found[0].evidence).toEqual(['g-a', 'g-b']);
+    // Its score is the step's loss as a share of the stage it left: 2 of 4.
+    expect(found[0].size).toBe(2);
+    expect(found[0].score).toBe(0.5);
+  });
+
+  it('names the met → second step when that is where the funnel lost most (#2185)', () => {
+    const gospel = Array.from({ length: 20 }, (_, i) => contact(`g${i + 1}`, { name: `Person ${i + 1}`, metVia: 'Outreach' }));
+    const facts = campus({
+      contacts: [...gospel, ...input().contacts],
+      interactions: gospel.flatMap((c, i) =>
+        days(c.id, i < 6 ? ['2026-09-01', '2026-09-08'] : ['2026-09-01']),
+      ),
+      gatherings: [
+        meeting('m1', 'Bible Study', '2026-09-01', ['g1', 'g2', 'g3', 'g4', 'g5']),
+        meeting('m2', 'Bible Study', '2026-09-08', ['g1', 'g2', 'g3', 'g4']),
+        meeting('m3', 'Bible Study', '2026-09-15', ['g1', 'g2', 'g3', 'g4']),
+        meeting('m4', 'Bible Study', '2026-09-22', ['g1', 'g2', 'g3', 'g4']),
+      ],
+    });
+    const found = allInsights(facts, null).filter((i) => i.kind === 'dropOff');
+    expect(found).toHaveLength(1);
+    // met 20 → second 6 lost 14; second → came lost 1; came → regular lost 1.
+    expect(found[0].key).toBe('semester_review.insight_dropoff_second');
+    expect(found[0].values).toEqual({ from: 20, n: 6 });
+    expect(found[0].size).toBe(14);
+    expect(found[0].score).toBe(0.7);
+  });
+
+  it('names the second → came step when that is where the funnel lost most (#2185)', () => {
+    const gospel = Array.from({ length: 20 }, (_, i) => contact(`g${i + 1}`, { name: `Person ${i + 1}`, metVia: 'Outreach' }));
+    const facts = campus({
+      contacts: [...gospel, ...input().contacts],
+      interactions: gospel.flatMap((c, i) =>
+        days(c.id, i < 18 ? ['2026-09-01', '2026-09-08'] : ['2026-09-01']),
+      ),
+      gatherings: [
+        meeting('m1', 'Bible Study', '2026-09-01', ['g1', 'g2', 'g3']),
+        meeting('m2', 'Bible Study', '2026-09-08', ['g1', 'g2', 'g3']),
+        meeting('m3', 'Bible Study', '2026-09-15', ['g1', 'g2', 'g3']),
+        meeting('m4', 'Bible Study', '2026-09-22', ['g1', 'g2', 'g3']),
+      ],
+    });
+    const found = allInsights(facts, null).filter((i) => i.kind === 'dropOff');
+    expect(found).toHaveLength(1);
+    // met → second lost 2; second 18 → came 3 lost 15; came → regular lost 0.
+    expect(found[0].key).toBe('semester_review.insight_dropoff_came');
+    expect(found[0].values).toEqual({ from: 18, n: 3 });
+    expect(found[0].size).toBe(15);
+    expect(found[0].score).toBeCloseTo(15 / 18);
   });
 
   it('lets a large funnel and a real attendance change both surface (#2171)', () => {
