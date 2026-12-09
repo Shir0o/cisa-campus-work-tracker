@@ -5,7 +5,7 @@
 // (popup sign-in doesn't exist in RN) rather than the web app's
 // signInWithPopup; the Sheets spreadsheets.readonly scope recovery isn't
 // ported here — see MIGRATION.md's Phase 0.5 entry.
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, type User } from 'firebase/auth';
 import { forgetPushDevice } from './pushRegistration';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -44,6 +44,16 @@ export type { AppRole, ImpersonateTarget };
 const STORAGE_KEY_MOBILE_OWNER_VIEW = 'cisa.owner_view_role';
 const STORAGE_KEY_MOBILE_IMP_TARGET = 'cisa.impersonate.v1';
 
+// A token refresh re-emits the auth user without the display name or photo the
+// users/{uid} doc supplied, so carry over whatever the doc already resolved.
+function withResolvedProfile(next: User, prev: User): User {
+  return {
+    ...next,
+    displayName: next.displayName ?? prev.displayName,
+    photoURL: next.photoURL ?? prev.photoURL,
+  } as User;
+}
+
 interface AuthContextValue {
   user: User | null;
   uid: string | null;
@@ -77,6 +87,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isApproved, setIsApproved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pendingMfa, setPendingMfa] = useState<PendingMfaChallenge | null>(null);
+  // The signed-in uid the auth listener last handled. A token refresh or a
+  // profile reload re-emits the same person, and loading again there would
+  // unmount the mounted navigator (and flash the splash) for a session that
+  // has already resolved.
+  const lastAuthUid = useRef<string | null>(null);
 
   const isOwner = canSimulateRole(actualRole, user?.email);
 
@@ -150,17 +165,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let unsubUserDoc: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, (authUser) => {
-      setUser(authUser);
       setSentryUser(authUser ? authUser.uid : null);
-      unsubUserDoc?.();
-      unsubUserDoc = null;
 
       if (!authUser) {
+        lastAuthUid.current = null;
+        setUser(null);
+        unsubUserDoc?.();
+        unsubUserDoc = null;
         setActualRole(null);
         setIsApproved(false);
         setLoading(false);
         return;
       }
+
+      // Already resolved for this person — a token refresh or a profile reload
+      // re-emits the same user. Keep the mounted shell, the role we hold and
+      // the name/photo the user doc supplied, instead of re-reading the doc,
+      // loading again and flashing the splash.
+      if (lastAuthUid.current === authUser.uid) {
+        setUser((prev) => (prev ? withResolvedProfile(authUser, prev) : authUser));
+        return;
+      }
+
+      lastAuthUid.current = authUser.uid;
+      setUser(authUser);
+
+      unsubUserDoc?.();
+      unsubUserDoc = null;
 
       // Until the user doc arrives the role is unknown; stay loading so the
       // access gate does not flash the pending screen on every sign-in.

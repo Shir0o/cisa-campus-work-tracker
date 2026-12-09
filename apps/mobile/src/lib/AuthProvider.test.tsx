@@ -1,6 +1,7 @@
 import React from 'react';
 import { Text, Pressable } from 'react-native';
 import { render, waitFor, fireEvent, act } from '@testing-library/react-native';
+import { onSnapshot } from 'firebase/firestore';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { AuthProvider, useAuth } from './AuthProvider';
 
@@ -134,6 +135,71 @@ describe('AuthProvider (Mobile)', () => {
       expect(getByText('No Role')).toBeTruthy();
       expect(getByText('Not Approved')).toBeTruthy();
     });
+  });
+
+  // A token refresh or a profile reload re-emits the person who is already
+  // signed in. Re-entering loading there tears down the mounted navigator (the
+  // root layout renders a spinner whenever loading is true) and flashes the
+  // splash for a session that has already resolved.
+  it('keeps the resolved session on screen when the same user is emitted again (#2057)', async () => {
+    (onSnapshot as jest.Mock).mockClear();
+    const { getByText, queryByText } = await render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>,
+    );
+
+    await act(() => {
+      mockAuthStateCallback?.({ uid: 'u123', email: 'reviewer@example.com' });
+    });
+
+    await act(() => {
+      mockOnSnapshotCallback?.({
+        data: () => ({ role: 'admin', approved: true, displayName: 'Reviewer' }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(getByText('Role: admin')).toBeTruthy();
+    });
+
+    await act(() => {
+      mockAuthStateCallback?.({ uid: 'u123', email: 'reviewer@example.com', displayName: 'Reviewer 2' });
+    });
+
+    expect(queryByText('Loading Auth...')).toBeNull();
+    expect(getByText('reviewer@example.com')).toBeTruthy();
+    expect(getByText('Role: admin')).toBeTruthy();
+    // A re-emission for the same person must not re-read the user doc.
+    expect(onSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-enters loading when a different user signs in (#2057)', async () => {
+    const { getByText } = await render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>,
+    );
+
+    await act(() => {
+      mockAuthStateCallback?.({ uid: 'u123', email: 'first@example.com' });
+    });
+
+    await act(() => {
+      mockOnSnapshotCallback?.({
+        data: () => ({ role: 'admin', approved: true }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(getByText('first@example.com')).toBeTruthy();
+    });
+
+    await act(() => {
+      mockAuthStateCallback?.({ uid: 'u999', email: 'second@example.com' });
+    });
+
+    expect(getByText('Loading Auth...')).toBeTruthy();
   });
 
   it('calls GoogleSignin.signIn on signInWithGoogle', async () => {
