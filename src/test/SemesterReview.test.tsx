@@ -166,6 +166,8 @@ function insightDataset(direction: 'down' | 'up') {
         early.map((day, k) => ({ id: `q-${id}-${k}`, contactId: id, dateTime: `${day}T10:00:0${n}`, type: 'meeting', userId: 'u-kevin' })),
       ),
       { id: 'q-s3', contactId: 's3', dateTime: `${early[0]}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
+      // A second contact, so Ola is in the funnel's second stage before she came (#2185).
+      { id: 'q-s3b', contactId: 's3', dateTime: `${early[1]}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
       { id: 'q-p4', contactId: 'p4', dateTime: `${early[0]}T10:00:00`, type: 'meeting', userId: 'u-kevin' },
     ],
     gatherings: [
@@ -1178,9 +1180,9 @@ describe('insight cards and live chips (#2140)', () => {
     const cards = within(screen.getByTestId('semester-insights-campus')).getAllByTestId(/^semester-insight-/);
     expect(cards.map((card) => card.getAttribute('data-testid'))).toEqual([
       `semester-insight-${TREND_ID}`,
-      'semester-insight-dropOff:campus:came',
+      'semester-insight-dropOff:campus',
     ]);
-    expect(within(cards[1]).getByText('Of 5 who had a second contact, 2 came to a meeting.')).toBeInTheDocument();
+    expect(within(cards[1]).getByText('Of 6 who had a second contact, 2 came to a meeting.')).toBeInTheDocument();
 
     fireEvent.click(within(campusCard(TREND_ID)).getByRole('button', { name: 'See the meetings' }));
     const detail = await screen.findByTestId('semester-detail');
@@ -1250,8 +1252,8 @@ describe('insight cards and live chips (#2140)', () => {
 describe('pinned chips: order, full text, and where they landed (#2177)', () => {
   const TREND_ID = 'trend:campus:Bible Study';
   const trendSentence = 'Bible Study attendance fell from 8 to 2 after midterms.';
-  const FUNNEL_ID = 'dropOff:campus:came';
-  const funnelSentence = 'Of 5 who had a second contact, 2 came to a meeting.';
+  const FUNNEL_ID = 'dropOff:campus';
+  const funnelSentence = 'Of 6 who had a second contact, 2 came to a meeting.';
 
   beforeEach(() => {
     for (const key of Object.keys(sectionStore)) delete sectionStore[key];
@@ -1306,6 +1308,36 @@ describe('pinned chips: order, full text, and where they landed (#2177)', () => 
 
     fireEvent.click(within(topCard(TREND_ID)).getByRole('button', { name: /^Unpin/ }));
     await waitFor(() => expect(screen.queryByTestId('semester-pin-feedback')).toBeNull());
+  });
+});
+
+/**
+ * #2169: a pin whose insight is gone (its fact fell below a threshold) still
+ * holds one of the twelve pin slots, so the strip shows it as a stale chip the
+ * team can unpin, instead of hiding it.
+ */
+describe('a pin whose insight no longer applies (#2169)', () => {
+  beforeEach(() => {
+    for (const key of Object.keys(sectionStore)) delete sectionStore[key];
+    reviewDataset = insightDataset('down');
+    saveReviewSection.mockClear();
+  });
+  afterEach(() => {
+    reviewDataset = baseDataset;
+  });
+
+  it('shows a muted chip that unpins it by id', async () => {
+    sectionStore[nowKey] = { campus: { notes: 'Singing grew', pins: ['gone:id'] } };
+    renderPage();
+    openSection('Campus');
+
+    const chips = await screen.findByTestId('semester-pins-campus');
+    expect(chips).toHaveTextContent('A pinned insight no longer applies');
+    fireEvent.click(within(chips).getByRole('button', { name: 'Unpin: A pinned insight no longer applies' }));
+
+    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(1));
+    expect(saveReviewSection.mock.calls[0][2]).toBe('campus');
+    expect(saveReviewSection.mock.calls[0][3]).toEqual({ notes: 'Singing grew', pins: [] });
   });
 });
 

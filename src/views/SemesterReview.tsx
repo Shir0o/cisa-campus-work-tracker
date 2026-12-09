@@ -372,7 +372,16 @@ export default function SemesterReview() {
   // The burdens the team writes for a term are carried by the next term's
   // review, so they are read back here as facts rather than as notes.
   const { rawEvents: calendarEvents } = useCalendarSync();
-  const oneOffs = useMemo(() => calOneOffs(calendarEvents), [calendarEvents]);
+  // Recurring calendar events that are not Rhythms are expanded over this and
+  // last term, the two the sections read.
+  const oneOffs = useMemo(
+    () =>
+      calOneOffs(calendarEvents, data?.rhythms.map((r) => r.name) ?? [], {
+        from: new Date(`${termWindow(lastTerm).start}T00:00:00`),
+        to: new Date(`${termWindow(term).end}T23:59:59`),
+      }),
+    [calendarEvents, data, lastTerm, term],
+  );
 
   // The to-dos still open, live: ticking one writes it completed and the
   // subscription drops it from Coordination (#2142).
@@ -547,22 +556,25 @@ export default function SemesterReview() {
   // A pin writes the section it belongs to, not the one on screen: the top
   // three lead the page across sections. The card offers Pin or Unpin by
   // whether the insight is already in that section, so one toggle serves both.
-  const setPinned = async (insight: Insight) => {
-    const key = isSectionKey(insight.section) ? insight.section : null;
-    if (!by || !key) return;
+  const togglePinned = async (key: SectionKey, pinId: string) => {
+    if (!by) return;
     setPinsFailed(false);
     try {
       await saveReviewSection(
         db,
         id,
         key,
-        { notes: sectionDoc(key).notes, pins: togglePin(sectionDoc(key).pins, insight.id) },
+        { notes: sectionDoc(key).notes, pins: togglePin(sectionDoc(key).pins, pinId) },
         by,
       );
     } catch (e) {
       setPinsFailed(true);
       throw e;
     }
+  };
+  const setPinned = async (insight: Insight) => {
+    const key = isSectionKey(insight.section) ? insight.section : null;
+    if (key) await togglePinned(key, insight.id);
   };
   const pinInsight = (insight: Insight) => setPinned(insight);
   const unpinInsight = (insight: Insight) => setPinned(insight);
@@ -630,6 +642,7 @@ export default function SemesterReview() {
         onShowInsight={showInsight}
         onPin={pinInsight}
         onUnpin={unpinInsight}
+        onUnpinId={(pinId) => togglePinned(key, pinId)}
         onTodoDone={completeTodo}
         foldLast={foldLast}
         presenting={presenting}

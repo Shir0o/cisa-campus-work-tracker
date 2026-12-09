@@ -24,6 +24,7 @@ type By = { uid: string; name: string | null } | null;
 
 /** Pinning (or unpinning) writes the insight's section doc; the page owns where. */
 type PinAction = { (insight: Insight): Promise<void> };
+type UnpinIdAction = { (id: string): Promise<void> };
 
 /** Marks an open to-do done; the live read then drops it from the list. */
 interface TodoDoneAction {
@@ -59,6 +60,7 @@ export default function ReviewSection({
   onShowInsight,
   onPin,
   onUnpin,
+  onUnpinId,
   onTodoDone,
   foldLast = false,
   presenting = false,
@@ -81,6 +83,9 @@ export default function ReviewSection({
   onShowInsight: (insight: Insight) => void;
   onPin: PinAction;
   onUnpin: PinAction;
+  /** Drops a pin by its id, for one whose insight is gone and so has nothing
+   *  to hand to onUnpin (#2169). */
+  onUnpinId: UnpinIdAction;
   /** Marks an open to-do done; the live read then drops it from the list. */
   onTodoDone: TodoDoneAction;
   /** Meeting mode folds last term's notes away until the team opens them. */
@@ -100,9 +105,18 @@ export default function ReviewSection({
   // so the strip and the frozen page say the same thing (#2177). They resolve
   // against the section's whole list, so a pin outlives its place in the top
   // three (#2183).
-  const pinned = pins
-    .map((id) => pinnable.find((insight) => insight.id === id))
-    .filter((insight): insight is Insight => Boolean(insight));
+  const pinned = pins.map((id) => ({ id, insight: pinnable.find((insight) => insight.id === id) }));
+  // A pin whose insight is gone (its fact fell below a threshold) still holds
+  // one of the twelve slots, so it stays on the strip to be unpinned (#2169).
+  const unpinById = async (id: string) => {
+    if (!by) return;
+    setPinState('idle');
+    try {
+      await onUnpinId(id);
+    } catch {
+      setPinState('failed');
+    }
+  };
 
   const dayLabel = (day: string) =>
     new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -830,13 +844,16 @@ export default function ReviewSection({
       <span className="block text-xs font-medium text-on-surface-variant mb-1">{t('semester_review.section_notes')}</span>
       {pinned.length > 0 && (
         <ul className="mb-2 flex flex-wrap gap-1.5" data-testid={`semester-pins-${sectionKey}`} aria-label={t('semester_review.insights_pinned_heading')}>
-          {pinned.map((insight, index) => {
-            const sentence = insightSentence(insight, t);
+          {pinned.map(({ id, insight }, index) => {
+            const sentence = insight ? insightSentence(insight, t) : t('semester_review.insight_pin_stale');
             return (
               <li
-                key={insight.id}
+                key={id}
                 title={sentence}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-variant px-2.5 py-1 text-[12px] text-on-surface"
+                className={cn(
+                  'inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-variant px-2.5 py-1 text-[12px]',
+                  insight ? 'text-on-surface' : 'text-on-surface-variant italic',
+                )}
               >
                 <span className="shrink-0 text-[11px] font-semibold tabular-nums text-on-surface-variant" aria-hidden="true">
                   {index + 1}
@@ -845,7 +862,7 @@ export default function ReviewSection({
                 {!presenting && (
                   <button
                     type="button"
-                    onClick={() => void setPin(insight, false)}
+                    onClick={() => void (insight ? setPin(insight, false) : unpinById(id))}
                     aria-label={`${t('semester_review.insight_unpin')}: ${sentence}`}
                     className="shrink-0 rounded-full p-0.5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface print:hidden"
                   >

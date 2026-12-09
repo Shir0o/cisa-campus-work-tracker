@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { calDb, calAuth } from './firebase';
+import { oneOffSection } from '../semesterReviewSections';
 
 export interface CalCategory {
   id: string;
@@ -303,23 +304,70 @@ function calEventDay(ev: { start: Date; allDay?: boolean }): string {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
-/** A college registrar date (registration, drop deadlines, finals) or another
- *  team's admin meeting: both sit on the shared calendar, but neither is one
- *  of the team's own events, so the review does not report them (#2172). */
-const CAL_NOT_A_TEAM_EVENT =
-  /\bregistrar\b|\bregistration\b|\b(?:add|drop|withdraw(?:al)?)\s+(?:period|deadline)\b|\blast day to (?:add|drop|withdraw|register)\b|\bcensus date\b|\bfinals?\s+week\b|\bgrades?\s+due\b|\b(?:us teams|itero|scpmm)\b/i;
+/** Event ids from the imported college academic calendar (Google-calendar
+ *  feed): term dates, holidays and grade deadlines, none of them the team's. */
+const CAL_ACADEMIC_FEED_ID_PREFIX = 'gcal_34412bc0fb4dda9f_';
 
-/** The calendar's one-offs, for the term's sections to report. A recurring
- *  series stays a Rhythm in this app (ADR 0016), travel is away rather than an
- *  event, and a holiday, registrar date or other team's admin meeting is noise,
- *  so none is a one-off (#2172). */
-export function calOneOffs(events: CalRawEvent[]): CalOneOff[] {
+/** A college registrar date (registration, drop deadlines, finals), a term
+ *  boundary, a campus closure or another team's admin meeting: all sit on the
+ *  shared calendar, but none is one of the team's own events, so the review
+ *  does not report them (#2172). */
+const CAL_NOT_A_TEAM_EVENT = new RegExp(
+  [
+    String.raw`\bregistrar\b`,
+    String.raw`\bregistration\b`,
+    String.raw`\b(?:add|drop|withdraw(?:al)?)\s+(?:period|deadline)\b`,
+    String.raw`\blast day to (?:add|drop|withdraw|register)\b`,
+    String.raw`\bcensus date\b`,
+    String.raw`\bfinal(?:s|['\u2019]s)?\s+week\b`,
+    String.raw`\bgrades?\b.*\bdue\b`,
+    String.raw`\b(?:us teams|itero|scpmm)\b`,
+    String.raw`\(campus closed\)`,
+    String.raw`^\s*holiday:`,
+    String.raw`\bfirst day of (?:weekday )?classes\b`,
+    String.raw`\binstruction\s+(?:begins|ends)\b`,
+    String.raw`\b(?:official )?term start\b`,
+    String.raw`\bsemester close\b`,
+    String.raw`\bend of \w+ semester\b`,
+    String.raw`\b\d+-week\s+session\s+(?:begins|ends)\b`,
+    String.raw`^\s*sac begins\b`,
+  ].join('|'),
+  'i',
+);
+
+/** The calendar's one-offs, for the term's sections to report. Travel is away
+ *  rather than an event, and an academic-calendar entry, holiday, registrar
+ *  date or other team's admin meeting is noise (#2172).
+ *
+ *  A recurring series is a Rhythm in this app (ADR 0016), so it is left out
+ *  when a Rhythm of the same name exists (`rhythmNames`, case-insensitive).
+ *  Otherwise it is a standing campus table (e.g. the weekly BFA table), kept
+ *  once per occurrence in `range`, or once on its first date with no range.
+ *  Only a series whose title names a section (a tag or a known campus title)
+ *  is kept: other repeating items ("Gardening", "Message") would only land in
+ *  Miscellaneous. */
+export function calOneOffs(
+  events: CalRawEvent[],
+  rhythmNames: Iterable<string> = [],
+  range?: { from: Date; to: Date },
+): CalOneOff[] {
+  const rhythms = new Set([...rhythmNames].map((n) => n.trim().toLowerCase()));
   return events
     .filter(
       (ev) =>
-        !ev.rrule && ev.cat !== 'travel' && ev.cat !== 'holiday' && !CAL_NOT_A_TEAM_EVENT.test(ev.title),
+        !ev.id.startsWith(CAL_ACADEMIC_FEED_ID_PREFIX) &&
+        ev.cat !== 'travel' &&
+        ev.cat !== 'holiday' &&
+        !CAL_NOT_A_TEAM_EVENT.test(ev.title) &&
+        (!ev.rrule || (!rhythms.has(ev.title.trim().toLowerCase()) && oneOffSection(ev.title) !== 'misc')),
     )
-    .map((ev) => ({ id: ev.id, title: ev.title, day: calEventDay(ev), location: ev.loc ?? '' }));
+    .flatMap((ev) => (ev.rrule && range ? expandCalEvent(ev, range.from, range.to) : [ev]))
+    .map((ev) => ({
+      id: ev.id,
+      title: ev.title,
+      day: ev.__instanceDate ?? calEventDay(ev),
+      location: ev.loc ?? '',
+    }));
 }
 
 // Only context/away items come from the calendar now — the calendar→Gathering

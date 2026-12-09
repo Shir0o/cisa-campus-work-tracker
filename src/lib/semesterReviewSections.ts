@@ -103,7 +103,8 @@ function oneOffTitle(title: string): string {
 /** Titles the team uses without a tag, which still name the campus: it runs
  *  these events, so an untagged one is a campus one-off rather than
  *  Miscellaneous. A tag stays the override (#2172). */
-const ONE_OFF_CAMPUS_TITLE = /\b(?:club\s*rush|bfa|college\s+conference)\b/i;
+const ONE_OFF_CAMPUS_TITLE =
+  /\b(?:club\s*rush|bfa|college\s+conference|tabling)\b|^\s*(?:church\s+)?gospel\s*$/i;
 
 /** The section a one-off belongs in: its title's tag first, then a known
  *  untagged campus title; anything else is Miscellaneous. */
@@ -1227,13 +1228,20 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
   // Drop-off: the gospel funnel — met, a second contact, a counted meeting,
   // then regular — and only the step that lost the most, so the page names
   // where people actually fell away rather than the narrowest stage (#2143,
-  // #2171, #2185).
+  // #2171, #2185). The stages are each filtered from everyone met, so someone
+  // can attend with no second contact logged; a step counts only those who
+  // reached the stage before it, or "of 10, 6 came" could count people outside
+  // the 10 (#2185).
   const met = facts.gospel.met;
   if (met.length >= MIN_FUNNEL_PEOPLE) {
+    const reached = (from: PersonRef[], to: PersonRef[]) => {
+      const earlier = new Set(from.map((p) => p.id));
+      return to.filter((p) => earlier.has(p.id));
+    };
     const steps = [
-      { stage: 'second', from: facts.gospel.met, to: facts.gospel.second },
-      { stage: 'came', from: facts.gospel.second, to: facts.gospel.came },
-      { stage: 'regular', from: facts.gospel.came, to: facts.gospel.regular },
+      { stage: 'second', from: facts.gospel.met, to: reached(facts.gospel.met, facts.gospel.second) },
+      { stage: 'came', from: facts.gospel.second, to: reached(facts.gospel.second, facts.gospel.came) },
+      { stage: 'regular', from: facts.gospel.came, to: reached(facts.gospel.came, facts.gospel.regular) },
     ] as const;
     const worst = steps.reduce((a, b) =>
       b.from.length - b.to.length > a.from.length - a.to.length ? b : a,
@@ -1241,7 +1249,9 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
     const lost = worst.from.length - worst.to.length;
     if (lost > 0) {
       found.push({
-        id: `dropOff:campus:${worst.stage}`,
+        // The step stays out of the id: it moves with the data, and a pin
+        // saved on one step must still find this insight on another (#2169).
+        id: 'dropOff:campus',
         section: 'campus',
         kind: 'dropOff',
         key: `semester_review.insight_dropoff_${worst.stage}`,

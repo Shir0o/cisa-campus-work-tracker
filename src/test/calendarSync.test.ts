@@ -337,6 +337,69 @@ describe('calendarSync domain engine', () => {
       expect(calOneOffs(events).map((ev) => ev.id)).toEqual(['rush']);
     });
 
+    it('leaves out the imported academic calendar and its look-alikes, and keeps the team’s own events', () => {
+      const G = 'gcal_34412bc0fb4dda9f_';
+      const day = new Date('2026-09-14T00:00:00Z');
+      const noise: Array<[string, string, string]> = [
+        [`${G}1`, 'SAC Fall 2026 - Instruction Begins', 'product'],
+        ['9b2f7c1e-0000-4000-8000-000000000001', 'SAC Begins!', 'product'],
+        [`${G}2`, 'CSUF Fall 2026 Official Term Start', 'product'],
+        [`${G}3`, 'Fullerton College Fall 2026 First Day of Classes', 'product'],
+        [`${G}4`, 'CSUF Fall 2026 First Day of Weekday Classes', 'product'],
+        [`${G}5`, 'SAC Fall 2026 - First 8-Week Session Ends', 'product'],
+        [`${G}6`, 'SAC Fall 2026 - Second 8-Week Session Begins', 'product'],
+        [`${G}7`, 'Holiday: Labor Day (Campus Closed)', 'product'],
+        ['9b2f7c1e-0000-4000-8000-000000000002', 'Thanksgiving Break (Campus Closed)', 'product'],
+        ['9b2f7c1e-0000-4000-8000-000000000003', "SAC Final's Week", 'deadline'],
+        [`${G}8`, 'SAC Fall 2026 - Faculty Grades & Hours Due', 'product'],
+        [`${G}9`, 'SAC Fall 2026 - Instruction Ends / Semester Close', 'product'],
+        ['9b2f7c1e-0000-4000-8000-000000000004', 'End of Fall Semester', 'product'],
+      ];
+      const team = [
+        'Club Rush @ SAC',
+        'BFA distribution table',
+        'Welcome Week Tabling',
+        'Gospel',
+        'Church Gospel',
+        'College Conference',
+        'Thanksgiving Day Conference',
+        'Fall Conference - Semester System Schools',
+        'Last day of coordination for F 2026',
+        'Deadline for College Conference',
+      ];
+      const events: CalRawEvent[] = [
+        ...noise.map(([id, title, cat]) => ({ id, title, cat, start: day, allDay: true })),
+        ...team.map((title, i) => ({ id: `team-${i}`, title, cat: 'social', start: day, allDay: true })),
+      ];
+
+      expect(calOneOffs(events).map((ev) => ev.title)).toEqual(team);
+    });
+
+    it('keeps a recurring event that is no Rhythm once per in-term occurrence, and only when it is a campus title', () => {
+      const weekly = { freq: 'weekly' as const, byday: ['WE'] };
+      const start = new Date('2026-09-02T12:00:00');
+      const events: CalRawEvent[] = [
+        { id: 'bfa', title: 'BFA table distribution ', cat: 'social', start, rrule: weekly },
+        { id: 'garden', title: 'Gardening', cat: 'social', start, rrule: weekly },
+        { id: 'msg', title: 'Message', cat: 'social', start, rrule: weekly },
+        { id: 'club', title: '[Campus] Club Rush', cat: 'social', start, rrule: weekly },
+      ];
+      const range = { from: new Date('2026-09-01T00:00:00'), to: new Date('2026-09-23T00:00:00') };
+
+      // A Rhythm of the same name (any case, padded) is the Rhythm's, not a one-off.
+      const out = calOneOffs(events, ['  [campus] CLUB rush '], range);
+      expect(out.map((ev) => [ev.id, ev.day])).toEqual([
+        ['bfa#2026-09-02', '2026-09-02'],
+        ['bfa#2026-09-09', '2026-09-09'],
+        ['bfa#2026-09-16', '2026-09-16'],
+      ]);
+      expect(calOneOffs(events, ['bfa TABLE distribution'], range)).toEqual([
+        expect.objectContaining({ id: 'club#2026-09-02' }),
+        expect.objectContaining({ id: 'club#2026-09-09' }),
+        expect.objectContaining({ id: 'club#2026-09-16' }),
+      ]);
+    });
+
     it('files an all-day event by its UTC day, so midnight UTC does not slip a day in the Americas (#2172)', () => {
       const before = process.env.TZ;
       process.env.TZ = 'America/Los_Angeles';

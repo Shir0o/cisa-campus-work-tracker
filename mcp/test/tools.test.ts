@@ -1320,6 +1320,18 @@ describe('create_rhythm', () => {
     });
   });
 
+  it('marks a small group with kind only when smallGroup is true', async () => {
+    const base = { name: 'Friday group', cadence: { type: 'weekly', days: [5] }, termStart: '2026-09-11', termEnd: '2026-09-18' };
+    const backend = new MemoryBackend();
+    const on = await call(backend, 'create_rhythm', { ...base, smallGroup: true });
+    expect((await backend.getDoc(`rhythms/${on.body.rhythmId}`))?.data.kind).toBe('smallGroup');
+    const off = await call(backend, 'create_rhythm', { ...base, smallGroup: false });
+    expect(await backend.getDoc(`rhythms/${off.body.rhythmId}`)).toBeTruthy();
+    expect((await backend.getDoc(`rhythms/${off.body.rhythmId}`))?.data).not.toHaveProperty('kind');
+    const none = await call(backend, 'create_rhythm', base);
+    expect((await backend.getDoc(`rhythms/${none.body.rhythmId}`))?.data).not.toHaveProperty('kind');
+  });
+
   it('follows a monthly cadence by day-of-month and by nth weekday', async () => {
     const sameDayBackend = new MemoryBackend();
     const sameDay = await call(sameDayBackend, 'create_rhythm', {

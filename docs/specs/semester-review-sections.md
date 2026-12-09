@@ -41,8 +41,17 @@ covers the page's layout and navigation.
   life and Community saints events. Each goes to its section by the tag its
   title opens with (`[Campus]`, `[Church life]`, `[Community]`); the calendar
   has no field for the area, so the tag carries it. The rest, and anything
-  untagged, go to Miscellaneous. A recurring event is a Rhythm the tracker
-  already holds, and travel is away, so neither is a one-off.
+  untagged, go to Miscellaneous. Untagged titles that name the campus
+  (Club Rush, BFA, College Conference, tabling, a bare "Gospel") file under
+  Campus. Travel is away, so it is not a one-off. Noise is dropped: events
+  from the imported college academic calendar (by id prefix), holidays and
+  "(Campus Closed)" days, term boundaries (first day of classes, instruction
+  begins/ends, term start, semester close, N-week sessions, finals week,
+  grades due), registrar dates and other teams' admin meetings.
+- **Recurring calendar events** are Rhythms when the tracker holds a Rhythm of
+  the same name (case-insensitive). Otherwise one whose title names a section
+  (a tag or a known campus title, e.g. the weekly BFA table) is a one-off once
+  per occurrence in the term; other repeating events ("Gardening") are left out.
 
 ## Insights
 

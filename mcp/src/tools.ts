@@ -2123,6 +2123,10 @@ const CreateRhythmInput = z.object({
   termStart: z.string().regex(DATE_PATTERN).describe('The term\'s first day (YYYY-MM-DD); also the cadence anchor.'),
   termEnd: z.string().regex(DATE_PATTERN).describe('The term\'s last day (YYYY-MM-DD); occasions run through it.'),
   createdById: z.string().trim().max(128).optional().describe('Firebase uid recorded as its creator; defaults to the acting server.'),
+  smallGroup: z
+    .boolean()
+    .optional()
+    .describe('Mark this Rhythm as a Church-life small group, so the semester review counts it whatever it is called'),
 });
 
 const createRhythm: ToolDef = {
@@ -2154,6 +2158,7 @@ const createRhythm: ToolDef = {
       createdById: input.createdById?.trim() || ctx.actor,
     };
     if (input.location?.trim()) rhythm.location = input.location.trim();
+    if (input.smallGroup) rhythm.kind = 'smallGroup';
 
     const rhythmId = await ctx.backend.addDoc('rhythms', rhythm);
     const dates = cadenceDates(cadence, input.termStart, input.termStart, input.termEnd);
