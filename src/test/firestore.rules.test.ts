@@ -378,11 +378,12 @@ describeRules('Firestore Security Rules', () => {
 
   describe('Contacts', () => {
     it('DD3: Prevents Ghost Field Injection', async () => {
-      const db = getFirestore({ uid: 'operator1' });
-      
-      // Setup: Operator role
+      // A Full-timer may update any contact, so the unknown key is the only
+      // reason this write is denied — the ghost-field guard, not a missing role.
+      const db = getFirestore({ uid: 'admin1' });
+
       await testEnv.withSecurityRulesDisabled(async (context) => {
-        await setDoc(doc(context.firestore(), 'users', 'operator1'), { role: 'operator', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'admin1'), { role: 'admin', approved: true });
         await setDoc(doc(context.firestore(), 'contacts', 'contact1'), { name: 'Test', email: 'test@example.com' });
       });
 
@@ -520,26 +521,27 @@ describeRules('Firestore Security Rules', () => {
     // Writing the removed field matches no allowed affectedKeys branch, so it
     // is denied even to an admin.
     await assertFails(updateDoc(doc(db, "contacts", "contact1"), {
-      owner: "operator2",
+      owner: "manager2",
       coCreators: [],
       updatedAt: serverTimestamp(),
     }));
   });
 
   it("rejects a co-creator who tries to write the removed owner field (#1053)", async () => {
-    const db = getFirestore({ uid: "operator2" });
+    const db = getFirestore({ uid: "manager2" });
 
     await testEnv.withSecurityRulesDisabled(async (context) => {
-      await setDoc(doc(context.firestore(), "users", "operator1"), { role: "operator", approved: true });
-      await setDoc(doc(context.firestore(), "users", "operator2"), { role: "operator", approved: true });
+      await setDoc(doc(context.firestore(), "users", "manager1"), { role: "manager", approved: true });
+      await setDoc(doc(context.firestore(), "users", "manager2"), { role: "manager", approved: true });
       await setDoc(doc(context.firestore(), "contacts", "contact_shared"), {
-        name: "Shared Contact", email: "shared@example.com", createdBy: "operator1", coCreators: ["operator2"],
+        name: "Shared Contact", email: "shared@example.com", createdBy: "manager1", coCreators: ["manager2"],
+        visibleTo: ["manager1", "manager2"],
       });
     });
 
     await assertFails(updateDoc(doc(db, "contacts", "contact_shared"), {
-      owner: "operator2",
-      coCreators: ["operator2"],
+      owner: "manager2",
+      coCreators: ["manager2"],
       updatedAt: serverTimestamp(),
     }));
   });
@@ -547,20 +549,20 @@ describeRules('Firestore Security Rules', () => {
   // #1363: the creator alone used to pass mayShare via createdBy. The client
   // never offers them the share branch, so the rules refuse it now.
   it("refuses a creator who is neither founder nor co-creator via coCreators", async () => {
-    const db = getFirestore({ uid: "operator1" });
+    const db = getFirestore({ uid: "manager1" });
 
     await testEnv.withSecurityRulesDisabled(async (context) => {
-      await setDoc(doc(context.firestore(), "users", "operator1"), { role: "operator", approved: true });
+      await setDoc(doc(context.firestore(), "users", "manager1"), { role: "manager", approved: true });
       await setDoc(doc(context.firestore(), "contacts", "contact1"), {
-        name: "Test", email: "test@example.com", createdBy: "operator1", coCreators: [],
+        name: "Test", email: "test@example.com", createdBy: "manager1", coCreators: [], visibleTo: ["manager1"],
       });
     });
 
     await assertFails(updateDoc(doc(db, "contacts", "contact1"), {
-      coCreators: ["operator2"],
+      coCreators: ["manager2"],
       updatedAt: serverTimestamp(),
-      updatedBy: "operator1",
-      updatedByName: "Operator One",
+      updatedBy: "manager1",
+      updatedByName: "Trainee One",
     }));
   });
 
@@ -590,31 +592,32 @@ describeRules('Firestore Security Rules', () => {
   });
 
   it("rejects an outside teammate who is not creator or in coCreators from updating coCreators", async () => {
-    const db = getFirestore({ uid: "operator3" });
+    const db = getFirestore({ uid: "manager3" });
 
     await testEnv.withSecurityRulesDisabled(async (context) => {
-      await setDoc(doc(context.firestore(), "users", "operator1"), { role: "operator", approved: true });
-      await setDoc(doc(context.firestore(), "users", "operator2"), { role: "operator", approved: true });
-      await setDoc(doc(context.firestore(), "users", "operator3"), { role: "operator", approved: true });
+      await setDoc(doc(context.firestore(), "users", "manager1"), { role: "manager", approved: true });
+      await setDoc(doc(context.firestore(), "users", "manager2"), { role: "manager", approved: true });
+      await setDoc(doc(context.firestore(), "users", "manager3"), { role: "manager", approved: true });
       await setDoc(doc(context.firestore(), "contacts", "contact_shared_3"), {
         name: "Shared Contact 3",
         email: "shared3@example.com",
-        createdBy: "operator1",
-        coCreators: ["operator2"],
+        createdBy: "manager1",
+        coCreators: ["manager2"],
+        visibleTo: ["manager1", "manager2", "manager3"],
       });
     });
 
-    // operator3 is neither creator nor in coCreators: updating coCreators must fail
+    // manager3 is neither creator nor in coCreators: updating coCreators must fail
     await assertFails(updateDoc(doc(db, "contacts", "contact_shared_3"), {
-      coCreators: ["operator2", "operator3"],
+      coCreators: ["manager2", "manager3"],
       updatedAt: serverTimestamp(),
-      updatedBy: "operator3",
-      updatedByName: "Operator Three",
+      updatedBy: "manager3",
+      updatedByName: "Trainee Three",
     }));
   });
 
     // #1692: "On our hearts" is the team's list, so the removal lives on the
-    // contact. Any approved operator who can see the person may set it with
+    // contact. Any approved teammate who can see the person may set it with
     // their own uid or clear it; nobody may pin it on someone else.
     describe('team prayer list removal (#1692)', () => {
       const seed = async (contact: Record<string, unknown> = {}) => {
@@ -1890,9 +1893,9 @@ describeRules('Firestore Security Rules', () => {
         await setDoc(doc(fs, 'users', 'admin1'), { role: 'admin', approved: true });
         await setDoc(doc(fs, 'users', 'manager1'), { role: 'manager', approved: true });
         await setDoc(doc(fs, 'users', 'manager2'), { role: 'manager', approved: true });
-        await setDoc(doc(fs, 'users', 'operator1'), { role: 'operator', approved: true });
+        await setDoc(doc(fs, 'users', 'pending1'), { role: 'manager', approved: false });
         await setDoc(doc(fs, 'contacts/tied'), { name: 'Tied', email: 't@example.com', visibleTo: ['manager1'] });
-        await setDoc(doc(fs, 'contacts/untied'), { name: 'Untied', email: 'u@example.com', visibleTo: ['manager2'] });
+        await setDoc(doc(fs, 'contacts/untied'), { name: 'Untied', email: 'u@example.com', visibleTo: ['manager2', 'pending1'] });
         await setDoc(doc(fs, 'contacts/unlisted'), { name: 'Unlisted', email: 'n@example.com' });
       });
     };
@@ -1919,9 +1922,9 @@ describeRules('Firestore Security Rules', () => {
       await assertSucceeds(deleteDoc(doc(fullTimer, 'contacts/unlisted')));
     });
 
-    it('still refuses a Student, who sees everyone but is not a manager', async () => {
+    it('still refuses an unapproved Trainee, even with the person on their list', async () => {
       await seed();
-      await assertFails(deleteDoc(doc(getFirestore({ uid: 'operator1' }), 'contacts/untied')));
+      await assertFails(deleteDoc(doc(getFirestore({ uid: 'pending1' }), 'contacts/untied')));
     });
   });
 
@@ -2253,13 +2256,14 @@ describeRules('Firestore Security Rules', () => {
       await assertSucceeds(deleteDoc(doc(getFirestore({ uid: 'manager1' }), 'contacts/contact1/interactions/int-other')));
     });
 
-    it('denies deleting someone else\u2019s interaction to operators and viewers', async () => {
+    it('denies deleting an interaction to an unapproved and an untied Trainee', async () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const adb = context.firestore();
-        await setDoc(doc(adb, 'users', 'owner1'), { role: 'operator', approved: true });
-        await setDoc(doc(adb, 'users', 'operator2'), { role: 'operator', approved: true });
-        await setDoc(doc(adb, 'users', 'viewer1'), { role: 'viewer', approved: true });
-        await setDoc(doc(adb, 'contacts', 'contact1'), { name: 'Test', email: 'test@example.com' });
+        await setDoc(doc(adb, 'users', 'owner1'), { role: 'manager', approved: true });
+        await setDoc(doc(adb, 'users', 'pending1'), { role: 'manager', approved: false });
+        await setDoc(doc(adb, 'users', 'manager2'), { role: 'manager', approved: true });
+        // owner1 and pending1 are on the list; manager2 is not.
+        await setDoc(doc(adb, 'contacts', 'contact1'), { name: 'Test', email: 'test@example.com', visibleTo: ['owner1', 'pending1'] });
         await setDoc(doc(adb, 'contacts/contact1/interactions/int1'), {
           userId: 'owner1',
           userName: 'Owner',
@@ -2269,8 +2273,10 @@ describeRules('Firestore Security Rules', () => {
         });
       });
 
-      await assertFails(deleteDoc(doc(getFirestore({ uid: 'operator2' }), 'contacts/contact1/interactions/int1')));
-      await assertFails(deleteDoc(doc(getFirestore({ uid: 'viewer1' }), 'contacts/contact1/interactions/int1')));
+      // Unapproved, though the person is on their list (#1674)…
+      await assertFails(deleteDoc(doc(getFirestore({ uid: 'pending1' }), 'contacts/contact1/interactions/int1')));
+      // …and approved, but not tied to the person (#1350).
+      await assertFails(deleteDoc(doc(getFirestore({ uid: 'manager2' }), 'contacts/contact1/interactions/int1')));
     });
 
     it('denies unauthenticated deletion of interactions', async () => {
@@ -2436,10 +2442,10 @@ describeRules('Firestore Security Rules', () => {
   });
 
   describe('Access Control', () => {
-    it('DD7: Prevents Unauthorized Deletion by Operator', async () => {
-      const db = getFirestore({ uid: 'operator1' });
+    it('DD7: Prevents Unauthorized Deletion by an untied Trainee', async () => {
+      const db = getFirestore({ uid: 'manager1' });
       await testEnv.withSecurityRulesDisabled(async (context) => {
-        await setDoc(doc(context.firestore(), 'users', 'operator1'), { role: 'operator', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'manager1'), { role: 'manager', approved: true });
         await setDoc(doc(context.firestore(), 'contacts', 'contact1'), { name: 'Test', email: 'test@example.com' });
       });
 
@@ -2494,8 +2500,8 @@ describeRules('Firestore Security Rules', () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'users', 'admin1'), { role: 'admin', approved: true });
         await setDoc(doc(context.firestore(), 'users', 'manager1'), { role: 'manager', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'operator1'), { role: 'operator', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'viewer1'), { role: 'viewer', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'manager2'), { role: 'manager', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'pending1'), { role: 'manager', approved: false });
       });
     };
 
@@ -2560,12 +2566,12 @@ describeRules('Firestore Security Rules', () => {
       await assertSucceeds(setDoc(doc(db, 'board_docs', 'bd2'), { date: '2026-05-16', title: 'Quick page', md: 'notes' }));
     });
 
-    it('BD7: Viewer cannot read or write board pages', async () => {
+    it('BD7: a Trainee cannot read or write board pages', async () => {
       await seedRoles();
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'board_docs', 'bd1'), validDoc);
       });
-      const db = getFirestore({ uid: 'viewer1' });
+      const db = getFirestore({ uid: 'manager2' });
       await assertFails(getDoc(doc(db, 'board_docs', 'bd1')));
       await assertFails(setDoc(doc(db, 'board_docs', 'bd3'), validDoc));
     });
@@ -2591,14 +2597,14 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(getDocs(collection(db, 'board_docs')));
     });
 
-    it('BD11: Trainee/Student can read and write no board page', async () => {
+    it('BD11: a Trainee — approved or pending — can read and write no board page', async () => {
       await seedRoles();
       await seedBoardDoc('bd-everyone', 'everyone');
       const trainee = getFirestore({ uid: 'manager1' });
-      const student = getFirestore({ uid: 'operator1' });
+      const pending = getFirestore({ uid: 'pending1' });
       await assertFails(getDoc(doc(trainee, 'board_docs', 'bd-everyone')));
       await assertFails(setDoc(doc(trainee, 'board_docs', 'bd-new'), { ...validDoc, audience: 'everyone' }));
-      await assertFails(setDoc(doc(student, 'board_docs', 'bd-new2'), { ...validDoc, audience: 'everyone' }));
+      await assertFails(setDoc(doc(pending, 'board_docs', 'bd-new2'), { ...validDoc, audience: 'everyone' }));
       // Admin write with a valid audience succeeds; an invalid audience is rejected.
       const admin = getFirestore({ uid: 'admin1' });
       await assertSucceeds(setDoc(doc(admin, 'board_docs', 'bd-ok'), { ...validDoc, audience: 'trainees' }));
@@ -2936,8 +2942,8 @@ describeRules('Firestore Security Rules', () => {
         await setDoc(doc(context.firestore(), 'users', 'u1'), { role: 'admin', approved: true });
         await setDoc(doc(context.firestore(), 'users', 'u2'), { role: 'admin', approved: true });
         await setDoc(doc(context.firestore(), 'users', 'trainee1'), { role: 'manager', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'student1'), { role: 'operator', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'pending1'), { role: 'viewer', approved: false });
+        await setDoc(doc(context.firestore(), 'users', 'trainee2'), { role: 'manager', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'pending1'), { role: 'manager', approved: false });
       });
     };
 
@@ -2964,9 +2970,9 @@ describeRules('Firestore Security Rules', () => {
       await assertSucceeds(getDoc(doc(dbSuper, 'userPreferences', 'u1')));
       await assertSucceeds(setDoc(doc(dbSuper, 'userPreferences', 'u1'), { personalContactIds: ['x'] }));
 
-      const dbStudent = getFirestore({ uid: 'student1' });
-      await assertFails(getDoc(doc(dbStudent, 'userPreferences', 'u1')));
-      await assertFails(setDoc(doc(dbStudent, 'userPreferences', 'u1'), { personalContactIds: ['y'] }));
+      const dbTrainee2 = getFirestore({ uid: 'trainee2' });
+      await assertFails(getDoc(doc(dbTrainee2, 'userPreferences', 'u1')));
+      await assertFails(setDoc(doc(dbTrainee2, 'userPreferences', 'u1'), { personalContactIds: ['y'] }));
     });
 
     it('MP3: An unapproved user cannot touch their own preferences', async () => {
@@ -3065,11 +3071,11 @@ describeRules('Firestore Security Rules', () => {
         setDoc(doc(dbSuper, 'inboxState', 'u1'), { seen: {}, completed: {} }),
       );
 
-      // Reviewing is private: a Student learns nothing about a Full-timer's
+      // Reviewing is private: another Trainee learns nothing about a Full-timer's
       // attention, and cannot forge it either.
-      const dbStudent = getFirestore({ uid: 'student1' });
-      await assertFails(getDoc(doc(dbStudent, 'inboxState', 'u1')));
-      await assertFails(setDoc(doc(dbStudent, 'inboxState', 'u1'), { seen: {} }));
+      const dbTrainee2 = getFirestore({ uid: 'trainee2' });
+      await assertFails(getDoc(doc(dbTrainee2, 'inboxState', 'u1')));
+      await assertFails(setDoc(doc(dbTrainee2, 'inboxState', 'u1'), { seen: {} }));
     });
 
     it('MP8: An unapproved user cannot touch their own inbox state', async () => {
@@ -3103,9 +3109,9 @@ describeRules('Firestore Security Rules', () => {
       const dbSuper = getFirestore({ uid: 'owner-sa', email: 'yilongwang05@gmail.com', email_verified: true });
       await assertSucceeds(getDoc(doc(dbSuper, 'users/u1/personalPrayers/pp1')));
 
-      const dbStudent = getFirestore({ uid: 'student1' });
-      await assertFails(getDoc(doc(dbStudent, 'users/u1/personalPrayers/pp1')));
-      await assertFails(setDoc(doc(dbStudent, 'users/u1/personalPrayers/pp3'), {
+      const dbTrainee2 = getFirestore({ uid: 'trainee2' });
+      await assertFails(getDoc(doc(dbTrainee2, 'users/u1/personalPrayers/pp1')));
+      await assertFails(setDoc(doc(dbTrainee2, 'users/u1/personalPrayers/pp3'), {
         title: 'intruder', contactId: null, date: '2026-05-15', status: 'open',
       }));
     });
@@ -3116,10 +3122,11 @@ describeRules('Firestore Security Rules', () => {
   describe('Member app — prayer requests, hospitality, chats cut', () => {
     const seedMemberUsers = async () => {
       await testEnv.withSecurityRulesDisabled(async (c) => {
-        await setDoc(doc(c.firestore(), 'users', 'student1'), { role: 'operator', approved: true });
-        await setDoc(doc(c.firestore(), 'users', 'student2'), { role: 'operator', approved: true });
-        await setDoc(doc(c.firestore(), 'users', 'community1'), { role: 'viewer', approved: true });
+        await setDoc(doc(c.firestore(), 'users', 'student1'), { role: 'manager', approved: true });
+        await setDoc(doc(c.firestore(), 'users', 'student2'), { role: 'manager', approved: true });
+        await setDoc(doc(c.firestore(), 'users', 'community1'), { role: 'manager', approved: true });
         await setDoc(doc(c.firestore(), 'users', 'trainee1'), { role: 'manager', approved: true });
+        await setDoc(doc(c.firestore(), 'users', 'pending1'), { role: 'manager', approved: false });
         await setDoc(doc(c.firestore(), 'users', 'ft1'), { role: 'admin', approved: true });
         await setDoc(doc(c.firestore(), 'users', 'ft2'), { role: 'admin', approved: true });
       });
@@ -3141,7 +3148,7 @@ describeRules('Firestore Security Rules', () => {
       });
     };
 
-    it('PR1: a student can ask the team to pray for them', async () => {
+    it('PR1: an approved Trainee can ask the team to pray for them', async () => {
       await seedMemberUsers();
       const db = getFirestore({ uid: 'student1' });
       await assertSucceeds(setDoc(doc(db, 'prayerRequests', 'pr1'), newRequest()));
@@ -3174,7 +3181,7 @@ describeRules('Firestore Security Rules', () => {
       );
     });
 
-    it('PR5: staff can close one out, another member cannot', async () => {
+    it('PR5: staff can close one out, an unapproved account cannot', async () => {
       await seedMemberUsers();
       await seedRequest('pr6');
       const staff = getFirestore({ uid: 'ft1' });
@@ -3184,7 +3191,7 @@ describeRules('Firestore Security Rules', () => {
           updatedAt: new Date().toISOString(),
         }),
       );
-      const other = getFirestore({ uid: 'student2' });
+      const other = getFirestore({ uid: 'pending1' });
       await assertFails(
         updateDoc(doc(other, 'prayerRequests', 'pr6'), {
           status: 'open',
@@ -3699,7 +3706,7 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(getDocs(query(collectionGroup(traineeDb, 'threads'), where('scope', '==', null))));
     });
 
-    // #1126 — a viewer may delete their own message; an admin may delete any.
+    // #1126 — the author may delete their own message; an admin may delete any.
     // Managers (Trainees) may not delete someone else's message.
     describe('deleting a message', () => {
       it('lets the author delete their own message', async () => {
@@ -3817,7 +3824,7 @@ describeRules('Firestore Security Rules', () => {
     const seedRoles = async () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'users', 'manager1'), { role: 'manager', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'operator1'), { role: 'operator', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'pending1'), { role: 'manager', approved: false });
       });
     };
 
@@ -3835,9 +3842,9 @@ describeRules('Firestore Security Rules', () => {
       await assertSucceeds(setDoc(doc(db, 'settings', 'season'), { override: 'fall', clubRush: true }));
     });
 
-    it('SS3: Operator cannot write the season settings', async () => {
+    it('SS3: an unapproved Trainee cannot write the season settings', async () => {
       await seedRoles();
-      const db = getFirestore({ uid: 'operator1' });
+      const db = getFirestore({ uid: 'pending1' });
       await assertFails(setDoc(doc(db, 'settings', 'season'), { override: 'fall', clubRush: true }));
     });
 
@@ -3885,7 +3892,7 @@ describeRules('Firestore Security Rules', () => {
         await setDoc(doc(context.firestore(), 'settings', 'goal'), { on: true, count: 5 });
       });
       await assertFails(getDoc(doc(getFirestore(), 'settings', 'goal'))); // unauthenticated
-      await assertSucceeds(getDoc(doc(getFirestore({ uid: 'operator1' }), 'settings', 'goal')));
+      await assertSucceeds(getDoc(doc(getFirestore({ uid: 'manager1' }), 'settings', 'goal')));
     });
 
     it('SG2: Admin can write the day goal', async () => {
@@ -3931,7 +3938,7 @@ describeRules('Firestore Security Rules', () => {
         await setDoc(doc(context.firestore(), 'settings', 'partners'), { pairings: [] });
       });
       await assertFails(getDoc(doc(getFirestore(), 'settings', 'partners'))); // unauthenticated
-      await assertSucceeds(getDoc(doc(getFirestore({ uid: 'operator1' }), 'settings', 'partners')));
+      await assertSucceeds(getDoc(doc(getFirestore({ uid: 'manager1' }), 'settings', 'partners')));
     });
 
     it('SP2: Admin can write settings/partners', async () => {
@@ -4031,7 +4038,7 @@ describeRules('Firestore Security Rules', () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'users', 'admin1'), { role: 'admin', approved: true });
         await setDoc(doc(context.firestore(), 'users', 'manager1'), { role: 'manager', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'viewer1'), { role: 'viewer', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'manager2'), { role: 'manager', approved: true });
       });
     };
 
@@ -4040,7 +4047,7 @@ describeRules('Firestore Security Rules', () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'settings', 'standard_tags'), { tags: ['Saved', 'BFA'] });
       });
-      const db = getFirestore({ uid: 'viewer1' });
+      const db = getFirestore({ uid: 'manager2' });
       await assertSucceeds(getDoc(doc(db, 'settings', 'standard_tags')));
     });
 
@@ -4077,7 +4084,7 @@ describeRules('Firestore Security Rules', () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'users', 'admin1'), { role: 'admin', approved: true });
         await setDoc(doc(context.firestore(), 'users', 'manager1'), { role: 'manager', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'operator1'), { role: 'operator', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'pending1'), { role: 'manager', approved: false });
       });
     };
 
@@ -4092,7 +4099,7 @@ describeRules('Firestore Security Rules', () => {
         await setDoc(doc(context.firestore(), 'settings', 'reminder_schedule'), validSchedule);
       });
       await assertFails(getDoc(doc(getFirestore(), 'settings', 'reminder_schedule'))); // unauthenticated
-      await assertSucceeds(getDoc(doc(getFirestore({ uid: 'operator1' }), 'settings', 'reminder_schedule')));
+      await assertSucceeds(getDoc(doc(getFirestore({ uid: 'manager1' }), 'settings', 'reminder_schedule')));
     });
 
     it('RS2: Admin can write a valid schedule', async () => {
@@ -4107,9 +4114,9 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(setDoc(doc(db, 'settings', 'reminder_schedule'), validSchedule));
     });
 
-    it('RS4: Operator cannot write the schedule', async () => {
+    it('RS4: an unapproved Trainee cannot write the schedule', async () => {
       await seedRoles();
-      const db = getFirestore({ uid: 'operator1' });
+      const db = getFirestore({ uid: 'pending1' });
       await assertFails(setDoc(doc(db, 'settings', 'reminder_schedule'), validSchedule));
     });
 
@@ -4207,8 +4214,8 @@ describeRules('Firestore Security Rules', () => {
     const seedUsers = async () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'users', 'admin1'), { role: 'admin', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'viewer1'), { role: 'viewer', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'viewer2'), { role: 'viewer', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'trainee2'), { role: 'manager', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'trainee3'), { role: 'manager', approved: true });
         await setDoc(doc(context.firestore(), 'users', 'trainee1'), { role: 'manager', approved: true });
       });
     };
@@ -4247,23 +4254,23 @@ describeRules('Firestore Security Rules', () => {
 
     it('N1: the recipient can mark their own personal notification read', async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
-      const db = getFirestore({ uid: 'viewer1' });
-      await assertSucceeds(updateDoc(doc(db, 'notifications', 'n1'), { read: true, readBy: ['viewer1'] }));
+      await seedPersonalNotif('trainee2');
+      const db = getFirestore({ uid: 'trainee2' });
+      await assertSucceeds(updateDoc(doc(db, 'notifications', 'n1'), { read: true, readBy: ['trainee2'] }));
     });
 
     it('N2: the recipient cannot change other fields while marking read', async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
-      const db = getFirestore({ uid: 'viewer1' });
+      await seedPersonalNotif('trainee2');
+      const db = getFirestore({ uid: 'trainee2' });
       await assertFails(updateDoc(doc(db, 'notifications', 'n1'), { read: true, title: 'Hacked' }));
     });
 
-    it('N3: a non-recipient, non-manager cannot mark someone else\'s personal notification read', async () => {
+    it('N3: a non-recipient Trainee cannot mark someone else\'s personal notification read', async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
-      const db = getFirestore({ uid: 'viewer2' });
-      await assertFails(updateDoc(doc(db, 'notifications', 'n1'), { read: true, readBy: ['viewer2'] }));
+      await seedPersonalNotif('trainee2');
+      const db = getFirestore({ uid: 'trainee3' });
+      await assertFails(updateDoc(doc(db, 'notifications', 'n1'), { read: true, readBy: ['trainee3'] }));
     });
 
     it('N4: a Full-timer can mark a broadcast notification read', async () => {
@@ -4282,13 +4289,13 @@ describeRules('Firestore Security Rules', () => {
 
     it('N6: a Full-timer can update a notification regardless of which fields change', async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
+      await seedPersonalNotif('trainee2');
       const db = getFirestore({ uid: 'admin1' });
       await assertSucceeds(updateDoc(doc(db, 'notifications', 'n1'), { title: 'Edited by staff' }));
     });
 
     const bell = (extra: Record<string, unknown>) => ({
-      userId: 'viewer1', title: 'Hi', message: 'msg', type: 'info', read: false, createdAt: serverTimestamp(), ...extra,
+      userId: 'trainee2', title: 'Hi', message: 'msg', type: 'info', read: false, createdAt: serverTimestamp(), ...extra,
     });
 
     it('N7: a bell entry may carry a push coalesce key', async () => {
@@ -4314,17 +4321,17 @@ describeRules('Firestore Security Rules', () => {
 
     it("N10: a Trainee cannot get or list someone else's personal notifications", async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
+      await seedPersonalNotif('trainee2');
       const db = getFirestore({ uid: 'trainee1' });
       await assertFails(getDoc(doc(db, 'notifications', 'n1')));
-      await assertFails(getDocs(query(collection(db, 'notifications'), where('userId', '==', 'viewer1'))));
+      await assertFails(getDocs(query(collection(db, 'notifications'), where('userId', '==', 'trainee2'))));
       await assertFails(getDocs(collection(db, 'notifications')));
     });
 
-    it('N11: a Trainee or community member cannot get or list Full-timer broadcasts', async () => {
+    it('N11: Trainees cannot get or list Full-timer broadcasts', async () => {
       await seedUsers();
       await seedBroadcastNotif();
-      for (const uid of ['trainee1', 'viewer1']) {
+      for (const uid of ['trainee1', 'trainee2']) {
         const db = getFirestore({ uid });
         await assertFails(getDoc(doc(db, 'notifications', 'n2')));
         await assertFails(getDocs(query(collection(db, 'notifications'), where('userId', '==', 'ALL_ADMINS'))));
@@ -4333,18 +4340,18 @@ describeRules('Firestore Security Rules', () => {
 
     it("N12: a Full-timer can get and list broadcasts and others' personal notifications", async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
+      await seedPersonalNotif('trainee2');
       await seedBroadcastNotif();
       const db = getFirestore({ uid: 'admin1' });
       await assertSucceeds(getDoc(doc(db, 'notifications', 'n1')));
       await assertSucceeds(getDoc(doc(db, 'notifications', 'n2')));
       await assertSucceeds(getDocs(query(collection(db, 'notifications'), where('userId', '==', 'ALL_ADMINS'))));
-      await assertSucceeds(getDocs(query(collection(db, 'notifications'), where('userId', '==', 'viewer1'))));
+      await assertSucceeds(getDocs(query(collection(db, 'notifications'), where('userId', '==', 'trainee2'))));
     });
 
     it("N13: a Trainee cannot update someone else's notification or any broadcast", async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
+      await seedPersonalNotif('trainee2');
       await seedBroadcastNotif();
       const db = getFirestore({ uid: 'trainee1' });
       await assertFails(updateDoc(doc(db, 'notifications', 'n1'), { title: 'Edited by trainee' }));
@@ -4352,12 +4359,12 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(updateDoc(doc(db, 'notifications', 'n2'), { dismissedBy: ['trainee1'] }));
     });
 
-    it('N14: a community member cannot mark read or dismiss a broadcast', async () => {
+    it('N14: a Trainee cannot mark read or dismiss a broadcast', async () => {
       await seedUsers();
       await seedBroadcastNotif();
-      const db = getFirestore({ uid: 'viewer1' });
-      await assertFails(updateDoc(doc(db, 'notifications', 'n2'), { read: true, readBy: ['viewer1'] }));
-      await assertFails(updateDoc(doc(db, 'notifications', 'n2'), { dismissedBy: ['viewer1'] }));
+      const db = getFirestore({ uid: 'trainee2' });
+      await assertFails(updateDoc(doc(db, 'notifications', 'n2'), { read: true, readBy: ['trainee2'] }));
+      await assertFails(updateDoc(doc(db, 'notifications', 'n2'), { dismissedBy: ['trainee2'] }));
     });
 
     it('N15: the recipient can delete their own personal notification', async () => {
@@ -4369,7 +4376,7 @@ describeRules('Firestore Security Rules', () => {
 
     it("N16: a Trainee cannot delete someone else's notification or a broadcast", async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
+      await seedPersonalNotif('trainee2');
       await seedBroadcastNotif();
       const db = getFirestore({ uid: 'trainee1' });
       await assertFails(deleteDoc(doc(db, 'notifications', 'n1')));
@@ -4384,7 +4391,7 @@ describeRules('Firestore Security Rules', () => {
 
     it("N18: a Full-timer can delete someone else's notification and a broadcast", async () => {
       await seedUsers();
-      await seedPersonalNotif('viewer1');
+      await seedPersonalNotif('trainee2');
       await seedBroadcastNotif();
       const db = getFirestore({ uid: 'admin1' });
       await assertSucceeds(deleteDoc(doc(db, 'notifications', 'n1')));
@@ -4461,8 +4468,8 @@ describeRules('Firestore Security Rules', () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'users', 'admin1'), { role: 'admin', approved: true });
         await setDoc(doc(context.firestore(), 'users', 'trainee1'), { role: 'manager', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'student1'), { role: 'operator', approved: true });
-        await setDoc(doc(context.firestore(), 'users', 'viewer1'), { role: 'viewer', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'manager2'), { role: 'manager', approved: true });
+        await setDoc(doc(context.firestore(), 'users', 'manager3'), { role: 'manager', approved: true });
       });
     };
 
@@ -4514,11 +4521,11 @@ describeRules('Firestore Security Rules', () => {
       }));
     });
 
-    it('BS4: non-Full-timer (Trainee/Student/Viewer) cannot publish or write', async () => {
+    it('BS4: non-Full-timers (Trainees) cannot publish or write', async () => {
       await seedMeetingUsers();
       const traineeDb = getFirestore({ uid: 'trainee1' });
-      const studentDb = getFirestore({ uid: 'student1' });
-      const viewerDb = getFirestore({ uid: 'viewer1' });
+      const manager2Db = getFirestore({ uid: 'manager2' });
+      const manager3Db = getFirestore({ uid: 'manager3' });
 
       await assertFails(setDoc(doc(traineeDb, 'bible_study_meetings', 'romans-wk1'), {
         studyId: 'romans',
@@ -4526,16 +4533,16 @@ describeRules('Firestore Security Rules', () => {
         title: 'Trainee Write',
         published: true,
       }));
-      await assertFails(setDoc(doc(studentDb, 'bible_study_meetings', 'romans-wk1'), {
+      await assertFails(setDoc(doc(manager2Db, 'bible_study_meetings', 'romans-wk1'), {
         studyId: 'romans',
         date: '2026-09-10',
-        title: 'Student Write',
+        title: 'Trainee Two Write',
         published: true,
       }));
-      await assertFails(setDoc(doc(viewerDb, 'bible_study_meetings', 'romans-wk1'), {
+      await assertFails(setDoc(doc(manager3Db, 'bible_study_meetings', 'romans-wk1'), {
         studyId: 'romans',
         date: '2026-09-10',
-        title: 'Viewer Write',
+        title: 'Trainee Three Write',
         published: true,
       }));
     });
@@ -4686,8 +4693,8 @@ describeRules('Firestore Security Rules', () => {
     const seedFeedbackUsers = async () => {
       await testEnv.withSecurityRulesDisabled(async (c) => {
         await setDoc(doc(c.firestore(), 'users', 'ft1'), { role: 'admin', approved: true });
-        await setDoc(doc(c.firestore(), 'users', 'student1'), { role: 'viewer', approved: true });
-        await setDoc(doc(c.firestore(), 'users', 'student2'), { role: 'viewer', approved: true });
+        await setDoc(doc(c.firestore(), 'users', 'student1'), { role: 'manager', approved: true });
+        await setDoc(doc(c.firestore(), 'users', 'student2'), { role: 'manager', approved: true });
       });
     };
 
@@ -4695,7 +4702,7 @@ describeRules('Firestore Security Rules', () => {
       await testEnv.withSecurityRulesDisabled(async (c) => {
         await setDoc(doc(c.firestore(), 'feedback', id), {
           userId,
-          userName: 'A Student',
+          userName: 'A Teammate',
           type: 'enhancement',
           kind: 'idea',
           message: 'It would help if the roster remembered walk-ins.',
@@ -4897,8 +4904,8 @@ describeRules('Firestore Security Rules', () => {
         const adminDb = context.firestore();
         await setDoc(doc(adminDb, 'users', 'vault-ft'), { role: 'admin', approved: true });
         await setDoc(doc(adminDb, 'users', 'vault-trainee'), { role: 'manager', approved: true });
-        await setDoc(doc(adminDb, 'users', 'vault-student'), { role: 'operator', approved: true });
-        await setDoc(doc(adminDb, 'users', 'vault-community'), { role: 'viewer', approved: true });
+        await setDoc(doc(adminDb, 'users', 'vault-trainee2'), { role: 'manager', approved: true });
+        await setDoc(doc(adminDb, 'users', 'vault-trainee3'), { role: 'manager', approved: true });
       });
     };
 
@@ -4906,8 +4913,8 @@ describeRules('Firestore Security Rules', () => {
 
     const outsiderDbs = () => [
       getFirestore({ uid: 'vault-trainee', email: 'vault-trainee@test.com' }),
-      getFirestore({ uid: 'vault-student', email: 'vault-student@test.com' }),
-      getFirestore({ uid: 'vault-community', email: 'vault-community@test.com' }),
+      getFirestore({ uid: 'vault-trainee2', email: 'vault-trainee2@test.com' }),
+      getFirestore({ uid: 'vault-trainee3', email: 'vault-trainee3@test.com' }),
     ];
 
     // What the browser writes: a random salt, the PBKDF2 cost, the check value
@@ -5023,7 +5030,7 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(setDoc(doc(db, 'credentials', 'cred-big-ct'), credential({ ciphertext: 'a'.repeat(700001) })));
     });
 
-    it('denies a Trainee, Student and Community the credential entries', async () => {
+    it('denies Trainees the credential entries', async () => {
       await seedVaultUsers();
       await assertSucceeds(setDoc(doc(fullTimer(), 'credentials', 'cred-1'), credential()));
       for (const db of outsiderDbs()) {
