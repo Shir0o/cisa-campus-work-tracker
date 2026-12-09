@@ -919,7 +919,7 @@ describe('Semester review page', () => {
     expect(within(present).getByTestId('semester-present-progress')).toHaveTextContent('Section 6 of 11');
   });
 
-  it('steps sections with the footer and the arrow keys, but not while typing in a notes box (#2138)', async () => {
+  it('steps sections with the footer and the arrow keys (#2138)', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
@@ -938,14 +938,13 @@ describe('Semester review page', () => {
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     expect(within(present()).getByRole('heading', { name: 'This semester in numbers' })).toBeInTheDocument();
 
-    // Stepping with the arrows while typing in a notes box would jump under
-    // the team's hands, so the box keeps the keys.
+    // The meeting has no notes box to type in (#2176), so the arrows always
+    // step rather than a caret keeping them.
     fireEvent.click(within(present()).getByRole('button', { name: 'Next' }));
     const students = within(present()).getByTestId('semester-section-students');
-    // Any notes box counts; the first student's will do.
-    const box = within(students).getAllByPlaceholderText("How last semester's burden went")[0];
-    fireEvent.keyDown(box, { key: 'ArrowRight' });
-    expect(within(present()).getByRole('heading', { name: 'Students' })).toBeInTheDocument();
+    expect(within(students).queryByRole('textbox')).toBeNull();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(within(present()).getByRole('heading', { name: 'YP' })).toBeInTheDocument();
   });
 
   it('Esc and Exit return the page to the section Present opened on (#2138)', async () => {
@@ -986,6 +985,66 @@ describe('Semester review page', () => {
     expect(last).not.toHaveAttribute('open');
     // The meeting reads; it does not start this term from last term's notes.
     expect(within(last).queryByRole('button', { name: 'Start from these' })).toBeNull();
+  });
+
+  it('meeting mode is read-only: the notes render as Markdown, with no editor or pin actions (#2176)', async () => {
+    reviewDataset = insightDataset('down');
+    sectionStore[nowKey] = { campus: { notes: '**Singing** grew', pins: ['trend:campus:Bible Study'] } };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    expect(screen.getByTestId('semester-editor-campus')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    const present = screen.getByTestId('semester-present');
+
+    // The note is rendered, not edited: the Markdown is live text on the wall.
+    expect(within(present).queryByTestId('semester-editor-campus')).toBeNull();
+    const notes = within(present).getByTestId('semester-notes-campus');
+    expect(notes).toHaveTextContent('Singing grew');
+    expect(within(notes).getByText('Singing').tagName).toBe('STRONG');
+    // The pinned chip still reads, but cannot be unpinned mid-meeting.
+    expect(within(present).getByTestId('semester-pins-campus')).toHaveTextContent('Bible Study attendance fell');
+    expect(within(present).queryByRole('button', { name: /^Unpin/ })).toBeNull();
+
+    // Neither can an insight be pinned, on the section's cards or the top ones.
+    expect(within(present).queryByRole('button', { name: /^Pin to notes/ })).toBeNull();
+  });
+
+  it('meeting mode shows a student\'s notes as text, with no boxes to type in or list changes (#2176)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Students');
+    const students = screen.getByTestId('semester-section-students');
+    expect(within(students).getAllByPlaceholderText("How last semester's burden went").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    const present = screen.getByTestId('semester-present');
+    const cards = within(present).getByTestId('semester-section-students');
+
+    // What the team wrote reads on the wall; nothing there takes a keystroke.
+    expect(within(cards).queryByPlaceholderText("How last semester's burden went")).toBeNull();
+    expect(within(cards).getByText('Read John')).toBeInTheDocument();
+    // Adding, moving and removing people are page edits, not meeting actions.
+    expect(within(cards).queryByRole('button', { name: 'Add student' })).toBeNull();
+    expect(within(cards).queryByRole('button', { name: 'Take off the list' })).toBeNull();
+  });
+
+  it('meeting mode cannot tick a Coordination to-do done (#2176)', async () => {
+    openTodos = [{ id: 't1', title: 'Book the room', dueDate: null, createdById: 'u-tony' }];
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Coordination');
+    expect(
+      within(screen.getByTestId('semester-section-coordination')).getByRole('button', { name: 'Mark done: Book the room' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    const present = screen.getByTestId('semester-present');
+    expect(within(present).getByText('Book the room')).toBeInTheDocument();
+    expect(within(present).queryByRole('button', { name: 'Mark done: Book the room' })).toBeNull();
   });
 });
 

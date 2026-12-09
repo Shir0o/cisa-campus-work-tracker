@@ -2321,6 +2321,7 @@
     "section_misc": "Miscellaneous",
     "section_report": "Report",
     "section_notes": "Team notes",
+    "section_notes_none": "No team notes for this section yet.",
     "section_placeholder": "What the team learned, what to improve, the way forward…",
     "section_last": "{term} notes",
     "coordination_oneoffs": "One-off events this term",
