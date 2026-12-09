@@ -75,6 +75,10 @@ it. Each entry records the actor, tool, action, target and a short change summar
 | `update_coordination_doc` | write | Replaces Markdown/metadata only with the page's current `updatedAt`; stale writes and Trash pages are refused |
 | `get_semester_review` | read | One term's section notes as plain Markdown, or one named section |
 | `update_semester_review` | write | Replaces one section's plain notes with its current `updatedAt`; stale writes are refused and pins stay |
+| `list_semester_review_meetings` | read | One term's meeting notes, oldest first: id, title, date, source link, notes length, `updatedAt` |
+| `get_semester_review_meeting` | read | One meeting's full Markdown notes |
+| `create_semester_review_meeting` | write | Adds a meeting (title, date, optional notes and source link); refused when the term already has one with the same title and date |
+| `update_semester_review_meeting` | write | Edits a meeting's title, date, notes or source link with its current `updatedAt`; stale writes are refused |
 
 Interaction types match the app: `chat`, `email`, `call`, `meeting`. Absent
 `teamPrayer` means the team carries a prayer, exactly as the app reads it.
@@ -84,6 +88,12 @@ documents. Read with `get_semester_review`, then pass that section's `updatedAt`
 back to `update_semester_review`; an empty `updatedAt` creates a section that
 does not exist yet. Notes are plain Markdown, pins are preserved unless the app
 changes them.
+
+Meeting notes are the app's `semester_reviews/{termId}/meetings/{meetingId}`
+documents, shown in the Semester Review's "Meeting notes" rail group. Read with
+`list_semester_review_meetings` / `get_semester_review_meeting`; pass the
+meeting's `updatedAt` back to `update_semester_review_meeting`. Create checks
+title and date first, so re-running a backfill does not add a meeting twice.
 
 Coordination-doc edits are Firestore writes, not Yjs merges. Pass the exact
 `updatedAt` returned by `get_coordination_doc`; the server refuses the write if

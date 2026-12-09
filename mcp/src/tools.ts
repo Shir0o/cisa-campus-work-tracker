@@ -3047,6 +3047,182 @@ const updateSemesterReview: ToolDef = {
   },
 };
 
+// ─── Semester review meeting notes ──────────────────────────────────────────
+// semester_reviews/{termId}/meetings/{meetingId}: Google Meet / Gemini notes
+// the team keeps beside the review's sections. The app caps notes at the
+// Board's 100000 characters.
+
+const MEETING_NOTES_MAX = 100000;
+
+const ListSemesterReviewMeetingsInput = z.object({
+  termId: SemesterTermId.describe('Term id, e.g. fall-2026.'),
+});
+
+const GetSemesterReviewMeetingInput = z.object({
+  termId: SemesterTermId,
+  meetingId: z.string().trim().min(1).max(128),
+});
+
+const CreateSemesterReviewMeetingInput = z.object({
+  termId: SemesterTermId,
+  title: z.string().trim().min(1).max(200).describe('e.g. "Team Review Dec 8, 2026 Tue AM".'),
+  date: z.string().regex(DATE_PATTERN).describe('The meeting day, YYYY-MM-DD.'),
+  notes: z.string().max(MEETING_NOTES_MAX).optional().describe('The notes as Markdown.'),
+  sourceUrl: z.string().trim().max(2000).optional().describe('Where the notes came from, e.g. the Google Doc link.'),
+});
+
+const UpdateSemesterReviewMeetingInput = z.object({
+  termId: SemesterTermId,
+  meetingId: z.string().trim().min(1).max(128),
+  title: z.string().trim().min(1).max(200).optional(),
+  date: z.string().regex(DATE_PATTERN).optional(),
+  notes: z.string().max(MEETING_NOTES_MAX).optional().describe('The notes as Markdown; replaces the current notes.'),
+  sourceUrl: z.string().trim().max(2000).optional().describe('An empty string clears the link.'),
+  expectedUpdatedAt: z
+    .string()
+    .describe("The meeting's current updatedAt from get_semester_review_meeting or list_semester_review_meetings."),
+});
+
+function semesterMeetingView(doc: FirestoreDoc, withNotes: boolean): Record<string, unknown> {
+  const data = asRecord(doc.data);
+  const notes = asString(data.notes);
+  return {
+    id: doc.id,
+    title: asString(data.title),
+    date: asString(data.date),
+    sourceUrl: asString(data.sourceUrl) || null,
+    notesLength: notes.length,
+    ...(withNotes ? { notes } : {}),
+    updatedAt: asString(serialize(data.updatedAt)) || null,
+    updatedBy: asString(data.updatedBy) || null,
+    updatedByName: asString(data.updatedByName) || null,
+  };
+}
+
+const listSemesterReviewMeetings: ToolDef = {
+  name: 'list_semester_review_meetings',
+  title: 'List semester review meeting notes',
+  description:
+    "List one term's Semester review meeting notes, oldest first: id, title, date, source link, notes length and updatedAt. " +
+    'Use get_semester_review_meeting for the notes themselves.',
+  inputSchema: ListSemesterReviewMeetingsInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = ListSemesterReviewMeetingsInput.parse(args);
+    const docs = await ctx.backend.listCollection(`semester_reviews/${input.termId}/meetings`, {
+      orderBy: 'date',
+      direction: 'asc',
+      limit: 200,
+    });
+    return json({ termId: input.termId, meetings: docs.map((doc) => semesterMeetingView(doc, false)) });
+  },
+};
+
+const getSemesterReviewMeeting: ToolDef = {
+  name: 'get_semester_review_meeting',
+  title: 'Get a semester review meeting note',
+  description: "Read one Semester review meeting's full Markdown notes, with the updatedAt to pass back when editing it.",
+  inputSchema: GetSemesterReviewMeetingInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = GetSemesterReviewMeetingInput.parse(args);
+    const doc = await ctx.backend.getDoc(`semester_reviews/${input.termId}/meetings/${input.meetingId}`);
+    if (!doc) throw new Error(`No meeting ${input.meetingId} in ${input.termId}.`);
+    return json({ termId: input.termId, meeting: semesterMeetingView(doc, true) });
+  },
+};
+
+const createSemesterReviewMeeting: ToolDef = {
+  name: 'create_semester_review_meeting',
+  title: 'Create a semester review meeting note',
+  description:
+    'Add a meeting note (title, date, optional Markdown notes and source link) to a term of the Semester review. ' +
+    'Refused when the term already has a meeting with the same title and date, so a backfill is not added twice. ' +
+    'Writes an mcp_audit_logs entry and returns the new id.',
+  inputSchema: CreateSemesterReviewMeetingInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = CreateSemesterReviewMeetingInput.parse(args);
+    const collectionPath = `semester_reviews/${input.termId}/meetings`;
+    const existing = await ctx.backend.listCollection(collectionPath, { limit: 500 });
+    if (existing.some((doc) => asString(doc.data.title) === input.title && asString(doc.data.date) === input.date)) {
+      throw new Error(`A meeting "${input.title}" on ${input.date} already exists in ${input.termId}.`);
+    }
+    const now = ctx.backend.serverTimestamp();
+    const payload: FirestoreData = {
+      title: input.title,
+      date: input.date,
+      notes: input.notes ?? '',
+      ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
+      createdAt: now,
+      updatedAt: now,
+      updatedBy: ctx.actor,
+      updatedByName: ctx.actor.slice(0, 128),
+    };
+    const id = await ctx.backend.addDoc(collectionPath, payload);
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'create_semester_review_meeting',
+      action: 'create',
+      targetType: 'semester_review_meeting',
+      targetId: `${input.termId}/${id}`,
+      summary: `Added meeting notes "${input.title}" to ${input.termId}`,
+      changes: { title: input.title, date: input.date },
+    });
+    const created = await ctx.backend.getDoc(`${collectionPath}/${id}`);
+    return json({ ok: true, meeting: semesterMeetingView(created ?? { id, data: payload }, true) });
+  },
+};
+
+const updateSemesterReviewMeeting: ToolDef = {
+  name: 'update_semester_review_meeting',
+  title: 'Update a semester review meeting note',
+  description:
+    "Edit a Semester review meeting's title, date, notes or source link. Requires the meeting's current updatedAt; a stale value is refused so two writers cannot silently overwrite each other. " +
+    'Writes an mcp_audit_logs entry.',
+  inputSchema: UpdateSemesterReviewMeetingInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = UpdateSemesterReviewMeetingInput.parse(args);
+    const path = `semester_reviews/${input.termId}/meetings/${input.meetingId}`;
+    const patch: FirestoreData = {
+      updatedAt: ctx.backend.serverTimestamp(),
+      updatedBy: ctx.actor,
+      updatedByName: ctx.actor.slice(0, 128),
+    };
+    if (input.title !== undefined) patch.title = input.title;
+    if (input.date !== undefined) patch.date = input.date;
+    if (input.notes !== undefined) patch.notes = input.notes;
+    if (input.sourceUrl !== undefined) patch.sourceUrl = input.sourceUrl;
+    const merged = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No meeting ${input.meetingId} in ${input.termId}.`);
+      const actualUpdatedAt = asString(serialize(current.data.updatedAt));
+      if (actualUpdatedAt !== input.expectedUpdatedAt) {
+        throw new Error(
+          `Semester review meeting changed since it was read. Re-read get_semester_review_meeting; expected ${input.expectedUpdatedAt || 'none'}, found ${actualUpdatedAt || 'none'}.`
+        );
+      }
+      tx.update(path, patch);
+      return { ...current.data, ...patch };
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'update_semester_review_meeting',
+      action: 'update',
+      targetType: 'semester_review_meeting',
+      targetId: `${input.termId}/${input.meetingId}`,
+      summary: `Edited meeting notes "${asString(merged.title, input.meetingId)}" for ${input.termId}`,
+      changes: Object.fromEntries(
+        Object.keys(patch)
+          .filter((key) => !['updatedAt', 'updatedBy', 'updatedByName'].includes(key))
+          .map((key) => [key, true])
+      ),
+    });
+
+    return json({ ok: true, meeting: semesterMeetingView({ id: input.meetingId, data: merged }, true) });
+  },
+};
+
 // ─── Registration ───────────────────────────────────────────────────────────
 
 export const TOOLS: readonly ToolDef[] = [
@@ -3089,6 +3265,10 @@ export const TOOLS: readonly ToolDef[] = [
   updateCoordinationDoc,
   getSemesterReview,
   updateSemesterReview,
+  listSemesterReviewMeetings,
+  getSemesterReviewMeeting,
+  createSemesterReviewMeeting,
+  updateSemesterReviewMeeting,
 ];
 
 export function createMcpServer(backend: FirestoreBackend, actor = DEFAULT_ACTOR): McpServer {

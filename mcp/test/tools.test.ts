@@ -80,6 +80,107 @@ describe('semester review notes', () => {
   });
 });
 
+describe('semester review meeting notes', () => {
+  it('creates, lists, reads and edits a meeting, and refuses a stale edit', async () => {
+    const backend = new MemoryBackend();
+    const created = await call(backend, 'create_semester_review_meeting', {
+      termId: 'fall-2026',
+      title: 'Team Review Dec 8, 2026 Tue AM',
+      date: '2026-12-08',
+      notes: '## Gemini notes\n- Decided to keep Tuesday meetings',
+      sourceUrl: 'https://docs.google.com/document/d/abc',
+    });
+    expect(created.body.ok).toBe(true);
+    const id = created.body.meeting.id as string;
+    expect(id).toBeTruthy();
+    const stored = await backend.getDoc(`semester_reviews/fall-2026/meetings/${id}`);
+    expect(stored?.data).toMatchObject({
+      title: 'Team Review Dec 8, 2026 Tue AM',
+      date: '2026-12-08',
+      sourceUrl: 'https://docs.google.com/document/d/abc',
+      updatedBy: 'test',
+    });
+    expect(stored?.data.createdAt).toBeDefined();
+
+    const listed = await call(backend, 'list_semester_review_meetings', { termId: 'fall-2026' });
+    expect(listed.body.meetings).toHaveLength(1);
+    expect(listed.body.meetings[0]).toMatchObject({
+      id,
+      title: 'Team Review Dec 8, 2026 Tue AM',
+      date: '2026-12-08',
+      sourceUrl: 'https://docs.google.com/document/d/abc',
+      notesLength: '## Gemini notes\n- Decided to keep Tuesday meetings'.length,
+    });
+    expect(listed.body.meetings[0].notes).toBeUndefined();
+    expect(listed.body.meetings[0].updatedAt).toBeTruthy();
+
+    const read = await call(backend, 'get_semester_review_meeting', { termId: 'fall-2026', meetingId: id });
+    expect(read.body.meeting.notes).toBe('## Gemini notes\n- Decided to keep Tuesday meetings');
+
+    const edited = await call(backend, 'update_semester_review_meeting', {
+      termId: 'fall-2026',
+      meetingId: id,
+      notes: 'Rewritten',
+      expectedUpdatedAt: read.body.meeting.updatedAt,
+    });
+    expect(edited.body.meeting.notes).toBe('Rewritten');
+    expect(edited.body.meeting.title).toBe('Team Review Dec 8, 2026 Tue AM');
+    const after = await backend.getDoc(`semester_reviews/fall-2026/meetings/${id}`);
+    expect(after?.data.notes).toBe('Rewritten');
+    expect(after?.data.createdAt).toEqual(stored?.data.createdAt);
+
+    const log = await audits(backend);
+    expect(log.map((entry) => entry.data.tool)).toEqual(
+      expect.arrayContaining(['create_semester_review_meeting', 'update_semester_review_meeting'])
+    );
+    expect(log.find((entry) => entry.data.tool === 'update_semester_review_meeting')?.data).toMatchObject({
+      actor: 'test',
+      action: 'update',
+      targetType: 'semester_review_meeting',
+      targetId: `fall-2026/${id}`,
+    });
+
+    await expect(
+      call(backend, 'update_semester_review_meeting', {
+        termId: 'fall-2026',
+        meetingId: id,
+        notes: 'Stale write',
+        expectedUpdatedAt: read.body.meeting.updatedAt,
+      })
+    ).rejects.toThrow(/changed since it was read/);
+  });
+
+  it('refuses a second meeting with the same title and date in a term', async () => {
+    const backend = new MemoryBackend();
+    const args = { termId: 'fall-2026', title: 'Team Review Dec 8, 2026 Tue AM', date: '2026-12-08' };
+    await call(backend, 'create_semester_review_meeting', args);
+    await expect(call(backend, 'create_semester_review_meeting', args)).rejects.toThrow(/already exists/);
+    // The same title on another date, or in another term, is a different meeting.
+    await call(backend, 'create_semester_review_meeting', { ...args, date: '2026-12-09' });
+    await call(backend, 'create_semester_review_meeting', { ...args, termId: 'spring-2027' });
+    const listed = await call(backend, 'list_semester_review_meetings', { termId: 'fall-2026' });
+    expect(listed.body.meetings).toHaveLength(2);
+  });
+
+  it('rejects a bad term id and a missing meeting', async () => {
+    const backend = new MemoryBackend();
+    await expect(
+      call(backend, 'create_semester_review_meeting', { termId: 'autumn', title: 'x', date: '2026-12-08' })
+    ).rejects.toThrow();
+    await expect(
+      call(backend, 'get_semester_review_meeting', { termId: 'fall-2026', meetingId: 'nope' })
+    ).rejects.toThrow(/No meeting/);
+    await expect(
+      call(backend, 'update_semester_review_meeting', {
+        termId: 'fall-2026',
+        meetingId: 'nope',
+        notes: 'x',
+        expectedUpdatedAt: '',
+      })
+    ).rejects.toThrow(/No meeting/);
+  });
+});
+
 describe('create_contact', () => {
   it('creates a person with app-shaped fields and an audit entry', async () => {
     const backend = new MemoryBackend();
