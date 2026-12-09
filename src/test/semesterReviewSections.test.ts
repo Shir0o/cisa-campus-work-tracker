@@ -398,6 +398,26 @@ describe('the Campus section (#2143)', () => {
     expect(facts.gospel.met.map((p) => p.id)).toEqual(['bfa-1']);
   });
 
+  it('counts the table sign-up as the first contact, so one follow-up is a second contact (#2186)', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          // Signed up at the table on the day, then reached once afterwards.
+          contact('rush-1', { name: 'Nora Vale', tags: ['Club Rush'], createdAt: '2026-09-29T16:00:00' }),
+          // Signed up, never reached again: no second contact anywhere.
+          contact('rush-2', { name: 'Omar Pike', tags: ['Club Rush'], createdAt: '2026-09-29T17:00:00' }),
+        ],
+        interactions: [touch('rush-1', '2026-10-02', 'u-ft')],
+        oneOffs: [{ id: 'rush-sac', title: 'Club Rush @ SAC', day: '2026-09-29', location: 'SAC' }],
+      }),
+    );
+
+    expect(facts.clubRush[0].second.map((p) => p.id)).toEqual(['rush-1']);
+    // The same person is a second contact in the funnel, and the sign-up alone
+    // is not one: the two Campus numbers now agree.
+    expect(facts.gospel.second.map((p) => p.id)).toEqual(['rush-1']);
+  });
+
   it('writes the campus numbers, gaps and gospel funnel on the frozen page', () => {
     const facts = buildSectionFacts(
       input({
