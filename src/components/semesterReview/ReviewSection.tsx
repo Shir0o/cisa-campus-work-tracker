@@ -1,5 +1,7 @@
 import React from 'react';
 import { Check, X } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { db } from '../../lib/firebase';
 import { useLanguage } from '../LanguageProvider';
 import { saveReviewSection } from '../../lib/data/semesterReview';
@@ -47,6 +49,7 @@ export default function ReviewSection({
   onUnpin,
   onTodoDone,
   foldLast = false,
+  presenting = false,
 }: {
   sectionKey: SectionKey;
   term: Term;
@@ -67,6 +70,8 @@ export default function ReviewSection({
   onTodoDone: TodoDoneAction;
   /** Meeting mode folds last term's notes away until the team opens them. */
   foldLast?: boolean;
+  /** Meeting mode reads the section: no notes editor, pins or to-dos (#2176). */
+  presenting?: boolean;
 }) {
   const { t, language } = useLanguage();
   const title = t(`semester_review.section_${sectionKey}`);
@@ -356,14 +361,16 @@ export default function ReviewSection({
           <ul className="mt-1 space-y-1.5 px-3" data-testid="semester-open-todos">
             {facts.openTodos.map((todo) => (
               <li key={todo.id} className="flex items-start gap-2 text-sm">
-                <button
-                  type="button"
-                  aria-label={fill(t('semester_review.todo_done'), { title: todo.title })}
-                  onClick={() => void markDone(todo)}
-                  className="mt-0.5 shrink-0 rounded-[6px] border border-outline-variant p-1 text-on-surface-variant hover:bg-on-surface/[0.06] print:hidden"
-                >
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                </button>
+                {!presenting && (
+                  <button
+                    type="button"
+                    aria-label={fill(t('semester_review.todo_done'), { title: todo.title })}
+                    onClick={() => void markDone(todo)}
+                    className="mt-0.5 shrink-0 rounded-[6px] border border-outline-variant p-1 text-on-surface-variant hover:bg-on-surface/[0.06] print:hidden"
+                  >
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
                 <span className="min-w-0">
                   <span className="font-medium text-on-surface">{todo.title}</span>
                   {todo.dueDate && (
@@ -654,6 +661,7 @@ export default function ReviewSection({
                   <InsightCard
                     key={insight.id}
                     insight={insight}
+                    canPin={!presenting}
                     pinned={pins.includes(insight.id)}
                     onShow={() => onShowInsight(insight)}
                     onPin={() => void setPin(insight, true)}
@@ -679,28 +687,43 @@ export default function ReviewSection({
                     className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-variant px-2.5 py-1 text-[12px] text-on-surface"
                   >
                     <span className="truncate">{sentence}</span>
-                    <button
-                      type="button"
-                      onClick={() => void setPin(insight, false)}
-                      aria-label={`${t('semester_review.insight_unpin')}: ${sentence}`}
-                      className="shrink-0 rounded-full p-0.5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface print:hidden"
-                    >
-                      <X className="w-3 h-3" aria-hidden="true" />
-                    </button>
+                    {!presenting && (
+                      <button
+                        type="button"
+                        onClick={() => void setPin(insight, false)}
+                        aria-label={`${t('semester_review.insight_unpin')}: ${sentence}`}
+                        className="shrink-0 rounded-full p-0.5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface print:hidden"
+                      >
+                        <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
-          <div className={cn('gap-4', sideBySide && last && 'grid xl:grid-cols-2')}>
-            <SectionNotesEditor
-              value={notes ?? ''}
-              onSave={save}
-              label={title}
-              placeholder={t('semester_review.section_placeholder')}
-              testId={`semester-editor-${sectionKey}`}
-            />
-            {sideBySide && last && (
+          <div className={cn('gap-4', !presenting && sideBySide && last && 'grid xl:grid-cols-2')}>
+            {presenting ? (
+              <div
+                className="bdoc-prose-viewer rounded-[14px] border border-outline-variant bg-background px-3 py-2"
+                data-testid={`semester-notes-${sectionKey}`}
+              >
+                {notes?.trim() ? (
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{notes}</ReactMarkdown>
+                ) : (
+                  <p className="text-on-surface-variant">{t('semester_review.section_notes_none')}</p>
+                )}
+              </div>
+            ) : (
+              <SectionNotesEditor
+                value={notes ?? ''}
+                onSave={save}
+                label={title}
+                placeholder={t('semester_review.section_placeholder')}
+                testId={`semester-editor-${sectionKey}`}
+              />
+            )}
+            {!presenting && sideBySide && last && (
               <div
                 className="rounded-[14px] border border-outline-variant bg-surface-variant p-3 text-[13px]"
                 data-testid={`semester-last-beside-${sectionKey}`}
@@ -745,15 +768,17 @@ export default function ReviewSection({
                 <p className="mt-1 whitespace-pre-line px-1 text-[13px] text-on-surface-variant">{last}</p>
               )}
               <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  aria-pressed={sideBySide}
-                  onClick={() => setSideBySide((on) => !on)}
-                  className="h-8 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
-                >
-                  {t('semester_review.read_side_by_side')}
-                </button>
-                {!notes?.trim() && (
+                {!presenting && (
+                  <button
+                    type="button"
+                    aria-pressed={sideBySide}
+                    onClick={() => setSideBySide((on) => !on)}
+                    className="h-8 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
+                  >
+                    {t('semester_review.read_side_by_side')}
+                  </button>
+                )}
+                {!presenting && !notes?.trim() && (
                   <button
                     type="button"
                     onClick={startFromLast}

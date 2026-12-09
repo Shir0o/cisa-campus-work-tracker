@@ -1625,3 +1625,57 @@ test.describe('Full-timer journey — semester review Community saints (#2149)',
     await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
   });
 });
+
+/**
+ * #2176: meeting mode reads the section, it does not edit it. Present shows the
+ * notes as Markdown in the meeting's larger type, with no notes editor, no pin
+ * controls and nothing to tick done.
+ */
+test.describe('Full-timer journey — semester review Present mode (#2176)', () => {
+  const TERM = (() => {
+    const now = new Date();
+    const month = now.getUTCMonth() + 1;
+    const year = now.getUTCFullYear();
+    return month >= 8 ? `fall-${year}` : `spring-${year}`;
+  })();
+  const NOTE = 'The team **grew** this term.';
+
+  async function seedPresentNotes() {
+    if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
+    await adminFS().doc(`semester_reviews/${TERM}/sections/campus`).set({
+      notes: NOTE,
+      pins: [],
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'e2e-seed',
+    });
+  }
+
+  test('Present reads the notes as Markdown, with no editor or pin controls (#2176)', async ({ page }) => {
+    await seedPresentNotes();
+    await signInAs(page, 'fulltimer');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+
+    // The page itself edits Campus: the notes box and its insight pins are there.
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Campus/ }).click();
+    await expect(page.getByTestId('semester-editor-campus')).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Present', exact: true }).click();
+    const present = page.getByTestId('semester-present');
+    await expect(present).toBeVisible();
+
+    // The note is rendered Markdown on the wall; nothing there takes a keystroke.
+    const notes = present.getByTestId('semester-notes-campus');
+    await expect(notes).toContainText('grew this term');
+    await expect(notes.locator('strong')).toHaveText('grew');
+    await expect(present.getByTestId('semester-editor-campus')).toHaveCount(0);
+    await expect(present.getByRole('button', { name: /^Pin to notes/ })).toHaveCount(0);
+    await expect(present.getByRole('button', { name: /^Unpin/ })).toHaveCount(0);
+
+    // The meeting still steps, and the next section is read the same way.
+    await present.getByRole('button', { name: 'Next' }).click();
+    await expect(present.getByRole('heading', { name: 'Trainees' })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
+  });
+});

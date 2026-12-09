@@ -604,8 +604,9 @@ export default function SemesterReview() {
   );
 
   // The doc's other sections, each with its numbers, insights and team notes.
-  // Meeting mode folds last term's notes away until the team opens them.
-  const section = (key: SectionKey, foldLast = false) =>
+  // Meeting mode folds last term's notes away until the team opens them, and
+  // reads the section: no editors, pins or to-dos on the wall (#2176).
+  const section = (key: SectionKey, foldLast = false, presenting = false) =>
     review && facts ? (
       <ReviewSection
         key={key}
@@ -624,6 +625,7 @@ export default function SemesterReview() {
         onUnpin={unpinInsight}
         onTodoDone={completeTodo}
         foldLast={foldLast}
+        presenting={presenting}
       />
     ) : null;
 
@@ -724,7 +726,7 @@ export default function SemesterReview() {
                 <InsightCard
                   key={insight.id}
                   insight={insight}
-                  canPin={Boolean(key)}
+                  canPin={!presenting && Boolean(key)}
                   pinned={key ? isPinned(sectionDoc(key).pins, insight.id) : false}
                   onShow={() => showInsight(insight)}
                   onPin={() => void pinInsight(insight).catch(() => undefined)}
@@ -776,16 +778,18 @@ export default function SemesterReview() {
             {fill(t('semester_review.students_summary'), { n: visibleStudentCount, written: visibleWrittenCount })}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="h-9 px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
-        >
-          <Plus className="w-4 h-4" />
-          {t('semester_review.add_student')}
-        </button>
+        {!presenting && (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="h-9 px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
+          >
+            <Plus className="w-4 h-4" />
+            {t('semester_review.add_student')}
+          </button>
+        )}
       </div>
-      {adminLabels.length > 0 && (
+      {adminLabels.length > 0 && !presenting && (
         <div
           className="mb-4 flex flex-wrap items-center gap-2"
           role="group"
@@ -814,7 +818,7 @@ export default function SemesterReview() {
           )}
         </div>
       )}
-      {adding && (
+      {adding && !presenting && (
         <AddStudent
           contacts={(data?.contacts ?? []).filter((c) => !ypGradeOf(c))}
           listed={listedIds}
@@ -847,6 +851,7 @@ export default function SemesterReview() {
         onRemove={(contactId) => removeStudent(contactId)}
         moveTargets={moveTargets}
         onMove={(contactId, targetUid) => moveStudent(contactId, targetUid)}
+        presenting={presenting}
       />
     </section>
   );
@@ -883,6 +888,7 @@ export default function SemesterReview() {
         term={term}
         by={by}
         historyOf={historyOf}
+        presenting={presenting}
       />
     </section>
   );
@@ -904,6 +910,7 @@ export default function SemesterReview() {
           people={review?.removed ?? []}
           action={t('semester_review.put_back')}
           onAction={putBack}
+          presenting={presenting}
         />
         <PeopleAside
           title={fill(t('semester_review.others_title'), { n: review?.servedByOthers.length ?? 0 })}
@@ -911,6 +918,7 @@ export default function SemesterReview() {
           people={review?.servedByOthers ?? []}
           action={t('semester_review.add')}
           onAction={addStudent}
+          presenting={presenting}
         />
       </div>
     </section>
@@ -970,7 +978,7 @@ export default function SemesterReview() {
           ? ypBody
           : presentAt === 'notOnList'
             ? notOnListBody
-            : section(presentAt, true);
+            : section(presentAt, true, true);
 
   return (
     <div
@@ -1223,8 +1231,13 @@ export default function SemesterReview() {
               );
             })}
           </nav>
-          {/* One section at a time, in the meeting's larger type. */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-lg leading-relaxed sm:px-8 [&_h2]:text-3xl [&_h3]:text-xl">
+          {/* One section at a time, in the meeting's larger type. The sections
+              size their own text, so `data-present` scales those utilities
+              (see index.css) rather than a wrapper class they override. */}
+          <div
+            data-present="true"
+            className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-lg leading-relaxed sm:px-8 [&_h2]:text-3xl [&_h3]:text-xl"
+          >
             {presentBody}
           </div>
           <footer className="flex items-center justify-between gap-2 border-t border-outline-variant px-3 py-2 sm:px-4">
@@ -1582,6 +1595,7 @@ function PeopleGroups({
   onRemove,
   moveTargets,
   onMove,
+  presenting = false,
 }: {
   groups: { key: string; label: string; rows: StudentRow[] }[];
   foldPrefix: string;
@@ -1595,6 +1609,8 @@ function PeopleGroups({
   onRemove?: (contactId: string) => void;
   moveTargets?: { uid: string; name: string }[];
   onMove?: (contactId: string, targetUid: string) => unknown;
+  /** Meeting mode reads the cards; it does not edit, move or remove people. */
+  presenting?: boolean;
 }) {
   const { t } = useLanguage();
   return (
@@ -1645,6 +1661,7 @@ function PeopleGroups({
                     onRemove={onRemove ? () => onRemove(row.id) : undefined}
                     moveTargets={moveTargets}
                     onMove={onMove ? (targetUid) => onMove(row.id, targetUid) : undefined}
+                    presenting={presenting}
                   />
                 ))}
               </ul>
@@ -1679,6 +1696,7 @@ function StudentCard({
   onRemove,
   moveTargets,
   onMove,
+  presenting = false,
 }: {
   row: StudentRow;
   note: ReviewNote | undefined;
@@ -1690,6 +1708,8 @@ function StudentCard({
   onRemove?: () => void;
   moveTargets?: { uid: string; name: string }[];
   onMove?: MoveHandler;
+  /** Meeting mode reads the card; its notes are text, not boxes (#2176). */
+  presenting?: boolean;
 }) {
   const { t, language } = useLanguage();
   // An unsaved edit; null shows the saved note, so a teammate's save comes in
@@ -1762,6 +1782,18 @@ function StudentCard({
     </label>
   );
 
+  // Meeting mode reads what the team wrote; an empty field is no line at all.
+  const readField = (key: keyof ReviewNote, label: string) => {
+    const value = (shown[key] ?? '').trim();
+    if (!value) return null;
+    return (
+      <p className="whitespace-pre-line">
+        <span className="text-xs font-medium text-on-surface-variant">{label}: </span>
+        <span className="text-on-surface">{value}</span>
+      </p>
+    );
+  };
+
   return (
     <li className="rounded-[20px] border border-outline-variant bg-background p-4 my-1 break-inside-avoid" data-testid="semester-student">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -1786,7 +1818,7 @@ function StudentCard({
             {t('semester_review.added_by_hand')}
           </span>
         )}
-        {onRemove && onMove && (
+        {onRemove && onMove && !presenting && (
           <div className="ml-auto flex items-center gap-2 print:hidden">
             <MenuSelect
               value=""
@@ -1810,7 +1842,7 @@ function StudentCard({
         )}
       </div>
       <p className="text-[13px] text-on-surface-variant mt-1">{facts.join(' · ')}</p>
-      {confirmRemove && (
+      {confirmRemove && !presenting && (
         <div
           className="mt-2 flex flex-wrap items-center gap-2 rounded-[12px] bg-surface-variant px-3 py-2 print:hidden"
           role="alertdialog"
@@ -1848,28 +1880,39 @@ function StudentCard({
 
       <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
         <div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {field('howItWent', t('semester_review.how_it_went'), t('semester_review.how_it_went_placeholder'))}
-            {field('burden', t('semester_review.burden'), t('semester_review.burden_placeholder'))}
-          </div>
-          <div className="mt-3">
-            {field('notes', t('semester_review.notes'), t('semester_review.notes_placeholder'))}
-          </div>
-          <div className="mt-3">
-            {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
-          </div>
-          <p
-            className={cn('text-[11px] mt-1 print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
-            role="status"
-          >
-            {state === 'saving'
-              ? t('semester_review.saving')
-              : state === 'saved'
-                ? t('semester_review.saved')
-                : state === 'failed'
-                  ? t('semester_review.save_failed')
-                  : t('semester_review.saved_on_blur')}
-          </p>
+          {presenting ? (
+            <div className="space-y-1.5">
+              {readField('howItWent', t('semester_review.how_it_went'))}
+              {readField('burden', t('semester_review.burden'))}
+              {readField('notes', t('semester_review.notes'))}
+              {readField('teamNotes', t('semester_review.team_notes'))}
+            </div>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {field('howItWent', t('semester_review.how_it_went'), t('semester_review.how_it_went_placeholder'))}
+                {field('burden', t('semester_review.burden'), t('semester_review.burden_placeholder'))}
+              </div>
+              <div className="mt-3">
+                {field('notes', t('semester_review.notes'), t('semester_review.notes_placeholder'))}
+              </div>
+              <div className="mt-3">
+                {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
+              </div>
+              <p
+                className={cn('text-[11px] mt-1 print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
+                role="status"
+              >
+                {state === 'saving'
+                  ? t('semester_review.saving')
+                  : state === 'saved'
+                    ? t('semester_review.saved')
+                    : state === 'failed'
+                      ? t('semester_review.save_failed')
+                      : t('semester_review.saved_on_blur')}
+              </p>
+            </>
+          )}
         </div>
         <StudentHistory history={history} term={term} />
       </div>
@@ -2004,12 +2047,15 @@ function PeopleAside({
   people,
   action,
   onAction,
+  presenting = false,
 }: {
   title: string;
   sub?: string;
   people: { id: string; name: string }[];
   action: string;
   onAction: (contactId: string) => void;
+  /** Meeting mode reads the names; it does not put people back or add them. */
+  presenting?: boolean;
 }) {
   const { t } = useLanguage();
   return (
@@ -2025,13 +2071,15 @@ function PeopleAside({
               <Link to={`/people/${person.id}`} className="text-sm text-on-surface hover:underline">
                 {person.name}
               </Link>
-              <button
-                type="button"
-                onClick={() => onAction(person.id)}
-                className="h-8 px-3 rounded-[10px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
-              >
-                {action}
-              </button>
+              {!presenting && (
+                <button
+                  type="button"
+                  onClick={() => onAction(person.id)}
+                  className="h-8 px-3 rounded-[10px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
+                >
+                  {action}
+                </button>
+              )}
             </li>
           ))}
         </ul>
