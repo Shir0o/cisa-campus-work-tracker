@@ -1180,7 +1180,7 @@ describe('insight cards and live chips (#2140)', () => {
       `semester-insight-${TREND_ID}`,
       'semester-insight-dropOff:campus:came',
     ]);
-    expect(within(cards[1]).getByText('Of 6 met this semester, 2 came to a meeting.')).toBeInTheDocument();
+    expect(within(cards[1]).getByText('Of 5 who had a second contact, 2 came to a meeting.')).toBeInTheDocument();
 
     fireEvent.click(within(campusCard(TREND_ID)).getByRole('button', { name: 'See the meetings' }));
     const detail = await screen.findByTestId('semester-detail');
@@ -1251,7 +1251,7 @@ describe('pinned chips: order, full text, and where they landed (#2177)', () => 
   const TREND_ID = 'trend:campus:Bible Study';
   const trendSentence = 'Bible Study attendance fell from 8 to 2 after midterms.';
   const FUNNEL_ID = 'dropOff:campus:came';
-  const funnelSentence = 'Of 6 met this semester, 2 came to a meeting.';
+  const funnelSentence = 'Of 5 who had a second contact, 2 came to a meeting.';
 
   beforeEach(() => {
     for (const key of Object.keys(sectionStore)) delete sectionStore[key];

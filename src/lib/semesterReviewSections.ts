@@ -1225,26 +1225,30 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
   }
 
   // Drop-off: the gospel funnel — met, a second contact, a counted meeting,
-  // then regular — and only the step that lost the most, so the three
-  // near-duplicates stop crowding the page (#2143, #2171).
+  // then regular — and only the step that lost the most, so the page names
+  // where people actually fell away rather than the narrowest stage (#2143,
+  // #2171, #2185).
   const met = facts.gospel.met;
   if (met.length >= MIN_FUNNEL_PEOPLE) {
-    const stages = [
-      ['second', facts.gospel.second],
-      ['came', facts.gospel.came],
-      ['regular', facts.gospel.regular],
+    const steps = [
+      { stage: 'second', from: facts.gospel.met, to: facts.gospel.second },
+      { stage: 'came', from: facts.gospel.second, to: facts.gospel.came },
+      { stage: 'regular', from: facts.gospel.came, to: facts.gospel.regular },
     ] as const;
-    const [stage, rows] = stages.reduce((worst, step) => (step[1].length >= worst[1].length ? worst : step));
-    if (rows.length < met.length) {
+    const worst = steps.reduce((a, b) =>
+      b.from.length - b.to.length > a.from.length - a.to.length ? b : a,
+    );
+    const lost = worst.from.length - worst.to.length;
+    if (lost > 0) {
       found.push({
-        id: `dropOff:campus:${stage}`,
+        id: `dropOff:campus:${worst.stage}`,
         section: 'campus',
         kind: 'dropOff',
-        key: `semester_review.insight_dropoff_${stage}`,
-        values: { met: met.length, n: rows.length },
-        evidence: rows.map((p) => p.id),
-        size: met.length - rows.length,
-        score: (met.length - rows.length) / met.length,
+        key: `semester_review.insight_dropoff_${worst.stage}`,
+        values: { from: worst.from.length, n: worst.to.length },
+        evidence: worst.to.map((p) => p.id),
+        size: lost,
+        score: relativeChange(lost, worst.from.length),
       });
     }
   }
