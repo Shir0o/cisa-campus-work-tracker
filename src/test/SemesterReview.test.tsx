@@ -443,12 +443,21 @@ describe('Semester review page', () => {
     openSection('Community saints');
     const facts = await screen.findByTestId('semester-facts-community');
     // A visit to Ruth, with who went; Eden was not visited.
-    expect(within(facts).getByText('1 visits to 1 saints this semester')).toBeInTheDocument();
+    // The counts are tiles: a number over its label.
+    expect(within(facts).getByText('visits')).toBeInTheDocument();
+    expect(within(facts).getByRole('button', { name: '1 visits to 1 saints this semester' })).toHaveTextContent(
+      '1saints visited',
+    );
     expect(within(facts).getByText('by Kevin')).toBeInTheDocument();
-    expect(within(facts).getByText('1 saints not visited this semester')).toBeInTheDocument();
-    // Ruth's burden and its answer read in the facts column.
-    expect(within(facts).getByText('Ruth Bell: Recover from surgery')).toBeInTheDocument();
-    expect(within(facts).getByText('Healed')).toBeInTheDocument();
+    expect(within(facts).getByRole('button', { name: '1 saints not visited this semester' })).toHaveTextContent(
+      '1not visited',
+    );
+    // Ruth's burden and its answer read as a card in the facts column.
+    const prayer = within(facts).getByTestId('semester-community-prayers');
+    expect(prayer).toHaveTextContent('Ruth Bell');
+    expect(prayer).toHaveTextContent('Answered');
+    expect(within(prayer).getByText('Recover from surgery')).toBeInTheDocument();
+    expect(within(prayer).getByText('Healed')).toBeInTheDocument();
 
     // The saints not visited open as their own list, without the one visited.
     fireEvent.click(within(facts).getByRole('button', { name: '1 saints not visited this semester' }));
@@ -818,7 +827,9 @@ describe('Semester review page', () => {
     openSection('Campus');
     expect(screen.getByTestId('semester-section-campus')).toHaveTextContent('Singing grew');
 
-    const box = screen.getByTestId('semester-editor-campus');
+    // Notes written before sub-sections read as one untitled sub-section.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Notes' }));
+    const box = screen.getByTestId('semester-notes-editor-campus');
     fireEvent.change(box, { target: { value: '- **Gospel night** grew' } });
     fireEvent.blur(box);
     await waitFor(() =>
@@ -853,7 +864,9 @@ describe('Semester review page', () => {
     expect(facts).toHaveTextContent('College meeting (Fullerton): no attendance taken this semester.');
     // The gospel follow-through counts Outreach people and non-church-life cohort members.
     const funnel = within(facts).getByTestId('semester-gospel-funnel');
-    expect(funnel).toHaveTextContent('2 met on the gospel');
+    expect(funnel).toHaveTextContent('Met on the gospel');
+    expect(within(funnel).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(funnel).getByRole('button', { name: '2 met on the gospel' })).toHaveTextContent('2');
     fireEvent.click(within(funnel).getByRole('button', { name: '2 met on the gospel' }));
     const detail = await screen.findByTestId('semester-detail');
     expect(detail).toHaveTextContent('Sam Rivera');
@@ -893,12 +906,14 @@ describe('Semester review page', () => {
     const matrix = within(facts).getByTestId('semester-trainee-pairs');
     // One row per pair and one column per step, so pairs compare down a
     // column (#2175).
-    for (const name of ['Pair', 'First Contact', 'Second Contact', 'Not on a step']) {
-      expect(within(matrix).getByRole('columnheader', { name })).toBeInTheDocument();
+    // One card per pair, a step tile for every step on every card, so the
+    // pairs compare step by step (#2175).
+    for (const name of ['First Contact', 'Second Contact', 'Not on a step']) {
+      expect(within(matrix).getByText(name)).toBeInTheDocument();
     }
     expect(within(matrix).getAllByTestId('semester-trainee-pair')).toHaveLength(1);
     const pair = within(matrix).getByTestId('semester-trainee-pair');
-    expect(pair).toHaveTextContent('Trina & Quinn');
+    expect(within(pair).getByRole('heading', { name: 'Trina & Quinn' })).toBeInTheDocument();
     expect(pair).toHaveTextContent('1 people founded · 1 contacts');
 
     // A stage cell opens exactly its people.
@@ -906,9 +921,9 @@ describe('Semester review page', () => {
     expect(await screen.findByTestId('semester-detail')).toHaveTextContent('Pair Fay');
 
     const weekly = within(facts).getByTestId('semester-trainee-weekly');
-    expect(weekly).toHaveTextContent('1 contacts logged by Trainees');
-    expect(weekly).toHaveTextContent('1 new people added');
-    expect(weekly).toHaveTextContent('0 added and never followed up');
+    expect(weekly).toHaveTextContent('1contacts logged');
+    expect(weekly).toHaveTextContent('1new people added');
+    expect(weekly).toHaveTextContent('0added, never followed up');
 
     reviewDataset = baseDataset;
     partnerPairings = [];
@@ -1017,33 +1032,164 @@ describe('Semester review page', () => {
     expect(within(misc).getAllByTestId('semester-oneoff-row')).toHaveLength(12);
   });
 
-  it('offers last term\'s notes beside the editor in Coordination, and omits Read side by side in Miscellaneous', async () => {
-    sectionStore[lastKey] = { ...defaultSections(lastKey), coordination: notesOf('Last term agenda') };
+  it('shows last term\'s notes in a tab beside the facts, as sub-sections to copy from', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
     openSection('Miscellaneous');
-    const lastMisc = screen.getByTestId('semester-last-misc');
-    expect(lastMisc).toHaveTextContent('Spring trip and newsletter');
-    expect(within(lastMisc).queryByRole('button', { name: 'Read side by side' })).toBeNull();
+    const pane = screen.getByTestId('semester-section-misc');
+    const tabs = within(pane).getByRole('tablist');
+    const factsTab = within(tabs).getByRole('tab', { name: 'What the app knows' });
+    const lastTab = within(tabs).getByRole('tab', { name: `${termLabel(lastTerm)} notes · 1` });
+    // The facts lead; last term's notes wait behind their tab.
+    expect(factsTab).toHaveAttribute('aria-selected', 'true');
+    expect(within(pane).getByRole('tabpanel')).toContainElement(screen.getByTestId('semester-facts-misc'));
+    fireEvent.click(lastTab);
+    expect(lastTab).toHaveAttribute('aria-selected', 'true');
+    const last = screen.getByTestId('semester-last-misc');
+    expect(within(pane).getByRole('tabpanel')).toContainElement(last);
+    // Legacy notes with no headings read as one sub-section.
+    expect(last).toHaveTextContent('Spring trip and newsletter');
+    expect(within(last).getByText('Notes')).toBeInTheDocument();
 
-    fireEvent.click(within(lastMisc).getByRole('button', { name: 'Start from these' }));
+    fireEvent.click(within(last).getByRole('button', { name: `Start a ${termLabel(nowTerm)} section from this` }));
     await waitFor(() =>
       expect(saveReviewSection).toHaveBeenCalledWith(
         {},
-        expect.any(String),
+        nowKey,
         'misc',
-        { notes: 'Spring trip and newsletter', pins: [] },
+        { notes: '## Notes\n\nSpring trip and newsletter', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    // Copied once: the card now says it is in this term.
+    expect(within(last).getByText(`In ${termLabel(nowTerm)} ✓`)).toBeInTheDocument();
+    expect(within(last).queryByRole('button', { name: /^Start a/ })).toBeNull();
+  });
+
+  it('shows no tabs when last term has no notes for the section', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Coordination');
+    const pane = screen.getByTestId('semester-section-coordination');
+    expect(within(pane).queryByRole('tablist')).toBeNull();
+    expect(screen.getByTestId('semester-facts-coordination')).toBeVisible();
+  });
+
+  it('copies every last-term sub-section not already in this term (facts-first section)', async () => {
+    sectionStore[nowKey] = { campus: notesOf('## lunch\n\nPatio') };
+    sectionStore[lastKey] = { campus: notesOf('## Lunch\n\nLibrary room\n\n## Bible study\n\nThursday') };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    const last = screen.getByTestId('semester-last-campus');
+    // Campus leads with its facts, so the side column holds only last term's cards.
+    expect(last.closest('aside')).not.toBeNull();
+    expect(within(screen.getByTestId('semester-section-campus')).queryByRole('tablist')).toBeNull();
+    expect(within(last).getByText(`In ${termLabel(nowTerm)} ✓`)).toBeInTheDocument();
+
+    fireEvent.click(within(last).getByRole('button', { name: 'Copy all' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenCalledWith(
+        {},
+        nowKey,
+        'campus',
+        { notes: '## lunch\n\nPatio\n\n## Bible study\n\nThursday', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    expect(within(last).getAllByText(`In ${termLabel(nowTerm)} ✓`)).toHaveLength(2);
+  });
+
+  it('adds a sub-section, with a default title when left blank', async () => {
+    sectionStore[nowKey] = { coordination: notesOf('## Lunch\n\nPatio') };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Coordination');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add section' }));
+    const title = screen.getByLabelText('Section title');
+    expect(title).toHaveFocus();
+    fireEvent.change(title, { target: { value: 'Club Rush' } });
+    fireEvent.blur(title);
+    const body = screen.getByTestId('semester-notes-editor-coordination');
+    fireEvent.change(body, { target: { value: 'Split the list' } });
+    fireEvent.blur(body);
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Lunch\n\nPatio\n\n## Club Rush\n\nSplit the list', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('heading', { name: 'Club Rush' })).toBeInTheDocument();
+
+    // The dashed button at the bottom adds one too; a blank title gets a default.
+    fireEvent.click(screen.getByRole('button', { name: '+ Add a section' }));
+    const more = screen.getByTestId('semester-notes-editor-coordination');
+    fireEvent.change(more, { target: { value: 'More' } });
+    fireEvent.blur(more);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Lunch\n\nPatio\n\n## Club Rush\n\nSplit the list\n\n## Untitled section\n\nMore', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+  });
+
+  it('edits a sub-section\'s title, and deletes one with undo', async () => {
+    sectionStore[nowKey] = { coordination: notesOf('## Lunch\n\nPatio\n\n## Gospel\n\nTwo new') };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Coordination');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Lunch' }));
+    fireEvent.change(screen.getByLabelText('Section title'), { target: { value: 'Lunch fellowship' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Lunch fellowship\n\nPatio\n\n## Gospel\n\nTwo new', pins: [] },
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
 
-    openSection('Coordination');
-    const lastCoord = screen.getByTestId('semester-last-coordination');
-    const sideBySide = within(lastCoord).getByRole('button', { name: 'Read side by side' });
-    fireEvent.click(sideBySide);
-    expect(sideBySide).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('semester-last-beside-coordination')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Lunch fellowship' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Gospel\n\nTwo new', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    const pane = screen.getByTestId('semester-section-coordination');
+    const status = within(pane).getByRole('status');
+    expect(status).toHaveTextContent('Deleted “Lunch fellowship”.');
+    expect(screen.queryByRole('heading', { name: 'Lunch fellowship' })).toBeNull();
+
+    fireEvent.click(within(status).getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenLastCalledWith(
+        {},
+        nowKey,
+        'coordination',
+        { notes: '## Lunch fellowship\n\nPatio\n\n## Gospel\n\nTwo new', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    expect(within(pane).queryByRole('status')).toBeNull();
   });
 
   it("compares a section with last term's notes, copies a block across and goes back", async () => {
@@ -1051,6 +1197,7 @@ describe('Semester review page', () => {
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
     openSection('Miscellaneous');
+    fireEvent.click(screen.getByRole('tab', { name: `${termLabel(lastTerm)} notes · 1` }));
     fireEvent.click(within(screen.getByTestId('semester-last-misc')).getByRole('button', { name: 'Compare' }));
 
     const compare = screen.getByTestId('semester-compare');
@@ -1175,7 +1322,8 @@ describe('Semester review page', () => {
     expect(last).toBeInstanceOf(HTMLDetailsElement);
     expect(last).not.toHaveAttribute('open');
     // The meeting reads; it does not start this term from last term's notes.
-    expect(within(last).queryByRole('button', { name: 'Start from these' })).toBeNull();
+    expect(within(last).queryByRole('button', { name: /^Start a/ })).toBeNull();
+    expect(within(last).queryByRole('button', { name: 'Copy all' })).toBeNull();
   });
 
   it('meeting mode is read-only: the notes render as Markdown, with no editor or pin actions (#2176)', async () => {
@@ -1602,7 +1750,9 @@ describe('Club Rush report (#2144)', () => {
     openSection('Campus');
     const facts = screen.getByTestId('semester-facts-campus');
     const block = await screen.findByTestId('semester-club-rush');
-    expect(block).toHaveTextContent('3 signed up, 1 contacted again, 1 came to an event');
+    expect(block).toHaveTextContent('3signed up');
+    expect(block).toHaveTextContent('1contacted again');
+    expect(block).toHaveTextContent('1came to an event');
     expect(block).toHaveTextContent('table: Kevin');
     // The one-off that hosted the table is not a regular campus event.
     expect(within(facts).queryByText(/^Club Rush: held/)).toBeNull();
@@ -1649,13 +1799,22 @@ describe('Church life small groups (#2147)', () => {
     openSection('Church life');
     const facts = screen.getByTestId('semester-facts-churchLife');
     const group = await within(facts).findByTestId('semester-small-group');
-    expect(group).toHaveTextContent('Friday Small Group A: 2 Fridays · 2 students');
-    expect(group).toHaveTextContent('Sam Rivera: 2 of 2');
-    expect(group).toHaveTextContent('Ola Penn: 1 of 2');
+    expect(group).toHaveTextContent('Friday Small Group A');
+    expect(group).toHaveTextContent('2 Fridays · 2 students');
+    // One attendance row per student, with their number beside the bar.
+    const students = within(group).getAllByRole('listitem');
+    expect(students.find((li) => li.textContent?.includes('Sam Rivera'))).toHaveTextContent('Sam Rivera2 of 2');
+    expect(students.find((li) => li.textContent?.includes('Ola Penn'))).toHaveTextContent('Ola Penn1 of 2');
+    // The group opens its meetings.
+    expect(within(group).getByRole('button', { name: 'Friday Small Group A: 2 Fridays · 2 students' })).toBeInTheDocument();
     // The service is not one of the numbers.
     expect(within(facts).queryByText(/Lord's Day Service/)).toBeNull();
-    expect(within(facts).getByText('1 students on the list in no small group')).toBeInTheDocument();
-    expect(within(facts).getByText('1 joined the church life this semester')).toBeInTheDocument();
+    expect(within(facts).getByRole('button', { name: '1 students on the list in no small group' })).toHaveTextContent(
+      '1in no small group',
+    );
+    expect(within(facts).getByRole('button', { name: '1 joined the church life this semester' })).toHaveTextContent(
+      '1joined this semester',
+    );
 
     // Each count opens the people behind it.
     fireEvent.click(within(facts).getByRole('button', { name: '1 students on the list in no small group' }));

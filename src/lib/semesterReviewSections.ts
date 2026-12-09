@@ -14,6 +14,7 @@ import { buildToAsk, type ToAskLine, type ToAskThreadMessage } from '../../packa
 import { reachByContact } from '../../packages/core/src/reach';
 import { parseMs } from '../../packages/core/src/myday';
 import { groupVisits } from './visitLog';
+import { demoteHeadings } from './notesSections';
 import {
   contactKind,
   dayOf,
@@ -1625,8 +1626,9 @@ export function sectionMarkdown(
     for (const sentence of pinned) add(sentence);
     lines.push('');
   }
+  // The notes' own `## ` sub-sections nest under the section's heading.
   const text = notes?.trim();
-  if (text) lines.push(text, '');
+  if (text) lines.push(demoteHeadings(text), '');
   return lines;
 }
 

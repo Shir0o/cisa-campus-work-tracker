@@ -1346,7 +1346,9 @@ test.describe('Full-timer journey — semester review Club Rush (#2144)', () => 
     const facts = page.getByTestId('semester-facts-campus');
     const rush = facts.getByTestId('semester-club-rush');
     // Four signed up at the table, two were called again, one came to the study.
-    await expect(rush).toContainText('4 signed up, 2 contacted again, 1 came to an event', { timeout: 15_000 });
+    await expect(rush).toContainText(/4\s*signed up/, { timeout: 15_000 });
+    await expect(rush).toContainText(/2\s*contacted again/);
+    await expect(rush).toContainText(/1\s*came to an event/);
     await expect(rush).toContainText('table: Kevin, Tony');
     // One table, with the day-after sign-up still counted as its own.
     await expect(rush.getByRole('listitem')).toHaveCount(1);
@@ -1442,9 +1444,9 @@ test.describe('Full-timer journey — semester review Trainees (#2145)', () => {
 
     // The weekly checks moved out of Coordination onto the Trainees facts.
     const weekly = facts.getByTestId('semester-trainee-weekly');
-    await expect(weekly).toContainText(/\d+ contacts logged by Trainees/);
-    await expect(weekly).toContainText(/\d+ new people added/);
-    await expect(weekly).toContainText(/\d+ added and never followed up/);
+    await expect(weekly).toContainText(/\d+\s*contacts logged/);
+    await expect(weekly).toContainText(/\d+\s*new people added/);
+    await expect(weekly).toContainText(/\d+\s*added, never followed up/);
     await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
 
     // Negative: the review is Full-timers only.
@@ -1607,10 +1609,12 @@ test.describe('Full-timer journey — semester review Community saints (#2149)',
 
     await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Community saints/ }).click();
     const facts = page.getByTestId('semester-facts-community');
-    await expect(facts.getByText('1 visits to 1 saints this semester')).toBeVisible({ timeout: 15_000 });
+    await expect(facts.getByRole('button', { name: '1 visits to 1 saints this semester' })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(facts.getByText(`by ${DEFAULT_CREDENTIALS.fulltimer.label}`)).toBeVisible();
-    await expect(facts.getByText('1 saints not visited this semester')).toBeVisible();
-    await expect(facts.getByText('Comm Ruth: Recover from surgery')).toBeVisible();
+    await expect(facts.getByRole('button', { name: '1 saints not visited this semester' })).toBeVisible();
+    await expect(facts.getByText('Recover from surgery')).toBeVisible();
     await expect(facts.getByText('Healed')).toBeVisible();
 
     // The saints not visited open as their own list, without the one visited.

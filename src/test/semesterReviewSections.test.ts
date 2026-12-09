@@ -571,6 +571,13 @@ describe('the Board page', () => {
       '',
     ]);
     expect(sectionMarkdown('misc', facts, undefined, t)).toEqual(['## Miscellaneous', '']);
+    // The notes' own sub-sections nest under the section's heading.
+    expect(sectionMarkdown('misc', facts, 'Lead\n\n## Trip\n\n### Day 1\n\n```\n## code\n```', t)).toEqual([
+      '## Miscellaneous',
+      '',
+      'Lead\n\n### Trip\n\n#### Day 1\n\n```\n## code\n```',
+      '',
+    ]);
     expect(sectionMarkdown('community', facts, undefined, t)).toContain('- Casey Hollow: 1 contacts (by Morgan)');
     expect(sectionMarkdown('trainees', facts, undefined, t)).toContain('- Rowan: 1 contacts with 1 people, 1 of them students');
   });
