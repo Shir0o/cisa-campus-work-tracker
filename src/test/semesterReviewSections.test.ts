@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildSemesterReview, type ReviewInput } from '../lib/semesterReview';
 import {
+  allInsights,
   buildInsights,
   buildSectionFacts,
   fullReviewMarkdown,
@@ -11,6 +12,7 @@ import {
   type Insight,
   type SectionInput,
 } from '../lib/semesterReviewSections';
+import { pinnedSentences } from '../lib/semesterReviewInsights';
 import en from '../locales/en.json';
 import type { Contact, Gathering, Interaction, PrayerRecord, Rhythm, Stage } from '../types';
 
@@ -906,6 +908,61 @@ describe('buildInsights', () => {
     const counts = new Map<string, number>();
     for (const i of all) counts.set(i.section, (counts.get(i.section) ?? 0) + 1);
     expect([...counts.values()].every((n) => n <= 3)).toBe(true);
+  });
+});
+
+describe('a pin outlives its place in the top three (#2169)', () => {
+  // Four campus meetings whose averages this term beat the spring by 4, 3, 2
+  // and 1, so the ranking is unambiguous and the section caps at three.
+  const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
+  const last = buildSectionFacts(
+    input({
+      window: SPRING,
+      term: 'Spring 2026',
+      gatherings: [
+        meeting('s1', 'Bible Study', '2026-02-03', ids('s', 8)),
+        meeting('s2', 'Singing', '2026-02-04', ids('s', 8)),
+        meeting('s3', 'Gospel', '2026-02-05', ids('s', 8)),
+        meeting('s4', 'College Meeting', '2026-02-06', ids('s', 8)),
+      ],
+    }),
+  );
+  const facts = buildSectionFacts(
+    input({
+      term: 'Fall 2026',
+      gatherings: [
+        meeting('f1', 'Bible Study', '2026-09-01', ids('f', 12)),
+        meeting('f2', 'Singing', '2026-09-02', ids('f', 11)),
+        meeting('f3', 'Gospel', '2026-09-03', ids('f', 10)),
+        meeting('f4', 'College Meeting', '2026-09-04', ids('f', 9)),
+      ],
+    }),
+  );
+  const pinned = 'change:campus:College Meeting';
+  const sentence = 'College Meeting averaged 9 a meeting, up from 8 in Spring 2026.';
+
+  it('keeps the sentence of a pin that ranks fourth in its section', () => {
+    expect(allInsights(facts, last).map((i) => i.id)).toContain(pinned);
+    expect(buildInsights(facts, last).map((i) => i.id)).not.toContain(pinned);
+    expect(pinnedSentences([pinned], allInsights(facts, last), t)).toEqual([sentence]);
+  });
+
+  it('writes that pin into the frozen Board page', () => {
+    const review = buildSemesterReview({
+      term: { season: 'fall', year: 2026 },
+      asOf: '2026-12-07',
+      contacts: [contact('stu-a', { name: 'Avery Stone', isStudent: true, tags: ['Fall 2026'], carers: ['u-ft'] })],
+      interactions: [touch('stu-a', '2026-09-02', 'u-ft')],
+      gatherings: [],
+      rhythms: [],
+      stages: [{ id: 's1', label: 'Regular', color: 'bg-board-slate', order: 0 }],
+      nameByUid: { 'u-ft': 'Morgan' },
+      fullTimers: new Set(['u-ft']),
+    } satisfies ReviewInput);
+    const md = fullReviewMarkdown(review, {}, facts, {}, t, {
+      campus: pinnedSentences([pinned], allInsights(facts, last), t),
+    });
+    expect(md).toContain(`- ${sentence}`);
   });
 });
 

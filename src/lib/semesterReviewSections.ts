@@ -1069,8 +1069,9 @@ function averageOf(days: MeetingDay[]): number {
 /** What the term's numbers say, strongest first: each insight carries the
  *  sentence to say, the rows behind it, and the size of the change. Every kind
  *  is derived from the two terms' facts, so an edit in the tracker moves them
- *  at once. */
-export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | null): Insight[] {
+ *  at once. Uncapped: a pinned chip resolves against the whole list (#2169),
+ *  so a pin outlives its place in a section's top three. */
+export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null): Insight[] {
   const found: Insight[] = [];
   const mid = midpointOf(facts.window);
   const lastTerm = lastFacts?.term ?? '';
@@ -1277,15 +1278,18 @@ export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | nul
     });
   }
 
+  return found.sort((a, b) => b.size - a.size || a.id.localeCompare(b.id));
+}
+
+/** The page's cards: the three biggest in each section, strongest first. */
+export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | null): Insight[] {
   const perSection = new Map<InsightSection, number>();
-  return found
-    .sort((a, b) => b.size - a.size || a.id.localeCompare(b.id))
-    .filter((insight) => {
-      const used = perSection.get(insight.section) ?? 0;
-      if (used >= MAX_INSIGHTS_PER_SECTION) return false;
-      perSection.set(insight.section, used + 1);
-      return true;
-    });
+  return allInsights(facts, lastFacts).filter((insight) => {
+    const used = perSection.get(insight.section) ?? 0;
+    if (used >= MAX_INSIGHTS_PER_SECTION) return false;
+    perSection.set(insight.section, used + 1);
+    return true;
+  });
 }
 
 /** The sections as Board markdown, each under its own heading: the numbers the
