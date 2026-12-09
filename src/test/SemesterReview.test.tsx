@@ -1157,6 +1157,36 @@ describe('Semester review page', () => {
     expect(within(last).getAllByText(`In ${termLabel(nowTerm)} ✓`)).toHaveLength(2);
   });
 
+  it('parses legacy last-term notes without ## into separate foldable section cards on the right', async () => {
+    sectionStore[nowKey] = { campus: notesOf('') };
+    sectionStore[lastKey] = { campus: notesOf('**Mondays**:\n- Prayer\n\n**Fridays**:\n- Dinner') };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    fireEvent.click(
+      within(screen.getByTestId('semester-section-campus')).getByRole('tab', { name: `${termLabel(lastTerm)} notes · 2` }),
+    );
+    const last = screen.getByTestId('semester-last-campus');
+    expect(within(last).getByText('Mondays')).toBeInTheDocument();
+    expect(within(last).getByText('Fridays')).toBeInTheDocument();
+    expect(within(last).getByText('Prayer')).toBeInTheDocument();
+    expect(within(last).getByText('Dinner')).toBeInTheDocument();
+
+    const copyButtons = within(last).getAllByRole('button', { name: `Start a ${termLabel(nowTerm)} section from this` });
+    expect(copyButtons).toHaveLength(2);
+    fireEvent.click(copyButtons[0]);
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenCalledWith(
+        {},
+        nowKey,
+        'campus',
+        { notes: '## Mondays\n\n- Prayer', pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+  });
+
   it('adds a sub-section, with a default title when left blank', async () => {
     sectionStore[nowKey] = { coordination: notesOf('## Lunch\n\nPatio') };
     renderPage();

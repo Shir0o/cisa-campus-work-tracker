@@ -3,19 +3,21 @@
 // The page the cut-or-keep audit removed (ADR 0031, #2034) is back, reading the
 // model that replaced it: a Visit is an interaction of kind `visit`, and one
 // visit to several people writes one entry per person sharing a `groupId`. The
-// page folds those entries back into the moment they were, newest first. What
-// stays cut is the Homes entity and the "who we haven't seen" reading — a visit
-// is logged from a person's own page or from here, not from a household.
+// page folds those entries back into the moment they were, newest first, in the
+// Bento reading design. What stays cut is the Homes entity and the "who we
+// haven't seen" reading — a visit is logged from a person's own page or from
+// here, not from a household.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { collection, collectionGroup, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { House, Plus } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { formatVisitDay, groupVisits, visitContent, visitCountLabel } from '../lib/visitLog';
+import { bucketVisits, groupVisits, visitStats } from '../lib/visitLog';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import type { Contact, Interaction } from '../types';
 import PageContainer from '../components/layout/PageContainer';
 import { DataLoadError } from '../components/ui/DataLoadError';
 import LogInteractionModal from '../components/modals/LogInteractionModal';
+import { VisitGroup } from '../components/visits/VisitCard';
 import { useLanguage } from '../components/LanguageProvider';
 
 /** How far back the page reads. Further back is a person's own story. */
@@ -23,10 +25,12 @@ const READ_LIMIT = 200;
 
 export default function Visits() {
   const { t } = useLanguage();
+  const isMobile = useMediaQuery('(max-width: 768px)');
   const [interactions, setInteractions] = useState<Interaction[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
 
   useEffect(() => {
@@ -84,86 +88,180 @@ export default function Visits() {
     [contacts],
   );
   const rows = useMemo(() => groupVisits(interactions, names), [interactions, names]);
-  const byLabel = (name: string) => `${t('visits.by', 'By')} ${name}`;
-
-  const logButton = (
-    <button
-      type="button"
-      onClick={() => setLogOpen(true)}
-      className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 font-medium text-on-primary transition-all active:scale-95"
-    >
-      <Plus className="h-4 w-4" />
-      {t('visits.log', 'Log a visit')}
-    </button>
-  );
+  const groups = useMemo(() => bucketVisits(rows), [rows]);
+  const stats = useMemo(() => visitStats(rows), [rows]);
 
   if (error) {
     return (
-      <PageContainer variant="reading">
-        <DataLoadError label={t('visits.data_label', 'visits')} />
+      <PageContainer variant="wide">
+        <DataLoadError label={t('visits.data_label')} />
       </PageContainer>
     );
   }
 
+  const deck =
+    groups.thisWeek.length > 0 ? (
+      <>
+        {t('visits.weve_been_round_to')}{' '}
+        <span className="text-on-surface font-semibold">
+          {groups.thisWeek.length}{' '}
+          {groups.thisWeek.length === 1 ? t('visits.visit_singular') : t('visits.visit_plural')}
+        </span>{' '}
+        {t('visits.this_week')}
+        {groups.lastWeek.length > 0 && (
+          <>
+            , {groups.lastWeek.length} {t('visits.last_week')}
+          </>
+        )}
+        .
+      </>
+    ) : (
+      <>{t('visits.going_to_where')}</>
+    );
+
+  const statItems = [
+    { n: stats.visits, l: t('visits.visits_count') },
+    { n: stats.peopleSeen, l: t('visits.people_weve_sat_with') },
+    { n: stats.wentOut, l: t('visits.of_us_have_gone_out') },
+  ];
+
+  const groupsBlock = (compact: boolean) => (
+    <>
+      <VisitGroup
+        title={t('visits.this_week_group')}
+        sub={t('visits.tap_a_visit')}
+        list={groups.thisWeek}
+        openId={openId}
+        setOpenId={setOpenId}
+        compact={compact}
+      />
+      <VisitGroup
+        title={t('visits.last_week_group')}
+        list={groups.lastWeek}
+        openId={openId}
+        setOpenId={setOpenId}
+        compact={compact}
+      />
+      <VisitGroup
+        title={t('visits.earlier')}
+        list={groups.earlier}
+        openId={openId}
+        setOpenId={setOpenId}
+        compact={compact}
+      />
+    </>
+  );
+
+  const modal = <LogInteractionModal isOpen={logOpen} onClose={() => setLogOpen(false)} initialType="visit" />;
+
+  if (isMobile) {
+    return (
+      <div
+        className="flex flex-col min-h-screen bg-surface-container-lowest pb-28 md-page md-mobile page visits visits--m"
+        data-role="ft"
+      >
+        <header className="px-5 pt-8 pb-6 bg-surface border-b border-outline-variant/30">
+          <div className="text-xs text-on-surface-variant/80 font-semibold mb-1">{t('visits.where_weve_been')}</div>
+          <h1 className="font-serif text-[32px] leading-tight text-on-surface">{t('visits.title')}</h1>
+          <p className="text-[15px] text-on-surface-variant/90 leading-relaxed mt-2">{deck}</p>
+          <button
+            type="button"
+            onClick={() => setLogOpen(true)}
+            className="mt-4 w-full inline-flex items-center justify-center gap-2 h-11 rounded-xl bg-primary text-on-primary text-sm font-semibold"
+          >
+            <Plus className="w-4 h-4" /> {t('visits.log_a_visit')}
+          </button>
+        </header>
+
+        {loading ? (
+          <div aria-busy="true" className="text-center py-16 text-on-surface-variant">
+            {t('visits.gathering')}
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="mx-5 mt-8 p-6 rounded-3xl bg-surface border border-outline-variant text-center">
+            <House className="w-6 h-6 text-on-surface-variant mx-auto mb-3" />
+            <p className="text-sm text-on-surface-variant leading-relaxed">{t('visits.nothing_here_yet')}</p>
+            <button
+              type="button"
+              onClick={() => setLogOpen(true)}
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 h-11 rounded-xl bg-primary text-on-primary text-sm font-semibold"
+            >
+              <Plus className="w-4 h-4" /> {t('visits.log_a_visit')}
+            </button>
+          </div>
+        ) : (
+          <>
+            {groupsBlock(true)}
+            <footer className="mx-5 mt-10 bg-surface rounded-3xl border border-outline-variant/60 px-5 py-4 flex flex-wrap gap-x-8 gap-y-4">
+              {statItems.map((f) => (
+                <div key={f.l} className="flex flex-col gap-0.5">
+                  <span className="text-2xl leading-none text-on-surface">{f.n}</span>
+                  <span className="text-xs text-on-surface-variant">{f.l}</span>
+                </div>
+              ))}
+              <p className="basis-full text-[13px] italic text-on-surface-variant">{t('visits.counted_notice')}</p>
+            </footer>
+          </>
+        )}
+
+        {modal}
+      </div>
+    );
+  }
+
   return (
-    <PageContainer variant="reading">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-on-surface">{t('visits.title', 'Visits')}</h1>
-          <p className="mt-1 text-sm text-on-surface-variant">
-            {loading ? t('common.loading', 'Loading...') : visitCountLabel(rows.length)}
-          </p>
+    <PageContainer variant="wide">
+      <header className="flex items-start gap-6 flex-wrap mb-2">
+        <div className="min-w-0">
+          <div className="font-sans text-[11px] text-on-surface-variant mb-2">{t('visits.where_weve_been')}</div>
+          <h1 className="font-serif page-title text-on-surface">{t('visits.title')}</h1>
+          <p className="text-base text-on-surface-variant leading-relaxed mt-2 max-w-2xl">{deck}</p>
         </div>
-        {logButton}
+        <div className="ml-auto flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => setLogOpen(true)}
+            className="inline-flex items-center gap-2 px-5 h-10 rounded-full bg-primary text-on-primary text-sm font-medium shrink-0"
+          >
+            <Plus className="w-4 h-4" /> {t('visits.log_a_visit')}
+          </button>
+        </div>
       </header>
 
       {loading ? (
-        <div aria-busy="true" className="space-y-3">
-          {[0, 1, 2].map((key) => (
-            <div key={key} className="h-24 animate-pulse rounded-2xl bg-surface-variant/40" />
-          ))}
+        <div aria-busy="true" className="text-center py-16 text-on-surface-variant">
+          {t('visits.gathering')}
         </div>
       ) : rows.length === 0 ? (
-        <div className="rounded-2xl border border-outline-variant bg-surface px-6 py-14 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-surface-variant/60 text-on-surface-variant">
-            <House className="h-6 w-6" />
-          </div>
-          <h2 className="text-lg font-semibold text-on-surface">{t('visits.empty_title', 'No visits yet')}</h2>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-on-surface-variant">
-            {t('visits.empty_body', "Log a visit from a person's page, or log one here.")}
+        <div className="mt-10 p-8 rounded-3xl bg-surface border border-outline-variant text-center">
+          <House className="w-7 h-7 text-on-surface-variant mx-auto mb-4" />
+          <p className="text-base text-on-surface-variant leading-relaxed max-w-lg mx-auto">
+            {t('visits.nothing_here_yet')}
           </p>
+          <button
+            type="button"
+            onClick={() => setLogOpen(true)}
+            className="mt-5 inline-flex items-center gap-2 px-5 h-10 rounded-full bg-primary text-on-primary text-sm font-medium"
+          >
+            <Plus className="w-4 h-4" /> {t('visits.log_a_visit')}
+          </button>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {rows.map((row) => (
-            <li key={row.id} className="rounded-2xl border border-outline-variant bg-surface p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-base font-medium text-on-surface">
-                  {row.people.map((person, index) => (
-                    <React.Fragment key={`${person.id}-${index}`}>
-                      {index > 0 && <span className="text-on-surface-variant">, </span>}
-                      {person.id ? (
-                        <Link to={`/people/${person.id}`} className="text-accent underline underline-offset-2">
-                          {person.name}
-                        </Link>
-                      ) : (
-                        <span>{person.name}</span>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </h2>
-                <time className="text-xs text-on-surface-variant" dateTime={row.dateTime}>
-                  {formatVisitDay(row.dateTime)}
-                </time>
+        <>
+          {groupsBlock(false)}
+          <footer className="mt-12 bg-surface rounded-3xl border border-outline-variant/60 px-6 py-5 flex items-end gap-10 flex-wrap">
+            {statItems.map((f) => (
+              <div key={f.l} className="flex flex-col gap-1">
+                <span className="text-2xl leading-none text-on-surface">{f.n}</span>
+                <span className="text-xs text-on-surface-variant">{f.l}</span>
               </div>
-              <p className="mt-2 whitespace-pre-line text-sm text-on-surface">{visitContent(row)}</p>
-              {row.byName && <p className="mt-2 text-xs text-on-surface-variant">{byLabel(row.byName)}</p>}
-            </li>
-          ))}
-        </ul>
+            ))}
+            <span className="ml-auto text-sm italic text-on-surface-variant">{t('visits.counted_notice')}</span>
+          </footer>
+        </>
       )}
 
-      <LogInteractionModal isOpen={logOpen} onClose={() => setLogOpen(false)} initialType="visit" />
+      {modal}
     </PageContainer>
   );
 }

@@ -1,5 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { formatVisitDay, groupVisits, visitContent, visitCountLabel } from '../lib/visitLog';
+import {
+  andList,
+  bucketVisits,
+  formatVisitDay,
+  groupVisits,
+  initialsOf,
+  visitContent,
+  visitCountLabel,
+  visitDayNum,
+  visitMonth,
+  visitStats,
+  visitWhen,
+} from '../lib/visitLog';
 import type { Interaction } from '../types';
 
 const visit = (over: Partial<Interaction> & { id: string }): Interaction => ({
@@ -107,5 +119,57 @@ describe('groupVisits', () => {
     expect(visitCountLabel(rows.length)).toBe('2 visits');
     expect(visitCountLabel(1)).toBe('1 visit');
     expect(visitCountLabel(0)).toBe('No visits');
+  });
+});
+
+describe('visitLog Bento helpers', () => {
+  it('reads day number and short month from yyyy-MM-dd or ISO datetime', () => {
+    expect(visitDayNum('2026-11-02')).toBe(2);
+    expect(visitMonth('2026-11-02')).toBe('Nov');
+    expect(visitDayNum('2026-03-04T18:30:00.000Z')).toBe(4);
+    expect(visitMonth('2026-03-04T18:30:00.000Z')).toBe('Mar');
+  });
+
+  it('describes when a visit happened naturally', () => {
+    const now = new Date('2026-12-09T12:00:00'); // Wednesday
+    expect(visitWhen('2026-12-09', now)).toBe('today');
+    expect(visitWhen('2026-12-08', now)).toBe('yesterday');
+    expect(visitWhen('2026-12-06', now)).toBe('Sunday');
+    expect(visitWhen('2026-11-02', now)).toBe('Nov 2');
+    expect(visitWhen('2025-11-02', now)).toBe('Nov 2, 2025');
+  });
+
+  it('buckets visits into thisWeek, lastWeek, and earlier (Monday-start)', () => {
+    const now = new Date('2026-12-09T12:00:00'); // Wednesday; week starts Mon Dec 7
+    const rows = groupVisits([
+      visit({ id: 'a', dateTime: '2026-12-09', contactId: 'c1', contactName: 'Ama' }),
+      visit({ id: 'b', dateTime: '2026-12-07', contactId: 'c2', contactName: 'Kofi' }),
+      visit({ id: 'c', dateTime: '2026-12-01', contactId: 'c3', contactName: 'Esi' }),
+      visit({ id: 'd', dateTime: '2026-11-15', contactId: 'c4', contactName: 'Yaa' }),
+    ]);
+    const grouped = bucketVisits(rows, now);
+    expect(grouped.thisWeek.map((r) => r.id)).toEqual(['a', 'b']);
+    expect(grouped.lastWeek.map((r) => r.id)).toEqual(['c']);
+    expect(grouped.earlier.map((r) => r.id)).toEqual(['d']);
+  });
+
+  it('counts visits, distinct people seen, and distinct teammates who went out', () => {
+    const rows = groupVisits([
+      visit({ id: 'a', groupId: 'g1', contactId: 'c1', contactName: 'Ama', reachedByName: 'Tony' }),
+      visit({ id: 'b', groupId: 'g1', contactId: 'c2', contactName: 'Kofi', reachedByName: 'Tony' }),
+      visit({ id: 'c', contactId: 'c1', contactName: 'Ama', userName: 'Sarah' }),
+      visit({ id: 'd', contactId: 'c3', contactName: 'Esi', userName: 'Tony' }),
+    ]);
+    expect(visitStats(rows)).toEqual({ visits: 3, peopleSeen: 3, wentOut: 2 });
+  });
+
+  it('formats natural name lists and initials', () => {
+    expect(andList([])).toBe('');
+    expect(andList(['Ama'])).toBe('Ama');
+    expect(andList(['Ama', 'Kofi'])).toBe('Ama and Kofi');
+    expect(andList(['Ama', 'Kofi', 'Esi'])).toBe('Ama, Kofi and Esi');
+    expect(initialsOf('Ama Osei')).toBe('AO');
+    expect(initialsOf('Ama')).toBe('AM');
+    expect(initialsOf('')).toBe('?');
   });
 });

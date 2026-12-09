@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composeNotesSections, demoteHeadings, parseNotesSections } from '../lib/notesSections';
+import { composeNotesSections, demoteHeadings, parseLastNotesSections, parseNotesSections } from '../lib/notesSections';
 
 describe('parseNotesSections', () => {
   it('reads nothing from blank notes', () => {
@@ -71,5 +71,46 @@ describe('demoteHeadings', () => {
     expect(demoteHeadings('Lead\n## A\n### Sub\n```\n## code\n```\n#nope')).toBe(
       'Lead\n### A\n#### Sub\n```\n## code\n```\n#nope',
     );
+  });
+});
+
+describe('parseLastNotesSections', () => {
+  it('keeps ## sections as-is and leaves ### inside their bodies', () => {
+    expect(parseLastNotesSections('## Plan\n### Detail\nOne\n\n## Next\nTwo')).toEqual([
+      { title: 'Plan', body: '### Detail\nOne' },
+      { title: 'Next', body: 'Two' },
+    ]);
+  });
+
+  it('splits legacy # and ### headings when there are no ## headings', () => {
+    expect(parseLastNotesSections('# Gospel\nTabling\n\n### Prayer\nMondays')).toEqual([
+      { title: 'Gospel', body: 'Tabling' },
+      { title: 'Prayer', body: 'Mondays' },
+    ]);
+  });
+
+  it('splits legacy bold-only headings', () => {
+    expect(parseLastNotesSections('**Mondays**:\n- Prayer\n\n**Fridays**\n- Dinner')).toEqual([
+      { title: 'Mondays', body: '- Prayer' },
+      { title: 'Fridays', body: '- Dinner' },
+    ]);
+  });
+
+  it('splits top-level list-item headings and dedents nested bullets without splitting on nested colons', () => {
+    expect(parseLastNotesSections('- Prayer:\n  - nested:\n  - a\n- Bible study:\n    - b')).toEqual([
+      { title: 'Prayer', body: '- nested:\n- a' },
+      { title: 'Bible study', body: '- b' },
+    ]);
+  });
+
+  it('keeps leading text before the first legacy heading and preserves unheaded notes', () => {
+    expect(parseLastNotesSections('Intro\n\n**Gospel**:\nTwo new')).toEqual([
+      { title: '', body: 'Intro' },
+      { title: 'Gospel', body: 'Two new' },
+    ]);
+    expect(parseLastNotesSections('- plain note\n- another')).toEqual([
+      { title: '', body: '- plain note\n- another' },
+    ]);
+    expect(parseLastNotesSections('  \n ')).toEqual([]);
   });
 });
