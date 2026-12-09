@@ -164,10 +164,10 @@ describe('subscriptions', () => {
   it('keeps only string ids in the hand-made list', () => {
     const cb = vi.fn();
     subscribeReviewList(db, 'fall-2026', cb);
-    fs.snapshots[0].next({ data: () => ({ added: ['a', 3, 'b'], removed: 'nope' }) });
-    expect(cb).toHaveBeenCalledWith({ added: ['a', 'b'], removed: [] });
+    fs.snapshots[0].next({ data: () => ({ added: ['a', 3, 'b'], removed: 'nope', ypAdded: ['y', null] }) });
+    expect(cb).toHaveBeenCalledWith({ added: ['a', 'b'], removed: [], ypAdded: ['y'] });
     fs.snapshots[0].next({ data: () => undefined });
-    expect(cb).toHaveBeenLastCalledWith({ added: [], removed: [] });
+    expect(cb).toHaveBeenLastCalledWith({ added: [], removed: [], ypAdded: [] });
   });
 
   it("maps the to-dos still open, so Coordination can drop a completed one (#2142)", () => {
@@ -251,9 +251,14 @@ describe('writes', () => {
   });
 
   it('saves the hand-made list without repeats', async () => {
-    await saveReviewList(db, 't', { added: ['a', 'a', 'b'], removed: ['c'] }, by);
-    expect(fs.set[0].data).toMatchObject({ added: ['a', 'b'], removed: ['c'], updatedByName: 'Pat' });
-    await saveReviewList(db, 't', { added: [], removed: [] }, { uid: 'u1' });
+    await saveReviewList(db, 't', { added: ['a', 'a', 'b'], removed: ['c'], ypAdded: ['y', 'y'] }, by);
+    expect(fs.set[0].data).toMatchObject({
+      added: ['a', 'b'],
+      removed: ['c'],
+      ypAdded: ['y'],
+      updatedByName: 'Pat',
+    });
+    await saveReviewList(db, 't', { added: [], removed: [], ypAdded: [] }, { uid: 'u1' });
     expect(fs.set[1].data).not.toHaveProperty('updatedByName');
   });
 });

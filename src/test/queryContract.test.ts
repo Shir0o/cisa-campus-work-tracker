@@ -751,13 +751,13 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     await assertFails(getDocs(allThreadsQuery(db)));
     await assertFails(getDocs(reviewNotesQuery(db, 'fall-2026')));
     await assertFails(saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'x', howItWent: '' }, { uid: TRAINEE, name: 'Tr' }));
-    await assertFails(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: [] }, { uid: TRAINEE, name: 'Tr' }));
+    await assertFails(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: [], ypAdded: [] }, { uid: TRAINEE, name: 'Tr' }));
   });
 
   it('semester review — a Full-timer keeps the list and team notes', async () => {
     const db = dbFor(ADMIN);
     const by = { uid: ADMIN, name: 'Admin' };
-    await expect(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: ['c-other'] }, by)).resolves.toBeUndefined();
+    await expect(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: ['c-other'], ypAdded: ['c-mine'] }, by)).resolves.toBeUndefined();
     await expect(
       saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'b', howItWent: 'h', teamNotes: 'said together', notes: 'needs a ride' }, by),
     ).resolves.toBeUndefined();

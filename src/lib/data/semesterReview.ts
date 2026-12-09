@@ -224,6 +224,10 @@ export async function freezeReviewToBoard(
 export interface ReviewList {
   added: string[];
   removed: string[];
+  /** Young people a Full-timer put on the YP list by hand, whatever their
+   *  `year` says (#2215). Kept through a removal, so "Put back" restores the
+   *  right pane. */
+  ypAdded: string[];
 }
 
 /** Move a student from whoever serves them to another Full-timer. The target
@@ -249,8 +253,8 @@ export async function moveContactCarer(
   return { carers, visibleTo };
 }
 
-/** The students a Full-timer added to or took off a term's list by hand,
- *  live. */
+/** The students a Full-timer added to or took off a term's list by hand, and
+ *  the young people they put on the YP list by hand, live. */
 export function subscribeReviewList(
   database: Firestore,
   termId: string,
@@ -262,7 +266,7 @@ export function subscribeReviewList(
     (snap) => {
       const data = snap.data() ?? {};
       const ids = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
-      cb({ added: ids(data.added), removed: ids(data.removed) });
+      cb({ added: ids(data.added), removed: ids(data.removed), ypAdded: ids(data.ypAdded) });
     },
     (e) => (onError ? onError(e) : console.error('semester review list subscription error', e)),
   );
@@ -277,6 +281,7 @@ export async function saveReviewList(
   await setDoc(doc(database, 'semester_reviews', termId), {
     added: [...new Set(list.added)].slice(0, 500),
     removed: [...new Set(list.removed)].slice(0, 500),
+    ypAdded: [...new Set(list.ypAdded)].slice(0, 500),
     updatedAt: serverTimestamp(),
     updatedBy: by.uid,
     ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),

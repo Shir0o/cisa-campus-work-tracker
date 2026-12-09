@@ -157,8 +157,9 @@ export interface ReviewInput {
    *  decides who serves a student, and a student served only by someone else
    *  (a Trainee) is left off the list; the numbers still count everyone. */
   fullTimers?: ReadonlySet<string>;
-  /** Students a Full-timer added to or took off this term's list by hand. */
-  manual?: { added: string[]; removed: string[] };
+  /** Students a Full-timer added to or took off this term's list by hand, and
+   *  the young people they put on the YP list by hand (#2215). */
+  manual?: { added: string[]; removed: string[]; ypAdded?: string[] };
 }
 
 /** A person as the review names them: a tracker id, or a sheet-only name. */
@@ -272,6 +273,13 @@ export type YpGrade = 'seniors' | 'juniors' | 'younger';
 /** The bands in the order the pane shows them: seniors, juniors, younger. */
 export const YP_GRADES: readonly YpGrade[] = ['seniors', 'juniors', 'younger'];
 
+/** A band in the YP pane: a grade from `year`, or the people a Full-timer put
+ *  on the list by hand before a school year was recorded (#2215). */
+export type YpBand = YpGrade | 'ungraded';
+
+/** Every band the pane shows, in order; the hand-added ones come last. */
+export const YP_BANDS: readonly YpBand[] = [...YP_GRADES, 'ungraded'];
+
 /** A school year below college, however the free-text "Other" year spells it. */
 const SCHOOL_YEAR = /high\s*school|\bhs\b|middle\s*school|junior\s*high|elementary|\b(6|7|8|9|10|11|12)(st|nd|rd|th)?\s*grade\b/i;
 
@@ -287,14 +295,15 @@ export function ypGradeOf(person: Pick<Contact, 'year' | 'isStudent'>): YpGrade 
 }
 
 /** Which pane a burden belongs to: YP for a young person, the students
- *  otherwise (#2146). */
-export function burdenSectionOf(person: Pick<Contact, 'year' | 'isStudent'>): 'students' | 'yp' {
-  return ypGradeOf(person) ? 'yp' : 'students';
+ *  otherwise (#2146). A person a Full-timer put on the YP list by hand is a
+ *  young person whatever their `year` says (#2215). */
+export function burdenSectionOf(person: Pick<Contact, 'year' | 'isStudent'>, onYpList = false): 'students' | 'yp' {
+  return ypGradeOf(person) || onYpList ? 'yp' : 'students';
 }
 
 /** One grade of the YP pane (#2146). */
 export interface YpGradeGroup {
-  grade: YpGrade;
+  grade: YpBand;
   rows: StudentRow[];
 }
 
@@ -622,8 +631,9 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   // ── Students, by who serves them ──
   const reachersByContact = contactsByReacher(input, end);
   const groupMap = new Map<string | null, StudentRow[]>();
-  const ypMap = new Map<YpGrade, StudentRow[]>();
+  const ypMap = new Map<YpBand, StudentRow[]>();
   const added = new Set(input.manual?.added ?? []);
+  const ypByHand = new Set(input.manual?.ypAdded ?? []);
   const removedIds = new Set(input.manual?.removed ?? []);
   const removed: PersonRef[] = [];
   const servedByOthers: PersonRef[] = [];
@@ -663,11 +673,13 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   };
 
   for (const person of input.contacts) {
-    // A young person is on the YP list by their year, whatever their kind; the
-    // YP list is never managed by hand and never filtered by who serves them.
+    // A young person is on the YP list by their year, or because a Full-timer
+    // put them there by hand when no school year was recorded (#2215); the YP
+    // list is never filtered by who serves them.
     const grade = ypGradeOf(person);
-    const byHand = added.has(person.id);
-    if (!grade && person.isStudent !== true && !byHand) continue;
+    const asYp = grade !== null || ypByHand.has(person.id);
+    const byHand = added.has(person.id) || ypByHand.has(person.id);
+    if (!asYp && person.isStudent !== true && !byHand) continue;
     const all = (daysByContact.get(person.id) ?? []).filter((d) => d <= end);
     const inWindow = all.filter((d) => d >= start);
     const went = presentAt.get(person.id);
@@ -677,8 +689,9 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       removed.push({ id: person.id, name: person.name });
       continue;
     }
-    if (grade) {
-      ypMap.set(grade, [...(ypMap.get(grade) ?? []), rowOf(person, byHand, all, inWindow)]);
+    if (asYp) {
+      const band: YpBand = grade ?? 'ungraded';
+      ypMap.set(band, [...(ypMap.get(band) ?? []), rowOf(person, byHand, all, inWindow)]);
       continue;
     }
     const serving = servingLabel(person, reachersByContact.get(person.id), input.nameByUid, input.fullTimers);
@@ -703,7 +716,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       if (b.label === null) return -1;
       return b.rows.length - a.rows.length || a.label.localeCompare(b.label);
     });
-  const ypGroups: YpGradeGroup[] = YP_GRADES.filter((grade) => ypMap.has(grade)).map((grade) => ({
+  const ypGroups: YpGradeGroup[] = YP_BANDS.filter((grade) => ypMap.has(grade)).map((grade) => ({
     grade,
     rows: (ypMap.get(grade) ?? []).sort((a, b) => b.contacts - a.contacts || a.name.localeCompare(b.name)),
   }));

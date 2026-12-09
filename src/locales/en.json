@@ -2265,6 +2265,7 @@
     "yp_grade_seniors": "Seniors",
     "yp_grade_juniors": "Juniors",
     "yp_grade_younger": "Younger",
+    "yp_grade_ungraded": "Year not set",
     "no_yp": "No young people on this term's review.",
     "nobody_yet": "Not helped by anyone yet",
     "n_students": "{n} students",
