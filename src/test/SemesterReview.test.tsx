@@ -37,11 +37,13 @@ vi.mock('../lib/partners', () => ({ usePartners: () => partnerPairings }));
 
 // The shared calendar this page reads for its one-offs (#2141): one tagged for
 // Campus, one with no tag at all, one from a term that is not this one.
-const calendarEvents = [
+const baseCalendarEvents = [
   { id: 'rush', title: '[Campus] Club Rush', cat: 'social', start: new Date(`${termWindow(termForDay(todayISO())).start}T10:00:00`) },
   { id: 'letter', title: 'Newsletter', cat: 'meeting', start: new Date(`${termWindow(termForDay(todayISO())).start}T12:00:00`) },
   { id: 'long-ago', title: '[Campus] Spring thing', cat: 'social', start: new Date('2020-02-10T10:00:00') },
 ];
+/** Swapped by the timeline test (#2175); every other test reads the base. */
+let calendarEvents = baseCalendarEvents;
 vi.mock('../lib/calendar/calendarSync', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/calendar/calendarSync')>()),
   useCalendarSync: () => ({ rawEvents: calendarEvents }),
@@ -339,6 +341,7 @@ describe('Semester review page', () => {
     openTodos = [];
     todoListeners = [];
     reviewDataset = baseDataset;
+    calendarEvents = baseCalendarEvents;
     // The live section-notes store is shared by every test in the file.
     for (const key of Object.keys(sectionStore)) delete sectionStore[key];
   });
@@ -759,8 +762,17 @@ describe('Semester review page', () => {
 
     openSection('Campus');
     const facts = screen.getByTestId('semester-facts-campus');
-    // Held, average, new and came back, regulars.
-    expect(facts).toHaveTextContent('Bible Study: held 1 times · 2 a meeting · 2 new, 0 came back · 0 regulars');
+    // The events read as a table, a column for each number (#2175): held,
+    // average, new, came back, regulars.
+    const table = within(facts).getByTestId('semester-campus-table');
+    for (const name of ['Event', 'Held', 'Average', 'New', 'Came back', 'Regulars']) {
+      expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
+    }
+    const row = within(table)
+      .getAllByRole('row')
+      .find((r) => r.textContent?.includes('Bible Study'));
+    expect(row).toBeDefined();
+    expect(within(row!).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Bible Study', '1', '2', '2', '0', '0']);
     // A Rhythm the term never took attendance for is a gap, not a zero.
     expect(facts).toHaveTextContent('College meeting (Fullerton): no attendance taken this semester.');
     // The gospel follow-through, each stage counting only Outreach people.
@@ -800,7 +812,14 @@ describe('Semester review page', () => {
     openSection('Trainees');
 
     const facts = screen.getByTestId('semester-facts-trainees');
-    const pair = within(facts).getByTestId('semester-trainee-pair');
+    const matrix = within(facts).getByTestId('semester-trainee-pairs');
+    // One row per pair and one column per step, so pairs compare down a
+    // column (#2175).
+    for (const name of ['Pair', 'First Contact', 'Second Contact', 'Not on a step']) {
+      expect(within(matrix).getByRole('columnheader', { name })).toBeInTheDocument();
+    }
+    expect(within(matrix).getAllByTestId('semester-trainee-pair')).toHaveLength(1);
+    const pair = within(matrix).getByTestId('semester-trainee-pair');
     expect(pair).toHaveTextContent('Trina & Quinn');
     expect(pair).toHaveTextContent('1 people founded · 1 contacts');
 
@@ -858,6 +877,66 @@ describe('Semester review page', () => {
       true,
       expect.objectContaining({ title: 'Book the room', createdById: 'u-kevin', completerUid: 'u-tony' }),
     );
+  });
+
+  it('leads tabular facts full width: insights, then the numbers, then the notes (#2175)', async () => {
+    reviewDataset = insightDataset('down');
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    const insights = screen.getByTestId('semester-insights-campus');
+    const facts = screen.getByTestId('semester-facts-campus');
+    const editor = screen.getByTestId('semester-editor-campus');
+    // The numbers are no longer squeezed into the side column: the canvas
+    // order is insights, the fact block full width, then the team's notes.
+    expect(facts.closest('aside')).toBeNull();
+    expect(insights.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(facts.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Coordination keeps its facts beside the notes.
+    openSection('Coordination');
+    expect(screen.getByTestId('semester-facts-coordination').closest('aside')).not.toBeNull();
+  });
+
+  it('groups the one-off timelines by month and folds them after ten rows (#2175)', async () => {
+    const days = Array.from({ length: 12 }, (_, i) => at(i * 4));
+    // Untagged, so the same twelve events are Miscellaneous's own as well as
+    // Coordination's cross-section timeline.
+    calendarEvents = days.map((day, i) => ({
+      id: `oneoff-${i}`,
+      title: `Event ${i + 1}`,
+      cat: 'social',
+      start: new Date(`${day}T12:00:00`),
+    }));
+    const monthOf = (day: string) =>
+      new Date(`${day}T00:00:00Z`).toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Coordination');
+
+    const coordination = screen.getByTestId('semester-facts-coordination');
+    const timeline = () => within(coordination).getByTestId('semester-oneoff-timeline');
+    // Grouped by the month the event fell in, not one unbounded list.
+    const months = within(timeline()).getAllByTestId('semester-oneoff-month');
+    expect(months.length).toBeGreaterThan(1);
+    expect(months[0]).toHaveTextContent(monthOf(days[0]));
+    expect(months[1]).toHaveTextContent(monthOf(days[8]));
+
+    // Ten rows read; the rest wait behind Show all.
+    expect(within(timeline()).getAllByTestId('semester-oneoff-row')).toHaveLength(10);
+    fireEvent.click(within(coordination).getByRole('button', { name: 'Show all 12' }));
+    expect(within(timeline()).getAllByTestId('semester-oneoff-row')).toHaveLength(12);
+    fireEvent.click(within(coordination).getByRole('button', { name: 'Show fewer' }));
+    expect(within(timeline()).getAllByTestId('semester-oneoff-row')).toHaveLength(10);
+
+    // Miscellaneous reads its own one-offs the same way.
+    openSection('Miscellaneous');
+    const misc = screen.getByTestId('semester-oneoffs-misc');
+    expect(within(misc).getAllByTestId('semester-oneoff-row')).toHaveLength(10);
+    fireEvent.click(within(misc).getByRole('button', { name: 'Show all 12' }));
+    expect(within(misc).getAllByTestId('semester-oneoff-row')).toHaveLength(12);
   });
 
   it('offers last term\'s notes beside the editor, or to start this term from them', async () => {

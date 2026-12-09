@@ -8,7 +8,7 @@ import { saveReviewSection } from '../../lib/data/semesterReview';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
 import { insightSentence } from '../../lib/semesterReviewInsights';
-import type { Insight, OneOffSection, SectionFacts, SectionKey, TodoRow } from '../../lib/semesterReviewSections';
+import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoRow, TraineePairRow } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import SectionNotesEditor from './SectionNotesEditor';
@@ -32,6 +32,17 @@ interface TodoDoneAction {
 
 const fill = (text: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), text);
+
+// Sections whose numbers read as a table or a matrix lead with them full width:
+// insights, then the facts, then the notes (#2175). The rest keep the facts in
+// the side column.
+const FACTS_FIRST: ReadonlySet<SectionKey> = new Set<SectionKey>(['campus', 'trainees', 'churchLife', 'community']);
+
+/** The Coordination timeline reads this many rows before it folds. */
+const ONE_OFF_LIMIT = 10;
+
+/** A table's column heading, shared by the Campus table and the pairs matrix. */
+const TABLE_HEAD = 'px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant';
 
 export default function ReviewSection({
   sectionKey,
@@ -79,47 +90,78 @@ export default function ReviewSection({
   // column, for reading one against the other.
   const [sideBySide, setSideBySide] = React.useState(false);
   const [pinState, setPinState] = React.useState<'idle' | 'failed'>('idle');
+  // The Coordination timeline folds after ten rows until the team asks (#2175).
+  const [showAllOneOffs, setShowAllOneOffs] = React.useState(false);
   const pinned = insights.filter((insight) => pins.includes(insight.id));
 
   const dayLabel = (day: string) =>
     new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const monthLabel = (day: string) =>
+    new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const rowButton =
     'w-full text-left rounded-[12px] px-3 py-2 text-sm text-on-surface hover:bg-on-surface/[0.06] transition-colors';
 
-  // Each regular campus event, with what its numbers add up to (#2143): a
-  // Rhythm the term held with no attendance is a gap to flag, never zeros.
+  // Each regular campus event, with what its numbers add up to, as a table row
+  // (#2143, #2175): held, average, new and came back, regulars line up down a
+  // column, and a Rhythm the term held with no attendance is a flagged row,
+  // never zeros.
   const campusRows = () => {
     const list = facts.meetings.filter((m) => m.area === 'campus');
     if (!list.length) return <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_meetings')}</p>;
-    return list.map((m) =>
-      m.attendanceTaken ? (
-        <button
-          key={m.name}
-          type="button"
-          className={rowButton}
-          onClick={() => onShow({ kind: 'meetings', title: m.name, subtitle: termLabel(term), meetings: m.meetings })}
-        >
-          {fill(t('semester_review.campus_meeting_line'), {
-            name: m.name,
-            n: m.meetings.length,
-            avg: m.averagePerMeeting ?? 0,
-            new: m.newPeople,
-            returned: m.returned,
-            regulars: m.regulars,
-          })}
-          {m.takeawayKey && (
-            <span className="block text-xs text-on-surface-variant">{t(m.takeawayKey)}</span>
-          )}
-        </button>
-      ) : (
-        <p
-          key={m.name}
-          className="px-3 py-2 text-sm text-on-surface-variant"
-          data-testid={`semester-meeting-gap-${m.name}`}
-        >
-          {fill(t('semester_review.meeting_no_attendance'), { name: m.name })}
-        </p>
-      ),
+    const head = TABLE_HEAD;
+    const numCell = 'px-2 py-2 text-right tabular-nums';
+    return (
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[28rem] text-sm" data-testid="semester-campus-table">
+          <thead>
+            <tr className="text-left">
+              <th scope="col" className={cn(head, 'pl-3')}>{t('semester_review.campus_table_event')}</th>
+              <th scope="col" className={cn(head, 'text-right')}>{t('semester_review.campus_table_held')}</th>
+              <th scope="col" className={cn(head, 'text-right')}>{t('semester_review.campus_table_average')}</th>
+              <th scope="col" className={cn(head, 'text-right')}>{t('semester_review.campus_table_new')}</th>
+              <th scope="col" className={cn(head, 'text-right')}>{t('semester_review.campus_table_returned')}</th>
+              <th scope="col" className={cn(head, 'pr-3 text-right')}>{t('semester_review.campus_table_regulars')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((m) =>
+              m.attendanceTaken ? (
+                <tr key={m.name} className="border-t border-outline-variant/60">
+                  <td className="py-2 pl-3 pr-2 align-top">
+                    <button
+                      type="button"
+                      className="text-left font-medium text-on-surface hover:underline"
+                      onClick={() =>
+                        onShow({ kind: 'meetings', title: m.name, subtitle: termLabel(term), meetings: m.meetings })
+                      }
+                    >
+                      {m.name}
+                    </button>
+                    {m.takeawayKey && (
+                      <span className="block text-xs font-normal text-on-surface-variant">{t(m.takeawayKey)}</span>
+                    )}
+                  </td>
+                  <td className={numCell}>{m.meetings.length}</td>
+                  <td className={numCell}>{m.averagePerMeeting ?? '—'}</td>
+                  <td className={numCell}>{m.newPeople}</td>
+                  <td className={numCell}>{m.returned}</td>
+                  <td className={cn(numCell, 'pr-3')}>{m.regulars}</td>
+                </tr>
+              ) : (
+                <tr key={m.name} className="border-t border-outline-variant/60">
+                  <td
+                    colSpan={6}
+                    className="px-3 py-2 text-on-surface-variant"
+                    data-testid={`semester-meeting-gap-${m.name}`}
+                  >
+                    {fill(t('semester_review.meeting_no_attendance'), { name: m.name })}
+                  </td>
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
     );
   };
 
@@ -212,6 +254,62 @@ export default function ReviewSection({
     );
   };
 
+  // One-offs grouped by the month they fell in, folded after ten rows (#2175):
+  // a schedule review reads months, not one long list. Coordination reads
+  // every section's, Misc only its own.
+  const oneOffTimeline = (rows: readonly OneOffRow[]) => {
+    const shown = showAllOneOffs ? rows : rows.slice(0, ONE_OFF_LIMIT);
+    const months = new Map<string, OneOffRow[]>();
+    for (const ev of shown) {
+      const key = ev.day.slice(0, 7);
+      const list = months.get(key);
+      if (list) list.push(ev);
+      else months.set(key, [ev]);
+    }
+    return (
+      <>
+        <ol className="mt-1 space-y-3 px-3" data-testid="semester-oneoff-timeline">
+          {[...months].map(([key, events]) => (
+            <li key={key}>
+              <p
+                className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant"
+                data-testid="semester-oneoff-month"
+              >
+                {monthLabel(events[0].day)}
+              </p>
+              <ol className="mt-1 space-y-2">
+                {events.map((ev) => (
+                  <li key={ev.id} className="flex gap-2 text-sm" data-testid="semester-oneoff-row">
+                    <span className="w-12 shrink-0 pt-0.5 text-xs text-on-surface-variant">{dayLabel(ev.day)}</span>
+                    <span className="min-w-0">
+                      <span className="font-medium text-on-surface">{ev.title}</span>
+                      <span className="block text-xs text-on-surface-variant">
+                        {t(`semester_review.section_${ev.section}`)}
+                        {ev.location ? ` · ${ev.location}` : ''}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </li>
+          ))}
+        </ol>
+        {rows.length > ONE_OFF_LIMIT && (
+          <button
+            type="button"
+            aria-expanded={showAllOneOffs}
+            onClick={() => setShowAllOneOffs((on) => !on)}
+            className="ml-3 mt-2 h-8 rounded-[10px] border border-outline-variant px-3 text-[12px] font-medium text-on-surface hover:bg-surface-variant print:hidden"
+          >
+            {showAllOneOffs
+              ? t('semester_review.oneoffs_show_less')
+              : fill(t('semester_review.oneoffs_show_all'), { n: rows.length })}
+          </button>
+        )}
+      </>
+    );
+  };
+
   const [todoState, setTodoState] = React.useState<'idle' | 'failed'>('idle');
   const markDone = async (todo: TodoRow) => {
     setTodoState('idle');
@@ -222,93 +320,154 @@ export default function ReviewSection({
     }
   };
 
-  // The term's pairs, each row's people by step, what the pair owes and how
-  // fast it followed up (#2145). A stage cell opens exactly its people.
+  // What a pair's people have waiting, as the To ask sentence's parts (#2145).
+  const toAskParts = (pair: TraineePairRow) => {
+    const ask = pair.toAsk;
+    const parts = [
+      ask.notReached ? fill(t('semester_review.trainee_toask_not_reached'), { n: ask.notReached }) : '',
+      ask.ask ? fill(t('semester_review.trainee_toask_ask'), { n: ask.ask }) : '',
+      ask.question ? fill(t('semester_review.trainee_toask_question'), { n: ask.question }) : '',
+      ask.noReply ? fill(t('semester_review.trainee_toask_no_reply'), { n: ask.noReply }) : '',
+    ].filter(Boolean);
+    if (ask.oldestDays !== null) parts.push(fill(t('semester_review.trainee_toask_oldest'), { days: ask.oldestDays }));
+    return parts;
+  };
+
+  // The term's pairs as a matrix (#2145, #2175): a row per pair and a column
+  // per step, so pairs compare down a stage column. A stage cell opens exactly
+  // its people.
   const pairRows = () => {
     if (!facts.traineePairs.length) {
       return <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_trainee_pairs')}</p>;
     }
+    // Every step any pair carries becomes a column, in the order the steps
+    // first appear, so no pair's people are hidden by another pair's stage
+    // list (#2175).
+    const columns = [
+      ...new Map(facts.traineePairs.flatMap((pair) => pair.stages.map((cell) => [cell.stageId, cell.label] as const))),
+    ].map(([stageId, label]) => ({ stageId, label }));
+    const head = TABLE_HEAD;
+    const numCell = 'px-2 py-2 text-center align-top';
+    const cellButton =
+      'inline-flex min-w-[1.75rem] items-center justify-center rounded-[8px] border border-outline-variant px-1.5 py-0.5 text-[12px] font-semibold tabular-nums text-on-surface hover:bg-on-surface/[0.06]';
+    const toAskRows = facts.traineePairs
+      .map((pair) => ({ pair, parts: toAskParts(pair) }))
+      .filter(({ parts }) => parts.length > 0);
     return (
-      <ul className="space-y-2 px-3" data-testid="semester-trainee-pairs">
-        {facts.traineePairs.map((pair) => {
-          const names = pair.names.join(' & ');
-          const ask = pair.toAsk;
-          const askParts = [
-            ask.notReached ? fill(t('semester_review.trainee_toask_not_reached'), { n: ask.notReached }) : '',
-            ask.ask ? fill(t('semester_review.trainee_toask_ask'), { n: ask.ask }) : '',
-            ask.question ? fill(t('semester_review.trainee_toask_question'), { n: ask.question }) : '',
-            ask.noReply ? fill(t('semester_review.trainee_toask_no_reply'), { n: ask.noReply }) : '',
-          ].filter(Boolean);
-          return (
-            <li key={pair.id} className="rounded-[12px] bg-background/60 px-2.5 py-2" data-testid="semester-trainee-pair">
-              <div className="text-sm font-medium text-on-surface">{names}</div>
-              <div className="text-xs text-on-surface-variant">
-                {fill(t('semester_review.trainee_pair_founded'), { people: pair.founded, contacts: pair.contacts })}
-                {pair.sharePct !== null && ` · ${fill(t('semester_review.trainee_pair_share'), { pct: pair.sharePct })}`}
-                {pair.followUpDays !== null &&
-                  ` · ${fill(t('semester_review.trainee_pair_follow_up'), { days: pair.followUpDays })}`}
-              </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {pair.stages.map((cell) => (
-                  <button
-                    key={cell.stageId}
-                    type="button"
-                    disabled={!cell.people.length}
-                    aria-label={fill(t('semester_review.trainee_pair_cell'), {
-                      names,
-                      stage: cell.label,
-                      n: cell.people.length,
-                    })}
-                    onClick={() =>
-                      onShow({ kind: 'people', title: cell.label, subtitle: `${names} · ${termLabel(term)}`, people: cell.people })
-                    }
-                    className="inline-flex items-center gap-1 rounded-full border border-outline-variant px-2 py-0.5 text-[12px] text-on-surface disabled:opacity-50"
-                  >
-                    <span className="text-on-surface-variant">{cell.label}</span>
-                    <span className="font-semibold tabular-nums">{cell.people.length}</span>
-                  </button>
+      <>
+        <p className="mt-1 px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+          {t('semester_review.pairs_by_stage_heading')}
+        </p>
+        <div className="overflow-x-auto px-3">
+          <table className="mt-1 w-full min-w-[34rem] text-sm" data-testid="semester-trainee-pairs">
+            <thead>
+              <tr className="text-left">
+                <th scope="col" className={head}>{t('semester_review.pair_matrix_pair')}</th>
+                {columns.map((column) => (
+                  <th key={column.stageId} scope="col" className={cn(head, 'text-center')}>{column.label}</th>
                 ))}
-                {pair.unplaced.length > 0 && (
-                  <button
-                    type="button"
-                    aria-label={fill(t('semester_review.trainee_pair_cell'), {
-                      names,
-                      stage: t('semester_review.not_on_step'),
-                      n: pair.unplaced.length,
+                <th scope="col" className={cn(head, 'text-center')}>{t('semester_review.not_on_step')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {facts.traineePairs.map((pair) => {
+                const names = pair.names.join(' & ');
+                const subtitle = `${names} · ${termLabel(term)}`;
+                return (
+                  <tr key={pair.id} className="border-t border-outline-variant/60" data-testid="semester-trainee-pair">
+                    <td className="py-2 pr-2 align-top">
+                      <div className="font-medium text-on-surface">{names}</div>
+                      <div className="text-xs text-on-surface-variant">
+                        {fill(t('semester_review.trainee_pair_founded'), { people: pair.founded, contacts: pair.contacts })}
+                        {pair.sharePct !== null && ` · ${fill(t('semester_review.trainee_pair_share'), { pct: pair.sharePct })}`}
+                        {pair.followUpDays !== null &&
+                          ` · ${fill(t('semester_review.trainee_pair_follow_up'), { days: pair.followUpDays })}`}
+                      </div>
+                      {(pair.stallStage || pair.quiet.length > 0) && (
+                        <div className="mt-1 text-xs text-on-surface-variant">
+                          {pair.stallStage && (
+                            <span>{fill(t('semester_review.trainee_pair_stall'), { stage: pair.stallStage })}</span>
+                          )}
+                          {pair.quiet.length > 0 && (
+                            <span>
+                              {pair.stallStage ? ' · ' : ''}
+                              {fill(t('semester_review.trainee_pair_quiet'), { n: pair.quiet.length })}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                    {columns.map((column) => {
+                      const people = pair.stages.find((cell) => cell.stageId === column.stageId)?.people ?? [];
+                      return (
+                        <td key={column.stageId} className={numCell}>
+                          {people.length ? (
+                            <button
+                              type="button"
+                              aria-label={fill(t('semester_review.trainee_pair_cell'), {
+                                names,
+                                stage: column.label,
+                                n: people.length,
+                              })}
+                              onClick={() => onShow({ kind: 'people', title: column.label, subtitle, people })}
+                              className={cellButton}
+                            >
+                              {people.length}
+                            </button>
+                          ) : (
+                            <span className="text-on-surface-variant">—</span>
+                          )}
+                        </td>
+                      );
                     })}
-                    onClick={() =>
-                      onShow({
-                        kind: 'people',
-                        title: t('semester_review.not_on_step'),
-                        subtitle: `${names} · ${termLabel(term)}`,
-                        people: pair.unplaced,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded-full border border-outline-variant px-2 py-0.5 text-[12px] text-on-surface"
-                  >
-                    <span className="text-on-surface-variant">{t('semester_review.not_on_step')}</span>
-                    <span className="font-semibold tabular-nums">{pair.unplaced.length}</span>
-                  </button>
-                )}
-              </div>
-              <div className="mt-1 text-xs text-on-surface-variant">
-                {pair.stallStage && <span>{fill(t('semester_review.trainee_pair_stall'), { stage: pair.stallStage })}</span>}
-                {pair.quiet.length > 0 && (
-                  <span>{pair.stallStage ? ' · ' : ''}{fill(t('semester_review.trainee_pair_quiet'), { n: pair.quiet.length })}</span>
-                )}
-              </div>
-              {askParts.length > 0 && (
-                <div className="mt-1 text-xs text-on-surface" data-testid="semester-trainee-toask">
-                  <span className="font-medium">{t('semester_review.trainee_toask_heading')}: </span>
-                  {askParts.join(' · ')}
-                  {ask.oldestDays !== null &&
-                    ` · ${fill(t('semester_review.trainee_toask_oldest'), { days: ask.oldestDays })}`}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                    <td className={numCell}>
+                      {pair.unplaced.length > 0 ? (
+                        <button
+                          type="button"
+                          aria-label={fill(t('semester_review.trainee_pair_cell'), {
+                            names,
+                            stage: t('semester_review.not_on_step'),
+                            n: pair.unplaced.length,
+                          })}
+                          onClick={() =>
+                            onShow({
+                              kind: 'people',
+                              title: t('semester_review.not_on_step'),
+                              subtitle,
+                              people: pair.unplaced,
+                            })
+                          }
+                          className={cellButton}
+                        >
+                          {pair.unplaced.length}
+                        </button>
+                      ) : (
+                        <span className="text-on-surface-variant">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {toAskRows.length > 0 && (
+          <div className="mt-3 px-3" data-testid="semester-trainee-toask">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+              {t('semester_review.trainee_toask_heading')}
+            </p>
+            <ul className="mt-1 space-y-0.5 text-xs text-on-surface">
+              {toAskRows.map(({ pair, parts }) => (
+                <li key={pair.id}>
+                  <span className="font-medium">{pair.names.join(' & ')}</span>
+                  {': '}
+                  {parts.join(' · ')}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </>
     );
   };
 
@@ -337,20 +496,7 @@ export default function ReviewSection({
           {t('semester_review.coordination_oneoffs')}
         </p>
         {facts.oneOffs.length ? (
-          <ol className="mt-1 space-y-2 px-3" data-testid="semester-oneoff-timeline">
-            {facts.oneOffs.map((ev) => (
-              <li key={ev.id} className="flex gap-2 text-sm">
-                <span className="w-12 shrink-0 pt-0.5 text-xs text-on-surface-variant">{dayLabel(ev.day)}</span>
-                <span className="min-w-0">
-                  <span className="font-medium text-on-surface">{ev.title}</span>
-                  <span className="block text-xs text-on-surface-variant">
-                    {t(`semester_review.section_${ev.section}`)}
-                    {ev.location ? ` · ${ev.location}` : ''}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ol>
+          oneOffTimeline(facts.oneOffs)
         ) : (
           <p className="px-3 text-sm text-on-surface-variant">{t('semester_review.coordination_oneoffs_none')}</p>
         )}
@@ -610,8 +756,10 @@ export default function ReviewSection({
     );
   } else if (sectionKey === 'misc') {
     // The calendar's one-offs that belong to no other section, above the notes
-    // the team keeps (spring break trip, newsletter, the month's activities).
-    known = oneOffRows('misc');
+    // the team keeps (spring break trip, newsletter, the month's activities),
+    // grouped by month and folded like Coordination's (#2175).
+    const miscRows = facts.oneOffs.filter((ev) => ev.section === 'misc');
+    known = miscRows.length ? <div data-testid="semester-oneoffs-misc">{oneOffTimeline(miscRows)}</div> : null;
   }
 
   const last = lastNotes?.trim();
@@ -640,6 +788,159 @@ export default function ReviewSection({
     }
   };
 
+  const factsFirst = FACTS_FIRST.has(sectionKey);
+  const insightsBlock = insights.length > 0 && (
+    <div className="mb-4" data-testid={`semester-insights-${sectionKey}`}>
+      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+        {t('semester_review.insights_heading')}
+      </p>
+      <div className="space-y-2">
+        {insights.map((insight) => (
+          <InsightCard
+            key={insight.id}
+            insight={insight}
+            canPin={!presenting}
+            pinned={pins.includes(insight.id)}
+            onShow={() => onShowInsight(insight)}
+            onPin={() => void setPin(insight, true)}
+            onUnpin={() => void setPin(insight, false)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+
+  const notesBlock = (
+    <>
+      {pinState === 'failed' && (
+        <p className="mb-2 text-[11px] text-error" role="alert">
+          {t('semester_review.save_failed')}
+        </p>
+      )}
+      <span className="block text-xs font-medium text-on-surface-variant mb-1">{t('semester_review.section_notes')}</span>
+      {pinned.length > 0 && (
+        <ul className="mb-2 flex flex-wrap gap-1.5" data-testid={`semester-pins-${sectionKey}`} aria-label={t('semester_review.insights_pinned_heading')}>
+          {pinned.map((insight) => {
+            const sentence = insightSentence(insight, t);
+            return (
+              <li
+                key={insight.id}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-variant px-2.5 py-1 text-[12px] text-on-surface"
+              >
+                <span className="truncate">{sentence}</span>
+                {!presenting && (
+                  <button
+                    type="button"
+                    onClick={() => void setPin(insight, false)}
+                    aria-label={`${t('semester_review.insight_unpin')}: ${sentence}`}
+                    className="shrink-0 rounded-full p-0.5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface print:hidden"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className={cn('gap-4', !factsFirst && !presenting && sideBySide && last && 'grid xl:grid-cols-2')}>
+        {presenting ? (
+          <div
+            className="bdoc-prose-viewer rounded-[14px] border border-outline-variant bg-background px-3 py-2"
+            data-testid={`semester-notes-${sectionKey}`}
+          >
+            {notes?.trim() ? (
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{notes}</ReactMarkdown>
+            ) : (
+              <p className="text-on-surface-variant">{t('semester_review.section_notes_none')}</p>
+            )}
+          </div>
+        ) : (
+          <SectionNotesEditor
+            value={notes ?? ''}
+            onSave={save}
+            label={title}
+            placeholder={t('semester_review.section_placeholder')}
+            testId={`semester-editor-${sectionKey}`}
+          />
+        )}
+        {!factsFirst && !presenting && sideBySide && last && (
+          <div
+            className="rounded-[14px] border border-outline-variant bg-surface-variant p-3 text-[13px]"
+            data-testid={`semester-last-beside-${sectionKey}`}
+          >
+            <p className="text-xs font-semibold text-on-surface">{lastTitle}</p>
+            <p className="mt-1 whitespace-pre-line text-on-surface">{last}</p>
+          </div>
+        )}
+      </div>
+      {seedState === 'failed' && (
+        <p className="mt-2 text-[11px] text-error" role="alert">
+          {t('semester_review.save_failed')}
+        </p>
+      )}
+    </>
+  );
+
+  const factsBlock = (
+    <div className="rounded-[14px] bg-surface-variant p-3" data-testid={`semester-facts-${sectionKey}`}>
+      <p className="px-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+        {t('semester_review.facts_heading')}
+      </p>
+      <div className="mt-1">
+        {known ?? <p className="text-sm text-on-surface-variant px-3">{t('semester_review.facts_none')}</p>}
+      </div>
+    </div>
+  );
+
+  // Last term's notes sit beside the editor in a facts-first section, and in
+  // the side column otherwise, where the team can also read them side by side.
+  const lastBlock = (beside: boolean) => {
+    if (!last) return null;
+    if (foldLast) {
+      return (
+        <details
+          className="rounded-[14px] border border-outline-variant p-3 print:hidden"
+          data-testid={`semester-last-${sectionKey}`}
+        >
+          <summary className="cursor-pointer select-none px-1 text-xs font-semibold text-on-surface">
+            {lastTitle}
+          </summary>
+          <p className="mt-1 whitespace-pre-line px-1 text-[13px] text-on-surface-variant">{last}</p>
+        </details>
+      );
+    }
+    return (
+      <div className="rounded-[14px] border border-outline-variant p-3 print:hidden" data-testid={`semester-last-${sectionKey}`}>
+        <p className="px-1 text-xs font-semibold text-on-surface">{lastTitle}</p>
+        {!sideBySide && (
+          <p className="mt-1 whitespace-pre-line px-1 text-[13px] text-on-surface-variant">{last}</p>
+        )}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {!presenting && !beside && (
+            <button
+              type="button"
+              aria-pressed={sideBySide}
+              onClick={() => setSideBySide((on) => !on)}
+              className="h-8 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
+            >
+              {t('semester_review.read_side_by_side')}
+            </button>
+          )}
+          {!presenting && !notes?.trim() && (
+            <button
+              type="button"
+              onClick={startFromLast}
+              className="h-8 px-3 rounded-[12px] bg-primary text-on-primary text-[13px] font-medium hover:opacity-90"
+            >
+              {t('semester_review.start_from_these')}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <section
       className="break-inside-avoid"
@@ -649,149 +950,27 @@ export default function ReviewSection({
       <h2 id={`semester-section-${sectionKey}`} className="text-xl font-semibold text-on-surface mb-3">
         {title}
       </h2>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-        <div className="min-w-0">
-          {insights.length > 0 && (
-            <div className="mb-4" data-testid={`semester-insights-${sectionKey}`}>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-                {t('semester_review.insights_heading')}
-              </p>
-              <div className="space-y-2">
-                {insights.map((insight) => (
-                  <InsightCard
-                    key={insight.id}
-                    insight={insight}
-                    canPin={!presenting}
-                    pinned={pins.includes(insight.id)}
-                    onShow={() => onShowInsight(insight)}
-                    onPin={() => void setPin(insight, true)}
-                    onUnpin={() => void setPin(insight, false)}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-          {pinState === 'failed' && (
-            <p className="mb-2 text-[11px] text-error" role="alert">
-              {t('semester_review.save_failed')}
-            </p>
-          )}
-          <span className="block text-xs font-medium text-on-surface-variant mb-1">{t('semester_review.section_notes')}</span>
-          {pinned.length > 0 && (
-            <ul className="mb-2 flex flex-wrap gap-1.5" data-testid={`semester-pins-${sectionKey}`} aria-label={t('semester_review.insights_pinned_heading')}>
-              {pinned.map((insight) => {
-                const sentence = insightSentence(insight, t);
-                return (
-                  <li
-                    key={insight.id}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-variant px-2.5 py-1 text-[12px] text-on-surface"
-                  >
-                    <span className="truncate">{sentence}</span>
-                    {!presenting && (
-                      <button
-                        type="button"
-                        onClick={() => void setPin(insight, false)}
-                        aria-label={`${t('semester_review.insight_unpin')}: ${sentence}`}
-                        className="shrink-0 rounded-full p-0.5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface print:hidden"
-                      >
-                        <X className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <div className={cn('gap-4', !presenting && sideBySide && last && 'grid xl:grid-cols-2')}>
-            {presenting ? (
-              <div
-                className="bdoc-prose-viewer rounded-[14px] border border-outline-variant bg-background px-3 py-2"
-                data-testid={`semester-notes-${sectionKey}`}
-              >
-                {notes?.trim() ? (
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{notes}</ReactMarkdown>
-                ) : (
-                  <p className="text-on-surface-variant">{t('semester_review.section_notes_none')}</p>
-                )}
-              </div>
-            ) : (
-              <SectionNotesEditor
-                value={notes ?? ''}
-                onSave={save}
-                label={title}
-                placeholder={t('semester_review.section_placeholder')}
-                testId={`semester-editor-${sectionKey}`}
-              />
-            )}
-            {!presenting && sideBySide && last && (
-              <div
-                className="rounded-[14px] border border-outline-variant bg-surface-variant p-3 text-[13px]"
-                data-testid={`semester-last-beside-${sectionKey}`}
-              >
-                <p className="text-xs font-semibold text-on-surface">{lastTitle}</p>
-                <p className="mt-1 whitespace-pre-line text-on-surface">{last}</p>
-              </div>
-            )}
+      {factsFirst ? (
+        <>
+          {insightsBlock}
+          <div className="mb-5">{factsBlock}</div>
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+            <div className="min-w-0">{notesBlock}</div>
+            <aside className="space-y-3">{lastBlock(true)}</aside>
           </div>
-          {seedState === 'failed' && (
-            <p className="mt-2 text-[11px] text-error" role="alert">
-              {t('semester_review.save_failed')}
-            </p>
-          )}
+        </>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+          <div className="min-w-0">
+            {insightsBlock}
+            {notesBlock}
+          </div>
+          <aside className="space-y-3">
+            {factsBlock}
+            {lastBlock(false)}
+          </aside>
         </div>
-
-        <aside className="space-y-3">
-          <div className="rounded-[14px] bg-surface-variant p-3" data-testid={`semester-facts-${sectionKey}`}>
-            <p className="px-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-              {t('semester_review.facts_heading')}
-            </p>
-            <div className="mt-1">
-              {known ?? <p className="text-sm text-on-surface-variant px-3">{t('semester_review.facts_none')}</p>}
-            </div>
-          </div>
-
-          {last && foldLast && (
-            <details
-              className="rounded-[14px] border border-outline-variant p-3 print:hidden"
-              data-testid={`semester-last-${sectionKey}`}
-            >
-              <summary className="cursor-pointer select-none px-1 text-xs font-semibold text-on-surface">
-                {lastTitle}
-              </summary>
-              <p className="mt-1 whitespace-pre-line px-1 text-[13px] text-on-surface-variant">{last}</p>
-            </details>
-          )}
-          {last && !foldLast && (
-            <div className="rounded-[14px] border border-outline-variant p-3 print:hidden" data-testid={`semester-last-${sectionKey}`}>
-              <p className="px-1 text-xs font-semibold text-on-surface">{lastTitle}</p>
-              {!sideBySide && (
-                <p className="mt-1 whitespace-pre-line px-1 text-[13px] text-on-surface-variant">{last}</p>
-              )}
-              <div className="mt-2 flex flex-wrap gap-2">
-                {!presenting && (
-                  <button
-                    type="button"
-                    aria-pressed={sideBySide}
-                    onClick={() => setSideBySide((on) => !on)}
-                    className="h-8 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
-                  >
-                    {t('semester_review.read_side_by_side')}
-                  </button>
-                )}
-                {!presenting && !notes?.trim() && (
-                  <button
-                    type="button"
-                    onClick={startFromLast}
-                    className="h-8 px-3 rounded-[12px] bg-primary text-on-primary text-[13px] font-medium hover:opacity-90"
-                  >
-                    {t('semester_review.start_from_these')}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </aside>
-      </div>
+      )}
     </section>
   );
 }
