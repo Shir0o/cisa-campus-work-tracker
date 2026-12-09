@@ -1454,3 +1454,70 @@ test.describe('Full-timer journey — semester review Trainees (#2145)', () => {
     expect(new URL(page.url()).pathname).not.toBe('/semester-review');
   });
 });
+
+/**
+ * #2146: the review's YP pane sits straight after College students and groups
+ * the young people by grade from their `year`. A high-school senior is a young
+ * person, not a campus student, so they must leave the students list.
+ */
+test.describe('Full-timer journey — semester review YP (#2146)', () => {
+  const TERM = (() => {
+    const now = new Date();
+    const month = now.getUTCMonth() + 1;
+    const year = now.getUTCFullYear();
+    return month >= 8 ? { season: 'Fall', year } : { season: 'Spring', year };
+  })();
+  const TAG = `${TERM.season} ${TERM.year}`;
+
+  async function seedYoungPeople() {
+    if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
+    const auth = getAuth();
+    const fulltimer = await auth.getUserByEmail(DEFAULT_CREDENTIALS.fulltimer.email);
+    const db = adminFS();
+    const person = (name: string, year: string) => ({
+      name,
+      stage: 'Regular',
+      tags: [TAG],
+      isStudent: true,
+      year,
+      location: '',
+      email: '',
+      phone: '',
+      lastSeen: '',
+      initials: '',
+      carers: [fulltimer.uid],
+    });
+    await Promise.all([
+      db.doc('contacts/e2e-yp-senior').set(person('Yp Senior', 'High school senior')),
+      db.doc('contacts/e2e-yp-college').set(person('Yp College', 'Sophomore')),
+    ]);
+  }
+
+  test('a seeded high-school senior is under YP, not College students (#2146)', async ({ page }) => {
+    await seedYoungPeople();
+    await signInAs(page, 'fulltimer');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+
+    // YP is the rail's item straight after Students.
+    const rail = page.getByRole('navigation', { name: 'Sections' });
+    const names = await rail.getByRole('button').allTextContents();
+    expect(names.findIndex((name) => name.startsWith('Students')) + 1).toBe(
+      names.findIndex((name) => name.startsWith('YP')),
+    );
+
+    await rail.getByRole('button', { name: /^YP/ }).click();
+    const yp = page.getByTestId('semester-pane-yp');
+    await expect(yp.getByRole('heading', { name: 'Seniors' })).toBeVisible({ timeout: 15_000 });
+    await expect(yp.getByText('Yp Senior')).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
+
+    // Negative: the high schooler left the College students list, and the
+    // college-year student of ours is still on it.
+    await rail.getByRole('button', { name: /^Students/ }).click();
+    const students = page.getByTestId('semester-pane-students');
+    await expect(students.getByText('Yp College')).toBeVisible({ timeout: 15_000 });
+    await expect(students.getByText('Yp Senior')).toHaveCount(0);
+  });
+});

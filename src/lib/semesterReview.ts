@@ -255,6 +255,42 @@ export interface StudentRow {
   addedByHand: boolean;
 }
 
+/** The grade bands the YP pane groups young people by, oldest first (#2146). */
+export type YpGrade = 'collegeAge' | 'seniors' | 'juniors' | 'younger';
+
+/** The bands in the order the pane shows them: college age, seniors, juniors,
+ *  younger. */
+export const YP_GRADES: readonly YpGrade[] = ['collegeAge', 'seniors', 'juniors', 'younger'];
+
+const COLLEGE_YEAR = /^(freshman|sophomore|junior|senior|graduate)$/i;
+/** A school year below college, however the free-text "Other" year spells it. */
+const SCHOOL_YEAR = /high\s*school|\bhs\b|middle\s*school|junior\s*high|elementary|\b(6|7|8|9|10|11|12)(st|nd|rd|th)?\s*grade\b/i;
+
+/** The grade band a person's `year` puts them in for the YP pane, or null when
+ *  they are not a young person (#2146). A high-school year is YP whatever
+ *  `isStudent` says; a college year is YP only when they are not a student of
+ *  ours, which keeps the campus students in College students. */
+export function ypGradeOf(person: Pick<Contact, 'year' | 'isStudent'>): YpGrade | null {
+  const year = (person.year ?? '').trim();
+  if (!year) return null;
+  if (/^high school senior$/i.test(year)) return 'seniors';
+  if (/^high school junior$/i.test(year)) return 'juniors';
+  if (COLLEGE_YEAR.test(year)) return person.isStudent === true ? null : 'collegeAge';
+  return SCHOOL_YEAR.test(year) ? 'younger' : null;
+}
+
+/** Which pane a burden belongs to: YP for a young person, the students
+ *  otherwise (#2146). */
+export function burdenSectionOf(person: Pick<Contact, 'year' | 'isStudent'>): 'students' | 'yp' {
+  return ypGradeOf(person) ? 'yp' : 'students';
+}
+
+/** One grade of the YP pane (#2146). */
+export interface YpGradeGroup {
+  grade: YpGrade;
+  rows: StudentRow[];
+}
+
 export interface ServingGroup {
   /** Who serves these students: whoever claims them, else whoever has logged
    *  the most contact with them. Null when no one has done either. */
@@ -282,6 +318,9 @@ export interface SemesterReview {
     byDay: BibleStudyDay[];
   };
   groups: ServingGroup[];
+  /** The young people on this term's list, by grade: the same rows as the
+   *  students, grouped from `year` (#2146). */
+  ypGroups: YpGradeGroup[];
   report: ReportCounts;
   prayerList: PrayerListCounts;
   /** Students left off because only someone other than a Full-timer serves
@@ -571,30 +610,16 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   // ── Students, by who serves them ──
   const reachersByContact = contactsByReacher(input, end);
   const groupMap = new Map<string | null, StudentRow[]>();
+  const ypMap = new Map<YpGrade, StudentRow[]>();
   const added = new Set(input.manual?.added ?? []);
   const removedIds = new Set(input.manual?.removed ?? []);
   const removed: PersonRef[] = [];
   const servedByOthers: PersonRef[] = [];
   const listed: Contact[] = [];
-  for (const person of input.contacts) {
-    const byHand = added.has(person.id);
-    if (person.isStudent !== true && !byHand) continue;
-    const all = (daysByContact.get(person.id) ?? []).filter((d) => d <= end);
-    const inWindow = all.filter((d) => d >= start);
-    const went = presentAt.get(person.id);
-    const tagged = (person.tags ?? []).includes(tag);
-    if (!byHand && !tagged && !inWindow.length && !went) continue;
-    if (removedIds.has(person.id)) {
-      removed.push({ id: person.id, name: person.name });
-      continue;
-    }
-    const serving = servingLabel(person, reachersByContact.get(person.id), input.nameByUid, input.fullTimers);
-    if (serving.others && !byHand) {
-      servedByOthers.push({ id: person.id, name: person.name });
-      continue;
-    }
-    listed.push(person);
 
+  /** One person's row, the same for a student and a young person. */
+  const rowOf = (person: Contact, byHand: boolean, all: string[], inWindow: string[]): StudentRow => {
+    const went = presentAt.get(person.id);
     let steady = false;
     if (inWindow.length >= 2) {
       let gap = daysBetween(inWindow[inWindow.length - 1], end);
@@ -611,10 +636,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       }
       bibleStudy.sort((a, b) => a.weekday - b.weekday);
     }
-
-    const label = serving.label;
-    const rows = groupMap.get(label) ?? [];
-    rows.push({
+    return {
       id: person.id,
       name: person.name,
       stage: person.stage ?? '',
@@ -624,7 +646,38 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       quietDays: since !== null && since > QUIET_DAYS ? since : null,
       bibleStudy,
       addedByHand: byHand,
-    });
+    };
+  };
+
+  for (const person of input.contacts) {
+    // A young person is on the YP list by their year, whatever their kind; the
+    // YP list is never managed by hand and never filtered by who serves them.
+    const grade = ypGradeOf(person);
+    const byHand = added.has(person.id);
+    if (!grade && person.isStudent !== true && !byHand) continue;
+    const all = (daysByContact.get(person.id) ?? []).filter((d) => d <= end);
+    const inWindow = all.filter((d) => d >= start);
+    const went = presentAt.get(person.id);
+    const tagged = (person.tags ?? []).includes(tag);
+    if (!byHand && !tagged && !inWindow.length && !went) continue;
+    if (grade) {
+      ypMap.set(grade, [...(ypMap.get(grade) ?? []), rowOf(person, false, all, inWindow)]);
+      continue;
+    }
+    if (removedIds.has(person.id)) {
+      removed.push({ id: person.id, name: person.name });
+      continue;
+    }
+    const serving = servingLabel(person, reachersByContact.get(person.id), input.nameByUid, input.fullTimers);
+    if (serving.others && !byHand) {
+      servedByOthers.push({ id: person.id, name: person.name });
+      continue;
+    }
+    listed.push(person);
+
+    const label = serving.label;
+    const rows = groupMap.get(label) ?? [];
+    rows.push(rowOf(person, byHand, all, inWindow));
     groupMap.set(label, rows);
   }
   const groups: ServingGroup[] = [...groupMap.entries()]
@@ -637,6 +690,10 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       if (b.label === null) return -1;
       return b.rows.length - a.rows.length || a.label.localeCompare(b.label);
     });
+  const ypGroups: YpGradeGroup[] = YP_GRADES.filter((grade) => ypMap.has(grade)).map((grade) => ({
+    grade,
+    rows: (ypMap.get(grade) ?? []).sort((a, b) => b.contacts - a.contacts || a.name.localeCompare(b.name)),
+  }));
 
   const nameOf = (id: string) => personName.get(id) ?? (id.startsWith('sheet:') ? id.slice(6) : '');
   const byNameRef = (a: PersonRef, b: PersonRef) => a.name.localeCompare(b.name);
@@ -664,6 +721,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       byDay,
     },
     groups,
+    ypGroups,
     report: {
       students: listed.length,
       brothers: listed.filter(isBrother).length,
@@ -695,14 +753,65 @@ export interface ReviewNote {
   notes?: string;
 }
 
-/** The Board page a review freezes into: the numbers, then each student under
- *  who serves them with the burden and how it went. `t` resolves the page's
- *  words, so the snapshot reads in the app's language. */
-export function reviewMarkdown(
+/** One person's block on the Board page: their facts, then what the team said
+ *  about them. */
+function personMarkdown(
+  row: StudentRow,
+  note: ReviewNote | undefined,
+  t: (key: string) => string,
+): string[] {
+  const facts = [row.stage, `${t('semester_review.contacts')}: ${row.contacts}`];
+  for (const bs of row.bibleStudy) facts.push(`${t('semester_review.bible_study')}: ${bs.attended}/${bs.of}`);
+  const lines = [`**${row.name}** · ${facts.filter(Boolean).join(' · ')}`, ''];
+  const said = [
+    [t('semester_review.burden'), note?.burden],
+    [t('semester_review.how_it_went'), note?.howItWent],
+    [t('semester_review.team_notes'), note?.teamNotes],
+    [t('semester_review.notes'), note?.notes],
+  ].filter(([, text]) => text?.trim());
+  for (const [label, text] of said) lines.push(`- ${label}: ${text!.trim()}`);
+  if (said.length) lines.push('');
+  return lines;
+}
+
+/** The students under who serves them (#2146: the YP pane reuses the same
+ *  per-person block). */
+function studentGroupsMarkdown(
   review: SemesterReview,
   notes: Record<string, ReviewNote | undefined>,
   t: (key: string) => string,
-): string {
+): string[] {
+  const lines: string[] = [];
+  for (const group of review.groups) {
+    lines.push(`## ${group.label ?? t('semester_review.nobody_yet')}`, '');
+    for (const row of group.rows) lines.push(...personMarkdown(row, notes[row.id], t));
+  }
+  return lines;
+}
+
+/** The YP pane as Board markdown: a heading per grade, then each person. Empty
+ *  when the term has no young people (#2146). */
+export function ypMarkdown(
+  review: SemesterReview,
+  notes: Record<string, ReviewNote | undefined>,
+  t: (key: string) => string,
+): string[] {
+  if (!review.ypGroups.length) return [];
+  const lines: string[] = [`## ${t('semester_review.yp')}`, ''];
+  for (const group of review.ypGroups) {
+    lines.push(`### ${t(`semester_review.yp_grade_${group.grade}`)}`, '');
+    for (const row of group.rows) lines.push(...personMarkdown(row, notes[row.id], t));
+  }
+  return lines;
+}
+
+/** The numbers at the top and the students, before the YP pane: what the full
+ *  review keeps under its Students heading. */
+export function reviewHeadMarkdown(
+  review: SemesterReview,
+  notes: Record<string, ReviewNote | undefined>,
+  t: (key: string) => string,
+): string[] {
   const { stats } = review;
   const label = termLabel(review.term);
   const lines: string[] = [
@@ -721,22 +830,19 @@ export function reviewMarkdown(
     `- ${t('semester_review.report_prayer')}: ${review.prayerList.total}`,
     '',
   ];
-  for (const group of review.groups) {
-    lines.push(`## ${group.label ?? t('semester_review.nobody_yet')}`, '');
-    for (const row of group.rows) {
-      const note = notes[row.id];
-      const facts = [row.stage, `${t('semester_review.contacts')}: ${row.contacts}`];
-      for (const bs of row.bibleStudy) facts.push(`${t('semester_review.bible_study')}: ${bs.attended}/${bs.of}`);
-      lines.push(`**${row.name}** · ${facts.filter(Boolean).join(' · ')}`, '');
-      const said = [
-        [t('semester_review.burden'), note?.burden],
-        [t('semester_review.how_it_went'), note?.howItWent],
-        [t('semester_review.team_notes'), note?.teamNotes],
-        [t('semester_review.notes'), note?.notes],
-      ].filter(([, text]) => text?.trim());
-      for (const [label, text] of said) lines.push(`- ${label}: ${text!.trim()}`);
-      if (said.length) lines.push('');
-    }
-  }
+  lines.push(...studentGroupsMarkdown(review, notes, t));
+  return lines;
+}
+
+/** The Board page a review freezes into: the numbers, then each student under
+ *  who serves them, then the young people by grade. `t` resolves the page's
+ *  words, so the snapshot reads in the app's language. */
+export function reviewMarkdown(
+  review: SemesterReview,
+  notes: Record<string, ReviewNote | undefined>,
+  t: (key: string) => string,
+): string {
+  const lines = reviewHeadMarkdown(review, notes, t);
+  lines.push(...ypMarkdown(review, notes, t));
   return `${lines.join('\n').trimEnd()}\n`;
 }
