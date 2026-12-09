@@ -48,6 +48,7 @@ import {
   type SectionNotes,
 } from '../lib/data/semesterReview';
 import {
+  allInsights,
   buildInsights,
   buildSectionFacts,
   fullReviewMarkdown,
@@ -453,6 +454,9 @@ export default function SemesterReview() {
   }, [data, lastTerm, lastTermKey, traineeUsers, nameByUid, listedIds, pastNotes, burdensOf, oneOffs]);
 
   const insights = useMemo(() => (facts ? buildInsights(facts, lastFacts) : []), [facts, lastFacts]);
+  // A pin keeps its sentence while its fact exists, even once it slips out of
+  // its section's top three, so pins resolve against the uncapped list (#2169).
+  const everyInsight = useMemo(() => (facts ? allInsights(facts, lastFacts) : []), [facts, lastFacts]);
   // The three that lead the page: the list is already ranked by size of change.
   const topInsights = insights.slice(0, 3);
 
@@ -530,7 +534,7 @@ export default function SemesterReview() {
   const notesBySection = () => perSection((key) => sectionDoc(key).notes);
   // The Board page is a snapshot: each pin freezes as the sentence it reads
   // now, so the frozen text never changes after the review is frozen.
-  const pinnedBySection = () => perSection((key) => pinnedSentences(sectionDoc(key).pins, insights, t));
+  const pinnedBySection = () => perSection((key) => pinnedSentences(sectionDoc(key).pins, everyInsight, t));
 
   // The page's own alert if a pin's save fails; a section's card shows its own.
   const [pinsFailed, setPinsFailed] = useState(false);
