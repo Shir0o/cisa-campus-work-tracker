@@ -30,7 +30,7 @@ export function isSectionKey(value: string): value is SectionKey {
  *  like hall cleaning) is left out of both. */
 export type MeetingArea = 'campus' | 'churchLife';
 
-const CAMPUS = /bible\s*study|singing|gospel|club|campus/i;
+const CAMPUS = /bible\s*study|singing|gospel|club|campus|coordination|college\s*meeting/i;
 const CHURCH_LIFE = /\bya\b|\byp\b|young (adults|people)|new believers|life lessons|prayer|small group|lord'?s (day|table)/i;
 
 export function meetingArea(name: string): MeetingArea | null {
@@ -105,6 +105,18 @@ export interface MeetingSummary {
   /** Different people who came at least once. */
   attendees: number;
   averagePerMeeting: number | null;
+  /** False for a campus Rhythm whose term this is, with no attendance
+   *  recorded: a gap to flag, never a row of zeros (#2143). */
+  attendanceTaken: boolean;
+  /** People who came to this meeting for the first time this term. */
+  newPeople: number;
+  /** Of those, the ones who came back at least a second time. */
+  returned: number;
+  /** People who came to at least half the meetings after their first. */
+  regulars: number;
+  /** The one thing the numbers say, as the sentence's key, or null when there
+   *  is too little to say it (#2143). */
+  takeawayKey: string | null;
 }
 
 /** One day a meeting was held, with the gatherings behind it. */
@@ -117,10 +129,24 @@ export interface MeetingDay extends BibleStudyMeeting {
 export interface PersonFacts extends PersonRef {
   isStudent: boolean;
   inChurchLife: boolean;
+  /** How we met is "Outreach": they met the team on the gospel (#2143). */
+  metOnGospel: boolean;
   /** Distinct days contacted this term, oldest first. */
   days: string[];
   /** Days they came to a meeting the app counts. */
   attended: string[];
+}
+
+/** The gospel follow-through: people whose how-we-met is Outreach and whom the
+ *  term reached, and how far each stage carried them (#2143). */
+export interface GospelFunnel {
+  met: PersonRef[];
+  /** Contacted again on another day. */
+  second: PersonRef[];
+  /** Came to at least one counted meeting. */
+  came: PersonRef[];
+  /** Came to at least half the meetings after the first one they came to. */
+  regular: PersonRef[];
 }
 
 /** A burden written for a student or a YP, carried into the term that follows
@@ -160,6 +186,8 @@ export interface SectionFacts {
   communityItems: ContactItem[];
   /** Everyone reached this term, and where they came. */
   people: PersonFacts[];
+  /** The gospel follow-through for the Campus section (#2143). */
+  gospel: GospelFunnel;
   /** Burdens written this term for the students and the YP. */
   burdens: BurdenRow[];
   /** This term's one-offs from the shared calendar, each in its section. */
@@ -191,6 +219,30 @@ export interface SectionInput {
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
+/** Below this, a meeting has not been held enough times for a takeaway. */
+const MIN_TAKEAWAY_MEETINGS = 3;
+
+/** Whether someone came to at least half the meetings held after the first one
+ *  they came to: the review's definition of a regular (#2143). One occasion
+ *  alone is not a pattern. */
+function cameRegularly(allDays: readonly string[], attended: readonly string[]): boolean {
+  if (attended.length < 2) return false;
+  const first = [...attended].sort()[0];
+  const after = allDays.filter((day) => day > first).length;
+  if (!after) return false;
+  const came = attended.filter((day) => day > first).length;
+  return came * 2 >= after;
+}
+
+/** What a meeting's numbers add up to, as the takeaway's sentence key, or null
+ *  when there is too little to say (#2143). */
+function takeawayOf(held: number, fresh: number, returned: number): string | null {
+  if (held < MIN_TAKEAWAY_MEETINGS) return null;
+  if (returned > 0) return 'semester_review.takeaway_new_returning';
+  if (fresh > 0) return 'semester_review.takeaway_new_not_returning';
+  return 'semester_review.takeaway_no_new';
+}
+
 /** Whether an ISO day falls between two others, both included. */
 function between(day: string, from: string, to: string): boolean {
   if (day < from) return false;
@@ -204,10 +256,23 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
 
   // ── Campus and church life: who came to each meeting ──
   const rhythmName = new Map(input.rhythms.map((r) => [r.id, r.name]));
+  const nameOfGathering = (g: Gathering) =>
+    ((g.rhythmId && rhythmName.get(g.rhythmId)) || g.name || '').trim();
+  // Who came to each meeting before this term, so they are not counted as new
+  // this time (#2143).
+  const beforeTerm = new Map<string, Set<string>>();
+  for (const g of input.gatherings) {
+    if (g.cancelled || g.attendance === undefined || g.date >= start) continue;
+    const name = nameOfGathering(g);
+    if (!name || !meetingArea(name)) continue;
+    const seen = beforeTerm.get(name) ?? new Set<string>();
+    for (const id of g.attendance.present ?? []) seen.add(id);
+    beforeTerm.set(name, seen);
+  }
   const byMeeting = new Map<string, Map<string, MeetingDay>>();
   for (const g of input.gatherings) {
     if (g.cancelled || g.attendance === undefined || g.date < start || g.date > end) continue;
-    const name = ((g.rhythmId && rhythmName.get(g.rhythmId)) || g.name || '').trim();
+    const name = nameOfGathering(g);
     if (!name || !meetingArea(name)) continue;
     const days = byMeeting.get(name) ?? new Map<string, MeetingDay>();
     const day = days.get(g.date) ?? { date: g.date, present: [], ids: [] };
@@ -227,15 +292,56 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     .map(([name, days]) => {
       const list = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
       const total = list.reduce((sum, m) => sum + m.present.length, 0);
+      const dayDates = list.map((m) => m.date);
+      const ids = [...new Set(list.flatMap((m) => m.present.map((p) => p.id)))];
+      const came = new Map<string, string[]>();
+      for (const m of list) {
+        for (const p of m.present) {
+          const days = came.get(p.id) ?? [];
+          if (!days.includes(m.date)) days.push(m.date);
+          came.set(p.id, days);
+        }
+      }
+      const known = beforeTerm.get(name) ?? new Set<string>();
+      const fresh = ids.filter((id) => !known.has(id));
+      const returned = fresh.filter((id) => (came.get(id) ?? []).length >= 2).length;
       return {
         name,
         area: meetingArea(name)!,
         meetings: list,
-        attendees: new Set(list.flatMap((m) => m.present.map((p) => p.id))).size,
+        attendees: ids.length,
         averagePerMeeting: list.length ? Math.round((total / list.length) * 10) / 10 : null,
+        attendanceTaken: true,
+        newPeople: fresh.length,
+        returned,
+        regulars: ids.filter((id) => cameRegularly(dayDates, came.get(id) ?? [])).length,
+        takeawayKey: takeawayOf(list.length, fresh.length, returned),
       };
-    })
-    .sort((a, b) => b.meetings.length - a.meetings.length || byName(a, b));
+    });
+
+  // A campus Rhythm whose term this is, with no attendance recorded, is a gap
+  // to flag, never a zero to average or count (#2143).
+  const heldNames = new Set(meetings.map((m) => m.name));
+  for (const r of input.rhythms) {
+    const name = r.name.trim();
+    if (!name || meetingArea(name) !== 'campus' || heldNames.has(name)) continue;
+    const overlaps = (!r.termStart || r.termStart <= end) && (!r.termEnd || r.termEnd >= start);
+    if (!overlaps) continue;
+    meetings.push({
+      name,
+      area: 'campus',
+      meetings: [],
+      attendees: 0,
+      averagePerMeeting: null,
+      attendanceTaken: false,
+      newPeople: 0,
+      returned: 0,
+      regulars: 0,
+      takeawayKey: null,
+    });
+    heldNames.add(name);
+  }
+  meetings.sort((a, b) => b.meetings.length - a.meetings.length || byName(a, b));
 
   // ── Contacts this term, for the Trainees and the community saints ──
   const inWindow = input.interactions
@@ -308,6 +414,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
       name: nameOf(id),
       isStudent: contactById.get(id)?.isStudent === true,
       inChurchLife: contactById.get(id)?.inChurchLife === true,
+      metOnGospel: (contactById.get(id)?.metVia ?? '').trim().toLowerCase() === 'outreach',
       days: [],
       attended: [],
     };
@@ -322,6 +429,17 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   const people = [...peopleById.values()]
     .map((p) => ({ ...p, attended: (attendedBy.get(p.id) ?? []).sort() }))
     .sort(byName);
+
+  // ── Gospel follow-through: met, second contact, an event, regular (#2143) ──
+  const allMeetingDays = [...new Set(meetings.flatMap((m) => m.meetings.map((day) => day.date)))].sort();
+  const refOf = (p: PersonFacts): PersonRef => ({ id: p.id, name: p.name });
+  const onGospel = people.filter((p) => p.metOnGospel);
+  const gospel: GospelFunnel = {
+    met: onGospel.map(refOf),
+    second: onGospel.filter((p) => p.days.length >= 2).map(refOf),
+    came: onGospel.filter((p) => p.attended.length > 0).map(refOf),
+    regular: onGospel.filter((p) => cameRegularly(allMeetingDays, p.attended)).map(refOf),
+  };
 
   // ── One-offs: the shared calendar's single events, by their title's tag ──
   const oneOffs: OneOffRow[] = (input.oneOffs ?? [])
@@ -349,6 +467,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     community,
     communityItems,
     people,
+    gospel,
     burdens: input.burdens ?? [],
     oneOffs,
     openTodos,
@@ -487,7 +606,9 @@ export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | nul
   if (lastFacts) {
     for (const m of facts.meetings) {
       const before = lastMeeting(m.name);
-      if (!before || m.meetings.length < MIN_EFFORT_MEETINGS) continue;
+      // A term with no attendance taken is a gap, not a baseline to compare
+      // against (#2143).
+      if (!before || !before.meetings.length || m.meetings.length < MIN_EFFORT_MEETINGS) continue;
       const seen = new Set(before.meetings.flatMap((day) => day.present.map((p) => p.id)));
       const counts = new Map<string, number>();
       for (const day of m.meetings) for (const p of day.present) counts.set(p.id, (counts.get(p.id) ?? 0) + 1);
@@ -612,8 +733,39 @@ export function sectionMarkdown(
       add(todo.dueDate ? `${line} · ${fill('semester_review.todo_due', { date: todo.dueDate })}` : line);
     }
   }
-  if (key === 'campus' || key === 'churchLife') {
-    for (const m of facts.meetings.filter((x) => x.area === key)) {
+  if (key === 'campus') {
+    // Each regular campus event: its numbers, what they add up to, and a gap
+    // flagged rather than shown as zero; then the gospel follow-through.
+    for (const m of facts.meetings.filter((x) => x.area === 'campus')) {
+      if (!m.attendanceTaken) {
+        add(fill('semester_review.meeting_no_attendance', { name: m.name }));
+        continue;
+      }
+      add(
+        fill('semester_review.campus_meeting_line', {
+          name: m.name,
+          n: m.meetings.length,
+          avg: m.averagePerMeeting ?? 0,
+          new: m.newPeople,
+          returned: m.returned,
+          regulars: m.regulars,
+        }),
+      );
+      if (m.takeawayKey) add(t(m.takeawayKey));
+    }
+    if (facts.gospel.met.length) {
+      add(
+        fill('semester_review.gospel_line', {
+          met: facts.gospel.met.length,
+          second: facts.gospel.second.length,
+          came: facts.gospel.came.length,
+          regular: facts.gospel.regular.length,
+        }),
+      );
+    }
+  }
+  if (key === 'churchLife') {
+    for (const m of facts.meetings.filter((x) => x.area === 'churchLife')) {
       add(fill('semester_review.meeting_line', { name: m.name, n: m.meetings.length, people: m.attendees, avg: m.averagePerMeeting ?? 0 }));
     }
   }
