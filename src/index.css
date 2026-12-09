@@ -553,6 +553,27 @@
   scrollbar-width: none;
 }
 
+/* Wide tables on the Semester review: a quiet 6px horizontal bar, so the
+   table's bottom edge does not grow a full-size OS scrollbar. */
+.quiet-x-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+}
+.quiet-x-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.quiet-x-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.quiet-x-scroll::-webkit-scrollbar-thumb {
+  background: var(--outline-variant);
+  border-radius: 999px;
+}
+
 .custom-scrollbar {
   scrollbar-width: thin;
   scrollbar-gutter: stable;
