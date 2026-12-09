@@ -660,6 +660,56 @@ describe('Semester review page', () => {
     expect(notesCallback).not.toBeNull();
   });
 
+  it('keeps student textareas auto-sized when mounted hidden and grows with border on overflow', async () => {
+    const observers: { cb: ResizeObserverCallback; targets: Element[] }[] = [];
+    class StubResizeObserver {
+      private entry: { cb: ResizeObserverCallback; targets: Element[] };
+      constructor(cb: ResizeObserverCallback) {
+        this.entry = { cb, targets: [] };
+        observers.push(this.entry);
+      }
+      observe(target: Element) {
+        this.entry.targets.push(target);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', StubResizeObserver);
+
+    try {
+      renderPage();
+      await screen.findByRole('heading', { name: 'This semester in numbers' });
+      const sam = await findStudent('Sam Rivera');
+      openSection('Students');
+
+      const box = within(sam).getByPlaceholderText("How last semester's burden went") as HTMLTextAreaElement;
+      expect(box.style.height).toBe('auto');
+
+      let mockScrollHeight = 140;
+      let mockClientHeight = 64;
+      let mockOffsetHeight = 66;
+      let mockClientWidth = 400;
+      Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => mockScrollHeight });
+      Object.defineProperty(box, 'clientHeight', { configurable: true, get: () => mockClientHeight });
+      Object.defineProperty(box, 'offsetHeight', { configurable: true, get: () => mockOffsetHeight });
+      Object.defineProperty(box, 'clientWidth', { configurable: true, get: () => mockClientWidth });
+
+      for (const obs of observers) {
+        if (obs.targets.includes(box)) {
+          obs.cb([{ target: box } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+        }
+      }
+      expect(box.style.height).toBe('142px');
+
+      mockScrollHeight = 64;
+      mockClientHeight = 64;
+      fireEvent.change(box, { target: { value: 'Short' } });
+      expect(box.style.height).toBe('auto');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('freezes the students to the Board only after the confirm, and links the new page', async () => {
     renderPage();
     await screen.findByText('Sam Rivera');

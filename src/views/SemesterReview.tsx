@@ -1752,12 +1752,38 @@ function PeopleGroups({
  *  behind an inner scrollbar. The card, not the field, is what scrolls. */
 function AutoGrowTextarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
-  useLayoutEffect(() => {
+  const lastWidthRef = useRef(0);
+
+  const resize = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [props.value]);
+    // When the pane is hidden (`display: none`), scrollHeight and clientHeight
+    // are both 0; leaving height as 'auto' avoids pinning the box at 0px before
+    // the pane opens. Only set an explicit height when content overflows the
+    // default `rows` box, adding vertical border so `border-box` doesn't clip.
+    if (el.scrollHeight > el.clientHeight) {
+      el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    resize();
+  }, [props.value, resize]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const width = el.clientWidth;
+      if (width === lastWidthRef.current) return;
+      lastWidthRef.current = width;
+      if (width > 0) resize();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [resize]);
+
   return <textarea ref={ref} rows={2} {...props} />;
 }
 
