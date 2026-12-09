@@ -48,16 +48,18 @@ function looksLikeEnglishText(value: string): boolean {
   return /[A-Za-z]{3,}/.test(trimmed);
 }
 
-function findViolations(line: string, file: string, lineNo: number): string[] {
+export function findViolations(line: string, file: string, lineNo: number): string[] {
   const violations: string[] = [];
 
-  // JSX text: >Visible text<
-  const textPattern = />\s*([^<>{}]+?)\s*</g;
-  let textMatch: RegExpExecArray | null;
-  while ((textMatch = textPattern.exec(line)) !== null) {
-    const text = textMatch[1];
-    if (looksLikeEnglishText(text) && !text.startsWith('{') && !text.includes('${')) {
-      violations.push(`${file}:${lineNo}: JSX text "${text.trim()}"`);
+  // JSX text: >Visible text< (TSX files only; skip `=>` arrow return types)
+  if (file.endsWith('.tsx')) {
+    const textPattern = /(?<!=)>\s*([^<>{}]+?)\s*</g;
+    let textMatch: RegExpExecArray | null;
+    while ((textMatch = textPattern.exec(line)) !== null) {
+      const text = textMatch[1];
+      if (looksLikeEnglishText(text) && !text.startsWith('{') && !text.includes('${')) {
+        violations.push(`${file}:${lineNo}: JSX text "${text.trim()}"`);
+      }
     }
   }
 
