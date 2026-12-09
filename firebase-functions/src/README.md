@@ -16,6 +16,9 @@ Core Cloud Functions triggers, notification transport dispatchers, Expo receipt 
 - `expoReceiptFetcher(fetchImpl, accessToken)`: Expo delivery receipt batch retrieval (`transports.ts`)
 - `webPushSender(client)`: Standard Web Push protocol sender (`transports.ts`)
 - `processExpoReceipts(deps, now)`: Periodic Expo ticket and delivery receipt reconciler (`receipts.ts`)
+- `stageOnInteractionProd` / `stageOnInteractionQa`, `stageOnAttendanceProd` / `stageOnAttendanceQa`, `stageOnContactProd` / `stageOnContactQa`: Firestore triggers keeping contact stages current (`index.ts`)
+- `roleClaimOnUserProd`: Firestore `onDocumentWritten` trigger on `prod` for `users/{uid}`; on a `role` change it mints the `role` Auth custom claim that RTDB rules gate the live Board and meeting paths on (`index.ts`)
+- `roleClaimOnUserEmulator`: the same trigger on the emulator's `(default)` database (`index.ts`)
 - `runAskReminders(deps)` / `firestoreReminderDeps(db)`: Follow-up ask and @mention reminders (`reminders.ts`)
 - `runWeeklyReminders(deps)` / `firestoreWeeklyDeps(db)`: Weekly staff reminders on campus schedule (`reminders.ts`)
 
@@ -34,6 +37,7 @@ Core Cloud Functions triggers, notification transport dispatchers, Expo receipt 
 
 ## Side Effects
 - Reads `users/{uid}/pushDevices` and `users/{uid}`; writes `pushTickets`; updates `pushThrottle/{uid}` via transactions; removes expired/invalid devices from `users/{uid}/pushDevices` (`index.ts`).
+- On a `users/{uid}.role` change, writes the `role` custom claim on the Firebase Auth user, merged over its existing claims (`index.ts`).
 - Writes to `pushSink` collection in Firestore under local emulator (`index.ts`).
 - Outbound HTTPS POST requests to `https://exp.host/--/api/v2/push/send` and `https://exp.host/--/api/v2/push/getReceipts` (`transports.ts`).
 - Outbound HTTPS push requests to browser push service endpoints (`transports.ts`).

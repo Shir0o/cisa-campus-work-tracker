@@ -18,6 +18,7 @@ Root package manifest and platform-agnostic core library (`@cisa/core`) shared a
 Only **pure / platform-agnostic** code — no DOM, no un-injected `firebase/*` init, no React Native, no Tailwind class strings. Concretely:
 - `types.ts` — shared domain types (Contact, Interaction, BoardDoc, …).
 - `permissions.ts` — roles, `NAV_ITEMS`, `canAccessRoute`, `hasMinRole`.
+- `roleClaim.ts` — the `role` custom claim that gates the RTDB Board/meeting paths, and its merge rule.
 - `board.ts` — The Board doc model + pure date/audience helpers.
 - `inbox.ts` — the "From the team" / trainee-waiting feed derivations.
 - `walking.ts` — full-timer ↔ trainee relationship config + lookups.

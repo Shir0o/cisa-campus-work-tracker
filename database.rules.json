@@ -5,14 +5,14 @@
 
     "board_docs_rtdb": {
       "$docId": {
-        ".read": "auth != null && (auth.token.guest != true || auth.token.guestDoc == $docId)",
-        ".write": "auth != null && (auth.token.guest != true || auth.token.guestDoc == $docId)"
+        ".read": "auth != null && ((auth.token.guest == true && auth.token.guestDoc == $docId) || (auth.token.guest != true && auth.token.role == 'admin'))",
+        ".write": "auth != null && ((auth.token.guest == true && auth.token.guestDoc == $docId) || (auth.token.guest != true && auth.token.role == 'admin'))"
       }
     },
     "bible_study_meetings_rtdb": {
       "$meetingId": {
-        ".read": "auth != null && auth.token.guest != true",
-        ".write": "auth != null && auth.token.guest != true"
+        ".read": "auth != null && auth.token.guest != true && auth.token.role == 'admin'",
+        ".write": "auth != null && auth.token.guest != true && auth.token.role == 'admin'"
       }
     }
   }

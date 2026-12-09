@@ -51,6 +51,30 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 const STORAGE_KEY_OWNER_VIEW = 'cisa_owner_view_role';
 
+/**
+ * The Board's live Yjs path is gated on a `role` claim in RTDB rules, which
+ * cannot read Firestore. Ask the API to mint that claim from the user's doc
+ * when the token disagrees, then refresh the ID token so RTDB reconnects with
+ * it (#2054). A failure is non-fatal: the Board falls back to its Firestore
+ * copy on a denied RTDB read, and the next load retries.
+ */
+async function syncRoleClaim(firebaseUser: User, desiredRole: string | null): Promise<void> {
+  try {
+    const token = await firebaseUser.getIdTokenResult();
+    const currentRole = typeof token.claims.role === 'string' ? token.claims.role : null;
+    if (currentRole === desiredRole) return;
+    const idToken = await firebaseUser.getIdToken();
+    const res = await fetch('/api/sync-claims', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!res.ok) return;
+    await firebaseUser.getIdToken(true);
+  } catch {
+    // Non-fatal, as above.
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [actualRole, setActualRole] = useState<string | null>(null);
@@ -213,6 +237,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
             setIsApproved(initialApproved);
             setActualRole(initialRole);
+            await syncRoleClaim(authUser, isAppOwner(userEmail) ? 'admin' : initialRole);
             if (!authUser.displayName) {
               setUser((prev) => (prev ? ({ ...prev, displayName: resolvedDisplayName, photoURL: resolvedPhotoURL || prev.photoURL } as User) : prev));
             }
@@ -237,6 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const effective = isAdminClaim ? 'admin' : appRoleOf(data.role ?? null);
             setIsApproved(!!effective && (data.approved || isAdminClaim));
             setActualRole(effective);
+            await syncRoleClaim(authUser, isAppOwner(userEmail) ? 'admin' : effective);
 
             const resolvedDisplayName = authUser.displayName || data?.displayName || authUser.email?.split('@')[0] || 'Member';
             const resolvedPhotoURL = authUser.photoURL || data?.photoURL || '';
@@ -254,6 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 const effective = isAdminClaim ? 'admin' : appRoleOf(data.role ?? null);
                 setIsApproved(!!effective && (data.approved || isAdminClaim));
                 setActualRole(effective);
+                void syncRoleClaim(authUser, isAppOwner(userEmail) ? 'admin' : effective);
                 if (data?.displayName) {
                   setUser((prev) => (prev && prev.displayName !== data.displayName ? ({ ...prev, displayName: data.displayName, photoURL: data.photoURL || prev.photoURL } as User) : prev));
                 }

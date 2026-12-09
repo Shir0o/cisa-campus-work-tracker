@@ -13,6 +13,7 @@ import { getAuth } from "firebase-admin/auth";
 import dotenv from "dotenv";
 import { FeedbackPipeline } from "./src/server/feedbackPipeline";
 import { OWNER_EMAIL } from "./src/lib/permissions";
+import { roleClaimFor, mergeRoleClaim } from "./packages/core/src/roleClaim";
 import { buildAttendancePreview } from "./src/lib/sync/attdCorrelator";
 import { visibleToOf, type ContactTies } from "./src/lib/contactTies";
 import { ContactCombineEngine, ContactEngineError } from "./src/server/contactEngine";
@@ -286,6 +287,49 @@ export async function createApp() {
     } catch (error: any) {
       console.error("Error in POST /api/feedback: ", error);
       res.status(500).json({ error: error.message || "Internal Server Error" });
+    }
+  });
+
+  // RTDB rules cannot read Firestore, so the Board's live Yjs path (and the
+  // meeting editor that mirrors it) gate on a `role` custom claim instead. Mint
+  // that claim from the caller's own users/{uid} doc — never from the request
+  // body, so this cannot escalate anyone — and leave every other claim (the
+  // manually-set `admin`) untouched. AuthProvider calls it when the token
+  // disagrees with the doc, then forces a token refresh (#2054).
+  app.post("/api/sync-claims", standardRateLimiter, async (req, res) => {
+    let decoded: Awaited<ReturnType<typeof authenticateFirebaseUser>>;
+    try {
+      decoded = await authenticateFirebaseUser(req);
+    } catch (authErr: any) {
+      console.error("Firebase ID token verification failed:", authErr);
+      return res.status(401).json({ error: "Unauthorized: " + (authErr.message || String(authErr)) });
+    }
+
+    try {
+      const snap = await getAdminDb().collection("users").doc(decoded.uid).get();
+      if (!snap.exists) {
+        return res.status(404).json({ error: "User record not found." });
+      }
+      const data = snap.data() || {};
+      // The shared policy: the stored role plus the verified owner address,
+      // mirroring firestore.rules isAdmin()/isSuperAdmin().
+      const role = roleClaimFor({
+        role: data.role,
+        email: decoded.email,
+        emailVerified: decoded.email_verified === true,
+      });
+
+      const adminAuth = getAdminAuth();
+      const user = await adminAuth.getUser(decoded.uid);
+      const claims = mergeRoleClaim(user.customClaims, role);
+      if (claims) {
+        // setCustomUserClaims replaces the whole object, so it is sent merged.
+        await adminAuth.setCustomUserClaims(decoded.uid, claims);
+      }
+      return res.json({ role });
+    } catch (error: any) {
+      console.error("Error in POST /api/sync-claims: ", error);
+      return res.status(500).json({ error: error.message || "Internal Server Error" });
     }
   });
 

@@ -15,6 +15,8 @@ const {
   mockGenerateContent,
   mockVerifyIdToken,
   mockCreateCustomToken,
+  mockGetUser,
+  mockSetCustomUserClaims,
   fetchMock,
   getFirestoreDbIds,
 } = vi.hoisted(() => {
@@ -182,6 +184,8 @@ const {
     mockGenerateContent: vi.fn(),
     mockVerifyIdToken: vi.fn(),
     mockCreateCustomToken: vi.fn(),
+    mockGetUser: vi.fn(),
+    mockSetCustomUserClaims: vi.fn(),
     fetchMock: vi.fn(),
     getFirestoreDbIds: [] as (string | undefined)[],
     DELETE_SENTINEL,
@@ -211,6 +215,8 @@ vi.mock("firebase-admin/auth", () => ({
   getAuth: () => ({
     verifyIdToken: mockVerifyIdToken,
     createCustomToken: mockCreateCustomToken,
+    getUser: mockGetUser,
+    setCustomUserClaims: mockSetCustomUserClaims,
   }),
 }));
 
@@ -246,6 +252,8 @@ beforeEach(async () => {
   getFirestoreDbIds.length = 0;
   mockVerifyIdToken.mockResolvedValue({ uid: "u-123", email: "u@example.com", name: "Unit Tester" });
   mockCreateCustomToken.mockResolvedValue("minted-token");
+  mockGetUser.mockResolvedValue({ customClaims: {} });
+  mockSetCustomUserClaims.mockResolvedValue(undefined);
   mockGenerateContent.mockReset();
   mockGenerateContent.mockResolvedValue({ text: '{"name":"Jane Doe","role":"Student","location":"Cafeteria"}' });
   fetchMock.mockReset();
@@ -2459,5 +2467,105 @@ describe("cut endpoints", () => {
   it.each(gone)("%s %s is no longer routed", async (method, path) => {
     const res = await request(app)[method](path).send({});
     expect(res.status).toBe(404);
+  });
+});
+
+// The live Board and meeting paths are gated in RTDB rules on a `role` claim,
+// because those rules cannot read Firestore. This route is the only writer of
+// that claim, and it must derive it from the caller's own users/{uid} doc
+// (#2054).
+describe("POST /api/sync-claims", () => {
+  const sync = () =>
+    request(app).post("/api/sync-claims").set("Authorization", "Bearer tok");
+
+  it("refuses a caller with no ID token", async () => {
+    const res = await request(app).post("/api/sync-claims");
+    expect(res.status).toBe(401);
+  });
+
+  it("404s when the caller has no user record", async () => {
+    const res = await sync();
+    expect(res.status).toBe(404);
+    expect(mockSetCustomUserClaims).not.toHaveBeenCalled();
+  });
+
+  it("mints role admin for a Full-timer and keeps their other claims", async () => {
+    seedDoc("users", "u-123", { role: "admin", approved: true });
+    mockGetUser.mockResolvedValue({ customClaims: { admin: true } });
+
+    const res = await sync();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ role: "admin" });
+    expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { admin: true, role: "admin" });
+  });
+
+  it("mints role manager for a pending Trainee, so the Board denies them (#2054)", async () => {
+    seedDoc("users", "u-123", { role: "manager", approved: false });
+
+    const res = await sync();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ role: "manager" });
+    expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { role: "manager" });
+  });
+
+  it("cannot be escalated by the request body", async () => {
+    seedDoc("users", "u-123", { role: "manager", approved: false });
+
+    const res = await request(app)
+      .post("/api/sync-claims")
+      .set("Authorization", "Bearer tok")
+      .send({ role: "admin", uid: "someone-else" });
+
+    expect(res.body).toEqual({ role: "manager" });
+    expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { role: "manager" });
+  });
+
+  it("removes a stale role claim when the doc holds a cut Student/Community role", async () => {
+    seedDoc("users", "u-123", { role: "operator", approved: true });
+    mockGetUser.mockResolvedValue({ customClaims: { admin: true, role: "admin" } });
+
+    const res = await sync();
+
+    expect(res.body).toEqual({ role: null });
+    expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { admin: true });
+  });
+
+  it("writes nothing when the claim already matches the doc", async () => {
+    seedDoc("users", "u-123", { role: "admin", approved: true });
+    mockGetUser.mockResolvedValue({ customClaims: { role: "admin" } });
+
+    const res = await sync();
+
+    expect(res.status).toBe(200);
+    expect(mockSetCustomUserClaims).not.toHaveBeenCalled();
+  });
+
+  it("treats the owner's verified address as a Full-timer even if the doc lags", async () => {
+    mockVerifyIdToken.mockResolvedValue({
+      uid: "u-123",
+      email: "yilongwang05@gmail.com",
+      email_verified: true,
+    });
+    seedDoc("users", "u-123", { role: "manager", approved: false });
+
+    const res = await sync();
+
+    expect(res.body).toEqual({ role: "admin" });
+    expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { role: "admin" });
+  });
+
+  it("does not trust an unverified owner address", async () => {
+    mockVerifyIdToken.mockResolvedValue({
+      uid: "u-123",
+      email: "yilongwang05@gmail.com",
+      email_verified: false,
+    });
+    seedDoc("users", "u-123", { role: "manager", approved: false });
+
+    const res = await sync();
+
+    expect(res.body).toEqual({ role: "manager" });
   });
 });
