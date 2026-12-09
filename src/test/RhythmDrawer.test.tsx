@@ -136,6 +136,34 @@ describe('RhythmDrawer (issue #957)', () => {
     });
   });
 
+  it('marks a Rhythm as a small group, and unmarks it, on save (#2173)', async () => {
+    const { unmount } = render(
+      <RhythmDrawer isOpen={true} onClose={onClose} rhythm={rhythm} gatherings={gatherings} contacts={contacts} />,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: /small group/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => {
+      expect(updateRhythm).toHaveBeenCalledWith('r1', expect.objectContaining({ kind: 'smallGroup' }));
+    });
+
+    unmount();
+    vi.mocked(updateRhythm).mockClear();
+    render(
+      <RhythmDrawer
+        isOpen={true}
+        onClose={onClose}
+        rhythm={{ ...rhythm, kind: 'smallGroup' }}
+        gatherings={gatherings}
+        contacts={contacts}
+      />,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: /small group/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => {
+      expect(updateRhythm).toHaveBeenCalledWith('r1', expect.objectContaining({ kind: null }));
+    });
+  });
+
   it('creates a contact from a typed name and adds it to the roster', async () => {
     render(<RhythmDrawer isOpen={true} onClose={onClose} rhythm={rhythm} gatherings={gatherings} contacts={contacts} />);
     fireEvent.change(screen.getByPlaceholderText(/Add attendee or walk-in/i), { target: { value: 'Zed' } });

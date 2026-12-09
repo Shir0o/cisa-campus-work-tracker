@@ -29,12 +29,13 @@ export default function RhythmDrawer({ isOpen, onClose, rhythm, gatherings, cont
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [roster, setRoster] = useState<string[]>([]);
+  const [smallGroup, setSmallGroup] = useState(false);
   const [rosterSearch, setRosterSearch] = useState('');
   const [newTermEnd, setNewTermEnd] = useState('');
   const [isCreatingContact, setIsCreatingContact] = useState(false);
   // The form as it opened, so "dirty" means the person changed something and
   // closing asks before it discards the edit (spec #1444).
-  const [baseline, setBaseline] = useState<{ name: string; location: string; roster: string[] } | null>(null);
+  const [baseline, setBaseline] = useState<{ name: string; location: string; roster: string[]; smallGroup: boolean } | null>(null);
   const { undoSnack, showUndoSnack, closeUndoSnack } = useUndoSnack();
 
   useEffect(() => {
@@ -42,9 +43,10 @@ export default function RhythmDrawer({ isOpen, onClose, rhythm, gatherings, cont
       setName(rhythm.name);
       setLocation(rhythm.location ?? '');
       setRoster(rhythm.roster);
+      setSmallGroup(rhythm.kind === 'smallGroup');
       setRosterSearch('');
       setNewTermEnd(rhythm.termEnd);
-      setBaseline({ name: rhythm.name, location: rhythm.location ?? '', roster: rhythm.roster });
+      setBaseline({ name: rhythm.name, location: rhythm.location ?? '', roster: rhythm.roster, smallGroup: rhythm.kind === 'smallGroup' });
     }
   }, [isOpen, rhythm]);
 
@@ -67,6 +69,9 @@ export default function RhythmDrawer({ isOpen, onClose, rhythm, gatherings, cont
         name: name.trim(),
         location: location.trim() || null,
         roster,
+        // Only write the marker when it changed, so an ordinary save leaves the
+        // Rhythm's other fields untouched (#2173).
+        ...(smallGroup === (rhythm.kind === 'smallGroup') ? {} : { kind: smallGroup ? 'smallGroup' : null }),
       });
       onClose();
     } finally {
@@ -158,7 +163,8 @@ export default function RhythmDrawer({ isOpen, onClose, rhythm, gatherings, cont
     !!baseline &&
     (name !== baseline.name ||
       location !== baseline.location ||
-      roster.join('\u0000') !== baseline.roster.join('\u0000'));
+      roster.join('\u0000') !== baseline.roster.join('\u0000') ||
+      smallGroup !== baseline.smallGroup);
 
   return (
     <>
@@ -209,6 +215,21 @@ export default function RhythmDrawer({ isOpen, onClose, rhythm, gatherings, cont
               aria-label={t('modals.location')}
               className="w-full bg-transparent text-sm text-on-surface outline-none"
             />
+          </label>
+        </PopupSection>
+
+        <PopupSection
+          label={t('attendance.small_group', 'Small group')}
+          hint={t('attendance.small_group_hint', 'Reads as a small group in the semester review, whatever the Rhythm is called.')}
+        >
+          <label className="flex h-10 cursor-pointer items-center gap-3 rounded-sm border border-transparent bg-surface-container-low px-3.5 text-sm text-on-surface">
+            <input
+              type="checkbox"
+              checked={smallGroup}
+              onChange={(e) => setSmallGroup(e.target.checked)}
+              className="h-4 w-4 accent-primary"
+            />
+            <span>{t('attendance.small_group_mark', 'This Rhythm is a small group')}</span>
           </label>
         </PopupSection>
 

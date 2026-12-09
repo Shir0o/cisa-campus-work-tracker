@@ -112,7 +112,7 @@ const baseDataset = {
   rhythms: [
     { id: 'r-bs', name: 'Bible Study', cadence: { type: 'weekly', days: [2] }, location: 'Library', roster: [] },
     // A campus Rhythm the term never took attendance for (#2143).
-    { id: 'r-coord', name: 'Student coordination', cadence: { type: 'weekly', days: [1] }, location: 'JSC', roster: [] },
+    { id: 'r-coord', name: 'College meeting (Fullerton)', cadence: { type: 'weekly', days: [1] }, location: 'JSC', roster: [] },
   ],
   stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
 };
@@ -762,7 +762,7 @@ describe('Semester review page', () => {
     // Held, average, new and came back, regulars.
     expect(facts).toHaveTextContent('Bible Study: held 1 times · 2 a meeting · 2 new, 0 came back · 0 regulars');
     // A Rhythm the term never took attendance for is a gap, not a zero.
-    expect(facts).toHaveTextContent('Student coordination: no attendance taken this semester.');
+    expect(facts).toHaveTextContent('College meeting (Fullerton): no attendance taken this semester.');
     // The gospel follow-through, each stage counting only Outreach people.
     const funnel = within(facts).getByTestId('semester-gospel-funnel');
     expect(funnel).toHaveTextContent('1 met on the gospel');

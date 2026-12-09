@@ -204,6 +204,10 @@ export interface Rhythm {
   location?: string;
   /** The standing roster — who's expected at every occasion, absent an override. */
   roster: string[];
+  /** Set when the team names this Rhythm as a small group (#2173). The semester
+   *  review reads it as Church life whatever the Rhythm is called, so a group
+   *  named after a household still counts; absent, the name decides. */
+  kind?: 'smallGroup';
   /** yyyy-MM-dd — earliest generated occurrence. */
   termStart: string;
   /** yyyy-MM-dd — extendable; `extendRhythmTerm` generates occasions up to it. */

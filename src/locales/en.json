@@ -958,7 +958,10 @@
     "remove_rhythm_confirm": "Remove this Rhythm? Past gatherings stay on record as one-offs, keeping who came. Upcoming weeks are removed with it.",
     "last_with_us_at": "Last with us at {event} · {date} — {n} gatherings ago",
     "reach_out": "Reach out",
-    "rhythm_noun": "Rhythm"
+    "rhythm_noun": "Rhythm",
+    "small_group": "Small group",
+    "small_group_hint": "Reads as a small group in the semester review, whatever the Rhythm is called.",
+    "small_group_mark": "This Rhythm is a small group"
   },
   "coordination": {
     "pages": "Pages",

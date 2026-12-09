@@ -136,6 +136,31 @@ describe('rhythms lib', () => {
       expect(batchSet.mock.calls[0][1].location).toBe('Chapel');
     });
 
+    it('writes the small-group marker when the Rhythm is one (#2173)', async () => {
+      await createRhythm({
+        name: 'The Okafors',
+        cadence: { type: 'weekly', days: [5] },
+        roster: [],
+        termStart: '2026-09-04',
+        termEnd: '2026-09-04',
+        createdById: 'u1',
+        kind: 'smallGroup',
+      });
+      expect(batchSet.mock.calls[0][1].kind).toBe('smallGroup');
+    });
+
+    it('omits the small-group marker when the Rhythm is not one', async () => {
+      await createRhythm({
+        name: 'Singing',
+        cadence: { type: 'weekly', days: [2] },
+        roster: [],
+        termStart: '2026-09-01',
+        termEnd: '2026-09-01',
+        createdById: 'u1',
+      });
+      expect(batchSet.mock.calls[0][1]).not.toHaveProperty('kind');
+    });
+
     it('surfaces write failures through handleFirestoreError', async () => {
       batchCommit.mockRejectedValueOnce(new Error('denied'));
       await expect(createRhythm({
@@ -180,6 +205,15 @@ describe('rhythms lib', () => {
       const payload = vi.mocked(updateDoc).mock.calls[0][1] as unknown as Record<string, unknown>;
       expect(payload).toEqual({ roster: [] });
       expect(payload).not.toHaveProperty('location');
+    });
+
+    it('sets and clears the small-group marker (#2173)', async () => {
+      await updateRhythm('r1', { kind: 'smallGroup' });
+      expect(updateDoc).toHaveBeenCalledWith({ path: 'rhythms/r1' }, { kind: 'smallGroup' });
+
+      vi.mocked(updateDoc).mockClear();
+      await updateRhythm('r1', { kind: null });
+      expect(updateDoc).toHaveBeenCalledWith({ path: 'rhythms/r1' }, { kind: 'DELETE_FIELD' });
     });
 
     it('surfaces update failures', async () => {
