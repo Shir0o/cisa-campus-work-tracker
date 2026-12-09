@@ -1084,8 +1084,12 @@ export interface Insight {
   values: Record<string, string | number>;
   /** The rows behind it: gathering, interaction or person ids. */
   evidence: string[];
-  /** How big the change is, in the insight's own unit. Ranks the list. */
+  /** How big the change is, in the insight's own unit: people, a delta, or a
+   *  count of meetings. Says what the card reports, not what ranks it. */
   size: number;
+  /** How big the change is as a share of where it started, so kinds that
+   *  count different things can be ranked against each other (#2171). */
+  score: number;
 }
 
 /** Three a section is a page, not a spreadsheet; the top three overall lead. */
@@ -1101,6 +1105,8 @@ const MIN_TREND_CHANGE = 1;
 const MIN_TREND_MEETINGS = 2;
 /** Held fewer times than this, a meeting has not tried hard enough to say. */
 const MIN_EFFORT_MEETINGS = 3;
+/** A meeting count that moved less than a quarter says the schedule held. */
+const MIN_EFFORT_CHANGE = 0.25;
 /** Three contacts and someone is a regular. */
 const REGULAR_CONTACTS = 3;
 /** Below half, the spread is not concentrated enough to name one person. */
@@ -1122,11 +1128,20 @@ function averageOf(days: MeetingDay[]): number {
   return round1(days.reduce((sum, day) => sum + day.present.length, 0) / days.length);
 }
 
+/** A movement as a share of where it started: the one yardstick every kind
+ *  can be set against, whatever unit it counts in (#2171). */
+function relativeChange(delta: number, base: number): number {
+  if (base > 0) return Math.abs(delta) / base;
+  return delta === 0 ? 0 : 1;
+}
+
 /** What the term's numbers say, strongest first: each insight carries the
- *  sentence to say, the rows behind it, and the size of the change. Every kind
- *  is derived from the two terms' facts, so an edit in the tracker moves them
- *  at once. Uncapped: a pinned chip resolves against the whole list (#2169),
- *  so a pin outlives its place in a section's top three. */
+ *  sentence to say, the rows behind it, and how far it moved. Kinds count
+ *  different things, so they are ranked by the `score` share rather than the
+ *  raw `size` (#2171). Every kind is derived from the two terms' facts, so an
+ *  edit in the tracker moves them at once. Uncapped: a pinned chip resolves
+ *  against the whole list (#2169), so a pin outlives its place in a section's
+ *  top three. */
 export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null): Insight[] {
   const found: Insight[] = [];
   const mid = midpointOf(facts.window);
@@ -1149,6 +1164,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
       values: { name: m.name, avg: m.averagePerMeeting, last: before.averagePerMeeting, term: lastTerm },
       evidence: [...dayIds(m), ...dayIds(before)],
       size: Math.abs(delta),
+      score: relativeChange(delta, before.averagePerMeeting),
     });
   }
 
@@ -1169,19 +1185,22 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
       values: { name: m.name, first: firstAvg, second: secondAvg },
       evidence: dayIds(m),
       size: Math.abs(delta),
+      score: relativeChange(delta, firstAvg),
     });
   }
 
-  // Drop-off: met, then a second contact, then regular, then the church life.
-  const met = facts.people.filter((p) => p.days.length > 0);
-  const stages = [
-    ['second', met.filter((p) => p.days.length >= 2)],
-    ['regular', met.filter((p) => p.days.length >= REGULAR_CONTACTS)],
-    ['church', met.filter((p) => p.inChurchLife)],
-  ] as const;
+  // Drop-off: the gospel funnel — met, a second contact, a counted meeting,
+  // then regular — and only the step that lost the most, so the three
+  // near-duplicates stop crowding the page (#2143, #2171).
+  const met = facts.gospel.met;
   if (met.length >= MIN_FUNNEL_PEOPLE) {
-    for (const [stage, rows] of stages) {
-      if (rows.length >= met.length) continue;
+    const stages = [
+      ['second', facts.gospel.second],
+      ['came', facts.gospel.came],
+      ['regular', facts.gospel.regular],
+    ] as const;
+    const [stage, rows] = stages.reduce((worst, step) => (step[1].length >= worst[1].length ? worst : step));
+    if (rows.length < met.length) {
       found.push({
         id: `dropOff:campus:${stage}`,
         section: 'campus',
@@ -1190,18 +1209,22 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
         values: { met: met.length, n: rows.length },
         evidence: rows.map((p) => p.id),
         size: met.length - rows.length,
+        score: (met.length - rows.length) / met.length,
       });
     }
   }
 
   // Effort vs return: how often a meeting was held, and the new people who
-  // came back a second time. "New" needs the term before to mean anything.
+  // came back a second time. "New" needs the term before to mean anything,
+  // and so does a change in how often it met (#2171).
   if (lastFacts) {
     for (const m of facts.meetings) {
       const before = lastMeeting(m.name);
       // A term with no attendance taken is a gap, not a baseline to compare
       // against (#2143).
       if (!before || !before.meetings.length || m.meetings.length < MIN_EFFORT_MEETINGS) continue;
+      const held = (m.meetings.length - before.meetings.length) / before.meetings.length;
+      if (Math.abs(held) < MIN_EFFORT_CHANGE) continue;
       const seen = new Set(before.meetings.flatMap((day) => day.present.map((p) => p.id)));
       const counts = new Map<string, number>();
       for (const day of m.meetings) for (const p of day.present) counts.set(p.id, (counts.get(p.id) ?? 0) + 1);
@@ -1217,6 +1240,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
           : { name: m.name, n: m.meetings.length },
         evidence: [...dayIds(m), ...returned],
         size: m.meetings.length,
+        score: Math.abs(held),
       });
     }
   }
@@ -1239,6 +1263,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
       values: shared ? { pct: Math.round(part * 100), total } : { n: top.contacts, total },
       evidence: [top.id],
       size: top.contacts,
+      score: part,
     });
   };
   concentration(
@@ -1268,6 +1293,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
         values: { pair: names, n: stalled.people.length, m: pair.founded, stage: stalled.label },
         evidence: stalled.people.map((p) => p.id),
         size: stalled.people.length,
+        score: stalled.people.length / pair.founded,
       });
     }
     if (pair.followUpDays !== null && pair.founded >= MIN_FUNNEL_PEOPLE) {
@@ -1282,6 +1308,9 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
           ...pair.unplaced.map((p) => p.id),
         ],
         size: pair.founded,
+        // Days have no natural zero, so a same-day follow-up scores 1 and a
+        // week's wait about an eighth.
+        score: 1 / (1 + pair.followUpDays),
       });
     }
     if (pair.quiet.length >= 2) {
@@ -1293,6 +1322,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
         values: { pair: names, n: pair.quiet.length },
         evidence: pair.quiet.map((p) => p.id),
         size: pair.quiet.length,
+        score: pair.quiet.length / pair.founded,
       });
     }
   }
@@ -1306,6 +1336,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
       !p.days.some((day) => day > mid),
   );
   if (quiet.length) {
+    const students = facts.people.filter((p) => p.isStudent && p.days.length > 0).length;
     found.push({
       id: 'quiet:students',
       section: 'students',
@@ -1314,6 +1345,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
       values: { n: quiet.length },
       evidence: quiet.map((p) => p.id),
       size: quiet.length,
+      score: students ? quiet.length / students : 1,
     });
   }
 
@@ -1331,10 +1363,12 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
       values: { burden: burden.burden, n: came },
       evidence: [burden.id],
       size: person && person.days.length ? 1 : 2,
+      // Never reached at all is worse than reached and never brought along.
+      score: person && person.days.length ? 0.5 : 1,
     });
   }
 
-  return found.sort((a, b) => b.size - a.size || a.id.localeCompare(b.id));
+  return found.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 }
 
 /** The page's cards: the three biggest in each section, strongest first. */
