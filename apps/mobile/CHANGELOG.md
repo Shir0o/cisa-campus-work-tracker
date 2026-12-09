@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.0...v1.18.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mobile:** stop re-showing the splash on every auth emission ([#2197](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2197)) ([6eb72a7](https://github.com/Shir0o/cisa-campus-work-tracker/commit/6eb72a72c2276cf84feca7de53dc50044d411339)), closes [#2057](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2057)
+
 ## [1.18.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.17.3...v1.18.0) (2026-12-07)
 
 
