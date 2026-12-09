@@ -414,6 +414,14 @@ describe('one-off calendar events (#2141)', () => {
     expect(oneOffSection('[Unknown] Something')).toBe('misc');
   });
 
+  it('infers the campus section from a known title when the event is untagged, and keeps a tag as the override (#2172)', () => {
+    expect(oneOffSection('Club Rush @ SAC')).toBe('campus');
+    expect(oneOffSection('BFA table')).toBe('campus');
+    expect(oneOffSection('College Conference')).toBe('campus');
+    expect(oneOffSection('[Community] College Conference')).toBe('community');
+    expect(oneOffSection('Newsletter')).toBe('misc');
+  });
+
   it("keeps this term's one-offs only, in day order, each in its section and without its tag", () => {
     const facts = buildSectionFacts(
       input({

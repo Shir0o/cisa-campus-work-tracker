@@ -99,12 +99,20 @@ function oneOffTitle(title: string): string {
   return title.replace(ONE_OFF_TAG, '').trim() || title.trim();
 }
 
-/** The section a one-off belongs in, by its title's tag; a one-off with no
- *  tag, or an unknown one, is Miscellaneous. */
+/** Titles the team uses without a tag, which still name the campus: it runs
+ *  these events, so an untagged one is a campus one-off rather than
+ *  Miscellaneous. A tag stays the override (#2172). */
+const ONE_OFF_CAMPUS_TITLE = /\b(?:club\s*rush|bfa|college\s+conference)\b/i;
+
+/** The section a one-off belongs in: its title's tag first, then a known
+ *  untagged campus title; anything else is Miscellaneous. */
 export function oneOffSection(title: string): OneOffSection {
-  const tag = ONE_OFF_TAG.exec(title)?.[1] ?? '';
-  const key = tag.trim().toLowerCase().replace(/\s+/g, ' ');
-  return ONE_OFF_SECTIONS[key] ?? 'misc';
+  const tag = ONE_OFF_TAG.exec(title)?.[1];
+  if (tag !== undefined) {
+    const key = tag.trim().toLowerCase().replace(/\s+/g, ' ');
+    return ONE_OFF_SECTIONS[key] ?? 'misc';
+  }
+  return ONE_OFF_CAMPUS_TITLE.test(title) ? 'campus' : 'misc';
 }
 
 export interface MeetingSummary {
