@@ -12,6 +12,7 @@
 // end; "quiet" is someone reached before with no contact for over 30 days.
 // Attendance is Bible study only, by the team's own rule.
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../types';
+import { normalizeTag } from './tags';
 import { isOnTeamPrayer } from './teamPrayer';
 
 export type TermSeason = 'spring' | 'fall';
@@ -67,8 +68,18 @@ export function recentTerms(day: string, count: number): Term[] {
   return terms;
 }
 
+function localDayOf(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function dayOf(value: unknown): string {
-  const day = typeof value === 'string' ? value.slice(0, 10) : '';
+  if (typeof value !== 'string') return '';
+  if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(value)) {
+    const at = new Date(value);
+    if (!Number.isNaN(at.getTime())) return localDayOf(at);
+  }
+  const day = value.slice(0, 10);
   return DAY_PATTERN.test(day) ? day : '';
 }
 
@@ -379,6 +390,10 @@ function servingLabel(
   return { label: null, others };
 }
 
+function hasTag(contact: Contact, tag: string): boolean {
+  return (contact.tags ?? []).some((t) => normalizeTag(t) === tag);
+}
+
 /** The numbers at the top, for one term. Split out so the page can compare
  *  the term before without building its rows. */
 function termStats(
@@ -389,7 +404,7 @@ function termStats(
   tag: string,
   inPersonDays: Map<string, Set<string>>,
 ) {
-  const cohort = input.contacts.filter((c) => (c.tags ?? []).includes(tag));
+  const cohort = input.contacts.filter((c) => hasTag(c, tag));
   const people: Record<StatKey, PersonRef[]> = {
     cohort: [],
     reached: [],
@@ -415,9 +430,10 @@ function termStats(
       }
     }
 
-    if (inWindow.length >= 2) {
-      let gap = daysBetween(inWindow[inWindow.length - 1], end);
-      for (let i = 1; i < inWindow.length; i++) gap = Math.max(gap, daysBetween(inWindow[i - 1], inWindow[i]));
+    const uniqueInWindow = [...new Set(inWindow)];
+    if (uniqueInWindow.length >= 2) {
+      let gap = daysBetween(uniqueInWindow[uniqueInWindow.length - 1], end);
+      for (let i = 1; i < uniqueInWindow.length; i++) gap = Math.max(gap, daysBetween(uniqueInWindow[i - 1], uniqueInWindow[i]));
       if (gap <= STEADY_MAX_GAP_DAYS) people.steady.push(ref);
     }
 
@@ -616,10 +632,11 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   /** One person's row, the same for a student and a young person. */
   const rowOf = (person: Contact, byHand: boolean, all: string[], inWindow: string[]): StudentRow => {
     const went = presentAt.get(person.id);
+    const uniqueInWindow = [...new Set(inWindow)];
     let steady = false;
-    if (inWindow.length >= 2) {
-      let gap = daysBetween(inWindow[inWindow.length - 1], end);
-      for (let i = 1; i < inWindow.length; i++) gap = Math.max(gap, daysBetween(inWindow[i - 1], inWindow[i]));
+    if (uniqueInWindow.length >= 2) {
+      let gap = daysBetween(uniqueInWindow[uniqueInWindow.length - 1], end);
+      for (let i = 1; i < uniqueInWindow.length; i++) gap = Math.max(gap, daysBetween(uniqueInWindow[i - 1], uniqueInWindow[i]));
       steady = gap <= STEADY_MAX_GAP_DAYS;
     }
     const last = all[all.length - 1] ?? null;
@@ -654,7 +671,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
     const all = (daysByContact.get(person.id) ?? []).filter((d) => d <= end);
     const inWindow = all.filter((d) => d >= start);
     const went = presentAt.get(person.id);
-    const tagged = (person.tags ?? []).includes(tag);
+    const tagged = hasTag(person, tag);
     if (!byHand && !tagged && !inWindow.length && !went) continue;
     if (removedIds.has(person.id)) {
       removed.push({ id: person.id, name: person.name });
@@ -697,6 +714,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   const isBrother = (c: Contact) => ['m', 'male', 'brother'].includes(gender(c));
   const isSister = (c: Contact) => ['f', 'female', 'sister'].includes(gender(c));
   const praying = input.contacts.filter((c) => isOnTeamPrayer(c));
+  const listedIds = new Set(listed.map((c) => c.id));
   return {
     term,
     window: { start, end },
@@ -724,7 +742,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       sisters: listed.filter(isSister).length,
       inChurchLife: listed.filter((c) => c.inChurchLife === true).length,
       newer: listed.filter((c) => c.inChurchLife !== true).length,
-      inPersonContacts: contactItems.filter((c) => c.kind === 'inPerson').length,
+      inPersonContacts: contactItems.filter((c) => c.kind === 'inPerson' && listedIds.has(c.contactId)).length,
     },
     prayerList: {
       total: praying.length,

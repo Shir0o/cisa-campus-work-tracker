@@ -1380,7 +1380,7 @@ function StatCards({
       of: stats.reached,
     },
     { key: 'steady', label: t('semester_review.stat_steady'), sub: t('semester_review.stat_steady_sub'), of: stats.reached },
-    { key: 'quiet', label: t('semester_review.stat_quiet'), sub: t('semester_review.stat_quiet_sub'), of: stats.reached },
+    { key: 'quiet', label: t('semester_review.stat_quiet'), sub: t('semester_review.stat_quiet_sub'), of: stats.cohort },
     {
       key: 'meetsInPerson',
       label: t('semester_review.stat_meets_in_person'),

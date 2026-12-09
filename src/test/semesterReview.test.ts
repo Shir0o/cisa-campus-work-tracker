@@ -109,11 +109,13 @@ describe('buildSemesterReview — the numbers at the top', () => {
     expect(stats.followUpMedianDays).toBe(10);
   });
 
-  it('calls someone steady with two or more contacts and no gap over three weeks, through the end', () => {
-    const contacts = ['steady', 'gappy', 'faded'].map((id) => contact(id, { tags: ['Fall 2026'] }));
+  it('calls someone steady with two or more contacts on distinct days and no gap over three weeks, through the end', () => {
+    const contacts = ['steady', 'sameDay', 'gappy', 'faded'].map((id) => contact(id, { tags: ['Fall 2026'] }));
     const interactions = [
       touch('steady', '2026-11-20'),
       touch('steady', '2026-12-01'),
+      touch('sameDay', '2026-12-01', 'meeting'),
+      touch('sameDay', '2026-12-01', 'chat'),
       touch('gappy', '2026-09-01'),
       touch('gappy', '2026-12-01'),
       touch('faded', '2026-09-01'),
@@ -121,6 +123,27 @@ describe('buildSemesterReview — the numbers at the top', () => {
     ];
     const { stats } = buildSemesterReview(input({ contacts, interactions }));
     expect(stats.steady).toBe(1);
+  });
+
+  it('normalizes legacy cohort tags and parses timezone-aware interaction dates in local time', () => {
+    const contacts = [
+      contact('legacy', { tags: ["Fall '26"] }),
+      contact('lower', { tags: ['fall 2026'] }),
+    ];
+    const isoWithOffset = '2026-12-07T01:00:00+05:00';
+    const expectedDay = (() => {
+      const d = new Date(isoWithOffset);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    })();
+    const interactions = [
+      { ...touch('legacy', '2026-12-07'), dateTime: isoWithOffset },
+      touch('lower', '2026-12-01'),
+    ];
+    const review = buildSemesterReview(input({ contacts, interactions }));
+    expect(review.stats.cohort).toBe(2);
+    expect(review.stats.reached).toBe(2);
+    expect(review.contacts.find((c) => c.contactId === 'legacy')?.day).toBe(expectedDay);
   });
 
   it('counts as quiet someone reached before whose last contact is over 30 days back', () => {
@@ -451,10 +474,11 @@ describe('buildSemesterReview — the walkthrough list', () => {
     expect(review.servedByOthers).toEqual([]);
   });
 
-  it('counts regular in-person meetings and names who each number counts', () => {
+  it('counts regular in-person meetings and scopes report inPersonContacts to listed students', () => {
     const contacts = [
-      contact('a', { name: 'Ada', tags: ['Fall 2026'] }),
-      contact('b', { name: 'Ben', tags: ['Fall 2026'] }),
+      contact('a', { name: 'Ada', tags: ['Fall 2026'], isStudent: true }),
+      contact('b', { name: 'Ben', tags: ['Fall 2026'], isStudent: true }),
+      contact('c', { name: 'Cal', isStudent: false }),
     ];
     const interactions = [
       touch('a', '2026-09-01', 'meeting'),
@@ -463,6 +487,7 @@ describe('buildSemesterReview — the walkthrough list', () => {
       touch('b', '2026-09-01', 'meeting'),
       touch('b', '2026-09-08', 'chat'),
       touch('b', '2026-09-15', 'call'),
+      touch('c', '2026-09-10', 'visit'),
     ];
     const review = buildSemesterReview(input({ contacts, interactions }));
     expect(review.stats.meetsInPerson).toBe(1);
