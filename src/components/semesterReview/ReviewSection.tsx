@@ -24,6 +24,7 @@ type By = { uid: string; name: string | null } | null;
 
 /** Pinning (or unpinning) writes the insight's section doc; the page owns where. */
 type PinAction = { (insight: Insight): Promise<void> };
+type UnpinIdAction = { (id: string): Promise<void> };
 
 /** Marks an open to-do done; the live read then drops it from the list. */
 interface TodoDoneAction {
@@ -84,7 +85,7 @@ export default function ReviewSection({
   onUnpin: PinAction;
   /** Drops a pin by its id, for one whose insight is gone and so has nothing
    *  to hand to onUnpin (#2169). */
-  onUnpinId: (id: string) => Promise<void>;
+  onUnpinId: UnpinIdAction;
   /** Marks an open to-do done; the live read then drops it from the list. */
   onTodoDone: TodoDoneAction;
   /** Meeting mode folds last term's notes away until the team opens them. */
