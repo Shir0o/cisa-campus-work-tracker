@@ -1248,9 +1248,11 @@ test.describe('Full-timer journey — semester review Coordination (#2142)', () 
     await expect(facts).not.toContainText(DONE_TITLE);
     await expect(facts).not.toContainText(RHYTHM);
 
-    // Ticking it writes it done, and the live read takes it off the list.
+    // Ticking it writes it done, and the live read takes it off the list. The
+    // list holds every open to-do the run has, so the assertion is this row's
+    // button, not the list's element count.
     await facts.getByRole('button', { name: `Mark done: ${TODO_TITLE}` }).click();
-    await expect(openTodos).toHaveCount(0);
+    await expect(facts.getByRole('button', { name: `Mark done: ${TODO_TITLE}` })).toHaveCount(0, { timeout: 15_000 });
     await expect(facts).not.toContainText('Missing or insufficient permissions');
   });
 });
