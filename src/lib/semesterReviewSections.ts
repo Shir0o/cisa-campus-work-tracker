@@ -36,10 +36,11 @@ export function isSectionKey(value: string): value is SectionKey {
 }
 
 /** Where a meeting belongs in the doc, by its name. Anything else (a service
- *  like hall cleaning) is left out of both. */
+ *  like hall cleaning, or the team's own coordination meeting) is left out of
+ *  both (#2173). */
 export type MeetingArea = 'campus' | 'churchLife';
 
-const CAMPUS = /bible\s*study|singing|gospel|club|campus|coordination|college\s*meeting/i;
+const CAMPUS = /bible\s*study|singing|gospel|club|campus|college\s*meeting/i;
 const CHURCH_LIFE = /\bya\b|\byp\b|young (adults|people)|new believers|life lessons|prayer|small group|lord'?s (day|table)/i;
 
 export function meetingArea(name: string): MeetingArea | null {
@@ -316,8 +317,16 @@ export interface SmallGroupRow {
   students: SmallGroupStudent[];
 }
 
-/** A small group by its name; anything else in the church life stays notes. */
+/** A small group by its name — the fallback for a Rhythm the team has not
+ *  marked (#2173); anything else in the church life stays notes. */
 const SMALL_GROUP = /small\s*group/i;
+
+/** The names of the Rhythms the team marked as small groups (#2173). A group
+ *  named after a household is one because the team said so, not because its
+ *  name happens to say "small group". */
+function markedSmallGroups(rhythms: Rhythm[]): Set<string> {
+  return new Set(rhythms.filter((r) => r.kind === 'smallGroup').map((r) => r.name.trim()).filter(Boolean));
+}
 
 export interface SectionFacts {
   window: { start: string; end: string };
@@ -592,6 +601,10 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
 
   // ── Campus and church life: who came to each meeting ──
   const rhythmName = new Map(input.rhythms.map((r) => [r.id, r.name]));
+  // A Rhythm the team marked as a small group is Church life whatever it is
+  // called; everything else is placed by its name (#2173).
+  const marked = markedSmallGroups(input.rhythms);
+  const areaOf = (name: string): MeetingArea | null => (marked.has(name.trim()) ? 'churchLife' : meetingArea(name));
   const nameOfGathering = (g: Gathering) =>
     ((g.rhythmId && rhythmName.get(g.rhythmId)) || g.name || '').trim();
   // Who came to each meeting before this term, so they are not counted as new
@@ -600,7 +613,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   for (const g of input.gatherings) {
     if (g.cancelled || g.attendance === undefined || g.date >= start) continue;
     const name = nameOfGathering(g);
-    if (!name || !meetingArea(name) || clubRushGathering(g, name)) continue;
+    if (!name || !areaOf(name) || clubRushGathering(g, name)) continue;
     const seen = beforeTerm.get(name) ?? new Set<string>();
     for (const id of g.attendance.present ?? []) seen.add(id);
     beforeTerm.set(name, seen);
@@ -609,7 +622,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   for (const g of input.gatherings) {
     if (g.cancelled || g.attendance === undefined || g.date < start || g.date > end) continue;
     const name = nameOfGathering(g);
-    if (!name || !meetingArea(name) || clubRushGathering(g, name)) continue;
+    if (!name || !areaOf(name) || clubRushGathering(g, name)) continue;
     const days = byMeeting.get(name) ?? new Map<string, MeetingDay>();
     const day = days.get(g.date) ?? { date: g.date, present: [], ids: [] };
     const seen = new Set(day.present.map((p) => p.id));
@@ -643,7 +656,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
       const returned = fresh.filter((id) => (came.get(id) ?? []).length >= 2).length;
       return {
         name,
-        area: meetingArea(name)!,
+        area: areaOf(name)!,
         meetings: list,
         attendees: ids.length,
         averagePerMeeting: list.length ? Math.round((total / list.length) * 10) / 10 : null,
@@ -660,7 +673,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   const heldNames = new Set(meetings.map((m) => m.name));
   for (const r of input.rhythms) {
     const name = r.name.trim();
-    if (!name || meetingArea(name) !== 'campus' || heldNames.has(name)) continue;
+    if (!name || areaOf(name) !== 'campus' || heldNames.has(name)) continue;
     const overlaps = (!r.termStart || r.termStart <= end) && (!r.termEnd || r.termEnd >= start);
     if (!overlaps) continue;
     meetings.push({
@@ -683,7 +696,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   //    of them (#2147). A service or a prayer meeting is the section's notes,
   //    never a row of numbers.
   const smallGroups: SmallGroupRow[] = meetings
-    .filter((m) => m.area === 'churchLife' && SMALL_GROUP.test(m.name))
+    .filter((m) => m.area === 'churchLife' && (marked.has(m.name) || SMALL_GROUP.test(m.name)))
     .map((m) => {
       const came = new Map<string, number>();
       for (const day of m.meetings) {

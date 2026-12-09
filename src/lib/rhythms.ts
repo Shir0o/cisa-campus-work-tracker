@@ -149,6 +149,8 @@ export interface CreateRhythmInput {
   termStart: string;
   termEnd: string;
   createdById: string;
+  /** Set when the team names this Rhythm as a small group (#2173). */
+  kind?: Rhythm['kind'];
 }
 
 /** Creates the Rhythm doc and every occasion its cadence implies over the
@@ -160,6 +162,7 @@ export async function createRhythm(input: CreateRhythmInput): Promise<string> {
       name: input.name.trim(),
       cadence: input.cadence,
       ...(input.location?.trim() ? { location: input.location.trim() } : {}),
+      ...(input.kind ? { kind: input.kind } : {}),
       roster: input.roster,
       termStart: input.termStart,
       termEnd: input.termEnd,
@@ -199,18 +202,23 @@ export interface RhythmPatch {
   roster?: string[];
   termStart?: string;
   termEnd?: string;
+  /** `null` clears the small-group marker; `undefined` leaves it (#2173). */
+  kind?: Rhythm['kind'] | null;
 }
 
 export async function updateRhythm(id: string, patch: RhythmPatch): Promise<void> {
   try {
     const data: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(patch)) {
-      if (key === 'location') continue;
+      if (key === 'location' || key === 'kind') continue;
       if (value !== undefined) data[key] = value;
     }
     if ('location' in patch) {
       const loc = patch.location?.trim();
       data.location = loc ? loc : deleteField();
+    }
+    if ('kind' in patch) {
+      data.kind = patch.kind ?? deleteField();
     }
     await updateDoc(doc(db, 'rhythms', id), data);
   } catch (e) {

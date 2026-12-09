@@ -75,11 +75,11 @@ describe('section keys and meeting areas', () => {
     expect(meetingArea('Gardening')).toBeNull();
   });
 
-  it('puts Student coordination and the Fullerton College meeting in Campus (#2143)', () => {
-    expect(meetingArea('Student coordination')).toBe('campus');
+  it('leaves coordination meetings out of Campus, where the doc keeps them in prose (#2173)', () => {
+    expect(meetingArea('Student coordination')).toBeNull();
+    expect(meetingArea('Student coordination lunch')).toBeNull();
     expect(meetingArea('College meeting (Fullerton)')).toBe('campus');
     expect(meetingArea('College Meeting')).toBe('campus');
-    expect(meetingArea('Student coordination lunch')).toBe('campus');
   });
 });
 
@@ -221,14 +221,14 @@ describe('the Campus section (#2143)', () => {
     const facts = buildSectionFacts(
       input({
         rhythms: [
-          rhythm('r-coord', 'Student coordination'),
+          rhythm('r-college', 'College meeting (Fullerton)'),
           rhythm('r-ya', 'YA Meeting'),
           rhythm('r-old', 'Old club', { termEnd: '2026-05-31' }),
         ],
       }),
     );
-    const coord = facts.meetings.find((m) => m.name === 'Student coordination')!;
-    expect(coord).toMatchObject({
+    const college = facts.meetings.find((m) => m.name === 'College meeting (Fullerton)')!;
+    expect(college).toMatchObject({
       area: 'campus',
       attendanceTaken: false,
       meetings: [],
@@ -242,7 +242,17 @@ describe('the Campus section (#2143)', () => {
     // ended is not this review's gap.
     expect(facts.meetings.some((m) => m.name === 'YA Meeting')).toBe(false);
     expect(facts.meetings.some((m) => m.name === 'Old club')).toBe(false);
-    expect(buildInsights(facts, null).some((i) => i.id.includes('Student coordination'))).toBe(false);
+    expect(buildInsights(facts, null).some((i) => i.id.includes('College meeting'))).toBe(false);
+  });
+
+  it('leaves a coordination Rhythm out of the numbers entirely (#2173)', () => {
+    const facts = buildSectionFacts(
+      input({
+        rhythms: [rhythm('r-coord', 'Student coordination')],
+        gatherings: [meeting('g1', 'Student coordination', '2026-09-07', ['stu-a'], { rhythmId: 'r-coord' })],
+      }),
+    );
+    expect(facts.meetings.some((m) => m.name === 'Student coordination')).toBe(false);
   });
 
   it('follows the gospel through met, second contact, an event and regular', () => {
@@ -390,7 +400,7 @@ describe('the Campus section (#2143)', () => {
   it('writes the campus numbers, gaps and gospel funnel on the frozen page', () => {
     const facts = buildSectionFacts(
       input({
-        rhythms: [rhythm('r-sing', 'Singing'), rhythm('r-coord', 'Student coordination')],
+        rhythms: [rhythm('r-sing', 'Singing'), rhythm('r-college', 'College meeting (Fullerton)')],
         contacts: [contact('stu-a', { name: 'Avery Stone', metVia: 'Outreach' })],
         gatherings: [meeting('g1', 'Singing', '2026-09-01', ['stu-a'], { rhythmId: 'r-sing' })],
         interactions: [touch('stu-a', '2026-09-02', 'u-ft')],
@@ -398,7 +408,8 @@ describe('the Campus section (#2143)', () => {
     );
     const md = sectionMarkdown('campus', facts, undefined, t);
     expect(md).toContain('- Singing: held 1 times · 1 a meeting · 1 new, 0 came back · 0 regulars');
-    expect(md).toContain('- Student coordination: no attendance taken this semester.');
+    expect(md).toContain('- College meeting (Fullerton): no attendance taken this semester.');
+    expect(md).not.toContain('Student coordination');
     expect(md).toContain('- Gospel follow-through: 1 met · 0 had a second contact · 1 came to an event · 0 became regular');
   });
 });
@@ -538,6 +549,36 @@ describe('the Church life section (#2147)', () => {
       { id: 'stu-b', name: 'Blake Fern', came: 1, of: 2 },
     ]);
     expect(facts.studentsInNoGroup).toEqual([]);
+  });
+
+  it('reads a household-named Rhythm as a small group when it is marked one (#2173)', () => {
+    const facts = buildSectionFacts(
+      input({
+        rhythms: [rhythm('r-house', 'The Okafors', { kind: 'smallGroup' })],
+        gatherings: [
+          meeting('g1', 'The Okafors', '2026-09-04', ['stu-a', 'stu-b'], { rhythmId: 'r-house' }),
+          meeting('g2', 'The Okafors', '2026-09-11', ['stu-a'], { rhythmId: 'r-house' }),
+        ],
+      }),
+    );
+    expect(facts.smallGroups.map((row) => row.name)).toEqual(['The Okafors']);
+    expect(facts.smallGroups[0].meetings).toHaveLength(2);
+    expect(facts.smallGroups[0].students).toEqual([
+      { id: 'stu-a', name: 'Avery Stone', came: 2, of: 2 },
+      { id: 'stu-b', name: 'Blake Fern', came: 1, of: 2 },
+    ]);
+    expect(facts.studentsInNoGroup).toEqual([]);
+  });
+
+  it('keeps an unmarked household-named meeting out of the small groups (#2173)', () => {
+    const facts = buildSectionFacts(
+      input({
+        rhythms: [rhythm('r-house', 'The Okafors')],
+        gatherings: [meeting('g1', 'The Okafors', '2026-09-04', ['stu-a'], { rhythmId: 'r-house' })],
+      }),
+    );
+    expect(facts.smallGroups).toEqual([]);
+    expect(facts.studentsInNoGroup.map((p) => p.id)).toEqual(['stu-a', 'stu-b']);
   });
 
   it('lists the students on the term list who are in no small group', () => {

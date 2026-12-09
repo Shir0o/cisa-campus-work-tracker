@@ -74,7 +74,7 @@ and offered to the Report. **Pin to notes** inserts a live chip, not text.
 | YP (new, after College students) | Same UI as College students, labelled YP, grouped by grade from `year`; burden check | Each person's notes and burden |
 | Campus | Per regular campus event: held, average, new and came back, regulars, takeaway; campus one-offs from the calendar; Club Rush report (sign-ups as people tagged Club Rush and linked to the day, second contact, came to an event); gospel follow-through; "No attendance taken" flags | Club officers, room, Bible study content, rides |
 | Trainees | Pairs by stage this term (same derivation as Trainees by step); follow-up speed per pair; share of contacts; went quiet; weekly checks moved from Coordination (contacts logged by Trainees, new people added, added and never followed up); To ask counts per pair from shared signals (not reached yet, asks open 3d+, questions unanswered, texts with no reply 7d, days to clear), never a private notepad | Work-time schedule, lunch arrangements, team-only times |
-| Church life | Small groups as Rhythms with Friday attendance: each student's group and how often they come; students in no small group; students who joined the church life this term; church-life one-offs | Lord's Day services and serving, prophesying, prayer meetings |
+| Church life | Small groups as Rhythms (marked Small group, or named "small group") with Friday attendance: each student's group and how often they come; students in no small group; students who joined the church life this term; church-life one-offs | Lord's Day services and serving, prophesying, prayer meetings |
 | Community saints | With the visitation page back: visits this term, homes visited, who went; listed saints not visited this term; saints reached by contacts and by whom; prayer burdens and answers; community one-offs | Gospel prayer burden, way forward |
 | Miscellaneous | One-off calendar events not in another section | Spring break trip, newsletter, activities of the month, National College Training |
 | Report | Linked to a Claude doc: "Update figures from tracker" refreshes linked figures only; drafts a summary from the ticked top insights only while nobody has edited the wording; "Bring into review" copies the doc into the section | Final wording |
@@ -86,9 +86,23 @@ Rhythms to create (the MCP connector cannot create a Rhythm today):
 | Rhythm | When | Section |
 |---|---|---|
 | Singing | Tue 12:40–1:30, JSC/Library | Campus |
-| Student coordination | Mon 1–2 pm | Campus |
+| Student coordination | Mon 1–2 pm | Not counted — see below |
 | College meeting (Fullerton) | Thu 6:30–9:30 pm | Campus |
-| Five Friday small groups | Fri 6:30 / 7 pm | Church life |
+| Five Friday small groups | Fri 6:30 / 7 pm | Church life — mark each one Small group |
+
+Two rules place a Rhythm in the review (#2173):
+
+- **Small group is a marker, not a name.** A Rhythm marked Small group (`kind:
+  'smallGroup'`, in the create form and in the Rhythm drawer) is Church life and
+  a small group whatever it is called, so a group named after a household still
+  appears in the small-groups panel and its students are not listed as in no
+  group. A Rhythm with no marker is a small group only when its name says "small
+  group" — every Rhythm created before the marker keeps working that way.
+- **Coordination meetings are not campus events.** The team's own coordination
+  meeting is the doc's Coordination section's business (schedule and to-dos),
+  not a campus number, so a Rhythm whose name contains "coordination" matches no
+  area and stays out of the computed columns and out of the "no attendance
+  taken" flags.
 
 The YP meeting is not tracked. Club Rush is a one-off gathering per day.
 

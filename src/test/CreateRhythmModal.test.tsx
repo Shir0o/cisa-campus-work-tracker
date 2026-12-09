@@ -67,6 +67,20 @@ describe('CreateRhythmModal (issue #957)', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('marks the new Rhythm as a small group when the box is ticked (#2173)', async () => {
+    render(<CreateRhythmModal isOpen={true} onClose={onClose} />);
+    fireEvent.change(screen.getByPlaceholderText(/e.g. Wednesday Bible Study/i), { target: { value: 'The Okafors' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /small group/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Create/i }));
+
+    await waitFor(() => {
+      expect(createRhythm).toHaveBeenCalledWith(expect.objectContaining({
+        name: 'The Okafors',
+        kind: 'smallGroup',
+      }));
+    });
+  });
+
   it('hides the weekday picker when the monthly cadence is chosen', () => {
     render(<CreateRhythmModal isOpen={true} onClose={onClose} />);
     expect(screen.getByText('Repeat on')).toBeInTheDocument();

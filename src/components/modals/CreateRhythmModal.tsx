@@ -30,6 +30,7 @@ const blankForm = () => ({
   days: [] as number[],
   termStart: format(new Date(), 'yyyy-MM-dd'),
   termEnd: format(addMonths(new Date(), 4), 'yyyy-MM-dd'),
+  smallGroup: false,
 });
 
 // "Start a Rhythm" — a standing gathering (name/cadence/location/roster/term)
@@ -73,6 +74,7 @@ export default function CreateRhythmModal({ isOpen, onClose, contacts = [] }: Cr
         termStart: formData.termStart,
         termEnd: formData.termEnd,
         createdById: user?.uid || 'unknown',
+        kind: formData.smallGroup ? 'smallGroup' : undefined,
       });
       onClose();
     } finally {
@@ -210,6 +212,24 @@ export default function CreateRhythmModal({ isOpen, onClose, contacts = [] }: Cr
             className={inputCls}
             placeholder={t('modals.example_location', 'e.g. Lower Common Room')}
           />
+        </PopupField>
+
+        <PopupField
+          label={t('attendance.small_group', 'Small group')}
+          hint={t('attendance.small_group_hint', 'Reads as a small group in the semester review, whatever the Rhythm is called.')}
+        >
+          <label className="flex h-10 cursor-pointer items-center gap-3 rounded-sm border border-transparent bg-surface-container-low px-3.5 text-sm text-on-surface">
+            <input
+              type="checkbox"
+              checked={formData.smallGroup}
+              onChange={(e) => {
+                setFormData((f) => ({ ...f, smallGroup: e.target.checked }));
+                setDirty(true);
+              }}
+              className="h-4 w-4 accent-primary"
+            />
+            <span>{t('attendance.small_group_mark', 'This Rhythm is a small group')}</span>
+          </label>
         </PopupField>
 
         {contacts.length > 0 && (
