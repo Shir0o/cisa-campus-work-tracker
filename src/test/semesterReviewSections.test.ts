@@ -826,7 +826,10 @@ describe('buildInsights', () => {
     expect(change.key).toBe('semester_review.insight_change_up');
     expect(change.values).toEqual({ name: 'Bible Study', avg: 6, last: 3, term: 'Spring 2026' });
     expect(render(change)).toBe('Bible Study averaged 6 a meeting, up from 3 in Spring 2026.');
-    expect(change.evidence).toEqual(expect.arrayContaining(['g-f1', 'g-f2', 'g-s1']));
+    // The panel behind the insight shows this term's meetings, so the evidence
+    // carries only the ids it can show: last term's ids would link to no row (#2174).
+    expect(change.evidence).toEqual(['g-f1', 'g-f2']);
+    expect(change.evidence).not.toContain('g-s1');
     expect(change.size).toBe(3);
   });
 

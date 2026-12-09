@@ -1185,13 +1185,25 @@ service cloud.firestore {
     // Markdown from the page's rich-text editor, Full-timers only like the rest
     // of the review.
     match /semester_reviews/{termId}/sections/{sectionKey} {
+      // Every pin is an insight id, so every element is a string. Rules have no
+      // element-wise list test, so each of the twelve slots the cap allows is
+      // checked as far as the list reaches (#2174).
+      function arePinIds(pins) {
+        return (pins.size() < 1 || pins[0] is string) && (pins.size() < 2 || pins[1] is string) &&
+               (pins.size() < 3 || pins[2] is string) && (pins.size() < 4 || pins[3] is string) &&
+               (pins.size() < 5 || pins[4] is string) && (pins.size() < 6 || pins[5] is string) &&
+               (pins.size() < 7 || pins[6] is string) && (pins.size() < 8 || pins[7] is string) &&
+               (pins.size() < 9 || pins[8] is string) && (pins.size() < 10 || pins[9] is string) &&
+               (pins.size() < 11 || pins[10] is string) && (pins.size() < 12 || pins[11] is string);
+      }
+
       function isValidReviewSection(data) {
         // `pins` stays optional so a client from before pins took part still
         // writes its notes; when present it is the ids of the pinned insights.
         return data.keys().hasOnly(['notes', 'pins', 'updatedAt', 'updatedBy', 'updatedByName']) &&
                data.keys().hasAll(['notes', 'updatedAt', 'updatedBy']) &&
                data.notes is string && data.notes.size() <= 20000 &&
-               (!('pins' in data) || (data.pins is list && data.pins.size() <= 12)) &&
+               (!('pins' in data) || (data.pins is list && data.pins.size() <= 12 && arePinIds(data.pins))) &&
                data.updatedAt == request.time &&
                data.updatedBy == request.auth.uid &&
                (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
