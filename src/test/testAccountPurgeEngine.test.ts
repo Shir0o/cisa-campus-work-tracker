@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('firebase-admin/firestore', () => ({ FieldValue: { delete: () => ({ __delete: true }) } }));
+
 import {
   TestAccountPurgeEngine,
   purgePlanFingerprint,
@@ -23,7 +26,25 @@ function createFakeDb(seed: Record<string, Record<string, any>>, failOn: string[
     collectionGroup: (id) => ({
       get: async () => snap((p) => { const s = p.split('/'); return s.length % 2 === 0 && s[s.length - 2] === id; }),
     }),
-    doc: (path) => ({ path }),
+    doc: (path) => ({
+      path,
+      update: async (fields: Record<string, unknown>) => {
+        if (failOn.includes(path)) throw new Error('boom');
+        const data = docs.get(path) ?? {};
+        for (const [key, value] of Object.entries(fields)) {
+          const parts = key.split('.');
+          if (parts.length === 1) {
+            if ((value as { __delete?: boolean } | null)?.__delete) delete data[key];
+            else data[key] = value;
+            continue;
+          }
+          const map = data[parts[0]] as Record<string, unknown>;
+          if ((value as { __delete?: boolean } | null)?.__delete) delete map[parts[1]];
+          else map[parts[1]] = value;
+        }
+        docs.set(path, data);
+      },
+    }),
     recursiveDelete: async (ref: any) => {
       if (failOn.includes(ref.path)) throw new Error('boom');
       for (const p of [...docs.keys()]) if (p === ref.path || p.startsWith(`${ref.path}/`)) docs.delete(p);
@@ -82,6 +103,11 @@ function seed() {
     'prayerRequests/q1': { uid: 'rev' },
     'feedback/f1': { userId: 'rev' },
     'feedback/f1/replies/r1': { body: 'hi' },
+    // Announcements: one a test account posted, one a real Full-timer posted
+    // that a test account said Got it to, and one with only real Got its.
+    'announcements/an-test': { authorId: 'rev', body: 'test post', gotIt: { rev: 't' } },
+    'announcements/an-real': { authorId: 'real', body: 'real post', gotIt: { rev: 't', real2: 't' } },
+    'announcements/an-real2': { authorId: 'real', body: 'another', gotIt: { real2: 't' } },
   };
 }
 
@@ -111,6 +137,9 @@ describe('TestAccountPurgeEngine', () => {
     expect(plan.asks.sort()).toEqual(['asks/k1', 'prayerRequests/q1']);
     expect(plan.feedback).toEqual(['feedback/f1']);
     expect(plan.contacts).toEqual(['contacts/cTest']);
+    // A test account's post goes; a real post it said Got it to stays, minus its stamp.
+    expect(plan.announcements).toEqual(['announcements/an-test']);
+    expect(plan.announcementGotIt).toEqual(['announcements/an-real']);
     expect(plan.keptSelf).toEqual(['cisa-admin@cisa.campus']);
     expect(plan.accountLabels).toEqual(['reviewer@gmail.com']);
   });
@@ -158,9 +187,13 @@ describe('TestAccountPurgeEngine', () => {
       'users/rev/pushDevices/d1',
       'chatRooms/rTest/messages/x',
       'feedback/f1/replies/r1',
+      'announcements/an-test',
     ]) {
       expect(docs.has(gone), gone).toBe(false);
     }
+    // A real Full-timer's post survives, with the deleted account's Got it gone.
+    expect(docs.get('announcements/an-real')).toEqual({ authorId: 'real', body: 'real post', gotIt: { real2: 't' } });
+    expect(docs.get('announcements/an-real2')).toEqual({ authorId: 'real', body: 'another', gotIt: { real2: 't' } });
     for (const kept of [
       'users/real/personalPrayers/p2',
       'userPreferences/real',
@@ -173,8 +206,9 @@ describe('TestAccountPurgeEngine', () => {
       expect(docs.has(kept), kept).toBe(true);
     }
     expect([...live.keys()].sort()).toEqual(['me', 'owner', 'real']);
-    // 15 docs (contacts not chosen) + 2 logins.
-    expect(res.deletedCount).toBe(17);
+    // 16 docs (contacts not chosen) + 2 logins. The stripped Got it is an
+    // update, not a document removed, so it is not counted here.
+    expect(res.deletedCount).toBe(18);
   });
 
   it('deletes an opted-in contact with everything logged on it', async () => {

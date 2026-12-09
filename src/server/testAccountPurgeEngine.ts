@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { isTestAccount, selectedPurgePaths, type PurgePlan } from "../lib/testAccountPurge";
 
 /**
@@ -30,10 +31,19 @@ interface PurgeQuerySnap {
   docs: PurgeDocSnap[];
 }
 
+/** What a purge writes to a document it edits rather than deletes. */
+type PurgeFieldUpdate = Record<string, unknown>;
+
+/** A document reference: deleted whole, or updated field by field. */
+interface PurgeDocRef {
+  path: string;
+  update(fields: PurgeFieldUpdate): Promise<void>;
+}
+
 export interface PurgeDb {
   collection(path: string): { get(): Promise<PurgeQuerySnap> };
   collectionGroup(id: string): { get(): Promise<PurgeQuerySnap> };
-  doc(path: string): unknown;
+  doc(path: string): PurgeDocRef;
   recursiveDelete(ref: unknown): Promise<void>;
 }
 
@@ -172,6 +182,22 @@ export class TestAccountPurgeEngine {
 
     const feedback = await pathsWhere("collection", "feedback", (d) => isTest(d.data().userId));
 
+    // Announcements: a test account's post would carry its name for ever, and
+    // its Got it on someone else's post would leave the poster waiting on a
+    // deleted account (rule 17 makes an announcement immutable apart from
+    // gotIt, so that one is a field update, not a delete).
+    const announcements: string[] = [];
+    const announcementGotIt: string[] = [];
+    for (const d of (await this.db.collection("announcements").get()).docs) {
+      const data = d.data();
+      if (isTest(data.authorId)) {
+        announcements.push(d.ref.path);
+        continue;
+      }
+      const gotIt = (data.gotIt ?? {}) as Record<string, unknown>;
+      if (Object.keys(gotIt).some(isTest)) announcementGotIt.push(d.ref.path);
+    }
+
     const contacts = await pathsWhere("collection", "contacts", (d) => isTest(d.data().createdBy));
 
     return {
@@ -185,6 +211,8 @@ export class TestAccountPurgeEngine {
       activity,
       asks,
       feedback,
+      announcements,
+      announcementGotIt,
       contacts,
       keptSelf,
       accountLabels,
@@ -199,6 +227,26 @@ export class TestAccountPurgeEngine {
   async purge(plan: PurgePlan, opts: { deleteTestContacts: boolean }): Promise<PurgeResult> {
     let deletedCount = 0;
     const failed: PurgeResult["failed"] = [];
+
+    // A test account's Got it comes off a real post it never wrote, field by
+    // field; rule 17 lets nothing else on an announcement change. Every test
+    // uid the scan matched is either an Auth login (`logins`) or a users doc
+    // (`accounts`), so those two name the same set the scan flagged the stamps
+    // for, without carrying a second copy of the uids in the plan.
+    const testUids = new Set(plan.logins);
+    for (const path of plan.accounts) {
+      const uid = path.split("/").pop();
+      if (uid) testUids.add(uid);
+    }
+    for (const path of plan.announcementGotIt) {
+      try {
+        await this.db.doc(path).update(
+          Object.fromEntries([...testUids].map((uid) => [`gotIt.${uid}`, FieldValue.delete()])),
+        );
+      } catch (err: any) {
+        failed.push({ target: path, error: err?.message || String(err) });
+      }
+    }
 
     for (const path of selectedPurgePaths(plan, opts.deleteTestContacts)) {
       try {

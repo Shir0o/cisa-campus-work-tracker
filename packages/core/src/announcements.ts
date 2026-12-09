@@ -53,6 +53,18 @@ export function whoHasNot(a: Announcement, team: AppUser[]): AppUser[] {
     .sort((x, y) => (x.displayName || "").localeCompare(y.displayName || ""));
 }
 
+/** The name an announcement is signed with. The roster's name comes first, then
+ *  the name the person signed in with; the neutral name is only for an account
+ *  with no name anywhere, never a substitute for one that has. */
+export function announcementAuthorName(
+  uid: string,
+  team: Pick<AppUser, "uid" | "displayName">[],
+  signInName?: string | null,
+): string {
+  const onRoster = team.find((u) => u.uid === uid)?.displayName?.trim();
+  return onRoster || (signInName ?? "").trim() || "A Full-timer";
+}
+
 /** "4 of 6 got it": how many of the audience have, out of how many it reached.
  *  Someone since removed from the team counts toward neither. */
 export function gotItProgress(

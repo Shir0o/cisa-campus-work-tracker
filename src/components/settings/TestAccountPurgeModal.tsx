@@ -27,6 +27,8 @@ const ROWS: { group: Exclude<keyof PurgePlan, 'keptSelf' | 'accountLabels'>; lab
   { group: 'activity', label: 'testAccountPurge.activity' },
   { group: 'asks', label: 'testAccountPurge.asks' },
   { group: 'feedback', label: 'testAccountPurge.feedback' },
+  { group: 'announcements', label: 'testAccountPurge.announcements' },
+  { group: 'announcementGotIt', label: 'testAccountPurge.announcement_got_it' },
   { group: 'contacts', label: 'testAccountPurge.contacts_created' },
 ];
 

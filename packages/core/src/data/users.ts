@@ -50,15 +50,37 @@ export function subscribeFullTimers(
   );
 }
 
-/** Live subscription to every user doc, for Settings' "Your team" roster. */
+/** Email order for a roster: ascending, with a doc that has no email last.
+ *  Firestore cannot read by a field a doc does not carry (`orderBy("email")`
+ *  leaves such a doc out of the snapshot entirely), so both apps sort here. */
+export function compareUsersByEmail(
+  a: { email?: string | null },
+  b: { email?: string | null },
+): number {
+  const left = (a.email || "").trim().toLowerCase();
+  const right = (b.email || "").trim().toLowerCase();
+  if (!left || !right) return left ? -1 : right ? 1 : 0;
+  return left.localeCompare(right);
+}
+
+/** Live subscription to every user doc, for Settings' "Your team" roster and
+ *  the audience an announcement is counted against. Read unordered and sorted
+ *  here, not with `orderBy("email")`: Firestore leaves out a document that
+ *  lacks the ordered field, and a user doc with no email would then vanish —
+ *  counted as nobody while still receiving the announcement. */
 export function subscribeUsers(
   db: Firestore,
   cb: (users: AppUser[]) => void,
   onError?: (e: unknown) => void,
 ): () => void {
   return onSnapshot(
-    query(collection(db, "users"), orderBy("email", "asc")),
-    (snap) => cb(snap.docs.map((d) => ({ uid: d.id, ...d.data() })) as AppUser[]),
+    collection(db, "users"),
+    (snap) =>
+      cb(
+        (snap.docs.map((d) => ({ uid: d.id, ...d.data() })) as AppUser[]).sort(
+          compareUsersByEmail,
+        ),
+      ),
     (e) => (onError ? onError(e) : console.error("users subscription error", e)),
   );
 }

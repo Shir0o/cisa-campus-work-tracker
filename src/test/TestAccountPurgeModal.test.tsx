@@ -17,6 +17,8 @@ describe('TestAccountPurgeModal', () => {
     activity: [],
     asks: [],
     feedback: [],
+    announcements: ['announcements/a-test'],
+    announcementGotIt: [],
     contacts: ['contacts/c-test'],
     keptSelf: [] as string[],
     accountLabels: ['reviewer@gmail.com'],
@@ -49,6 +51,8 @@ describe('TestAccountPurgeModal', () => {
       expect(screen.getByText('Pending invitations:')).toBeInTheDocument();
       expect(screen.getByText('Sign-in logins:')).toBeInTheDocument();
       expect(screen.getByText('Interaction logs:')).toBeInTheDocument();
+      expect(screen.getByText('Announcements posted by test accounts:')).toBeInTheDocument();
+      expect(screen.getByText('Their Got it marks on other announcements:')).toBeInTheDocument();
     });
     expect(postApi).toHaveBeenCalledWith('/api/test-account-purge', { dryRun: true }, expect.any(String));
   });

@@ -88,9 +88,8 @@ describe('markGotIt', () => {
 });
 
 describe('subscribeAnnouncements', () => {
-  it('reads the newest 50 and maps each document, normalising timestamps', () => {
+  it('reads every announcement, newest first — a cap would hide one still waiting on Got it', () => {
     firestoreMock.orderBy.mockReturnValue({ __orderBy: true });
-    firestoreMock.limit.mockReturnValue({ __limit: true });
     firestoreMock.query.mockReturnValue({ __query: true });
     firestoreMock.onSnapshot.mockImplementation((_q: unknown, cb: (snap: { docs: unknown[] }) => void) => {
       cb({
@@ -114,7 +113,7 @@ describe('subscribeAnnouncements', () => {
     const cb = vi.fn();
     subscribeAnnouncements({} as never, cb);
     expect(firestoreMock.orderBy).toHaveBeenCalledWith('createdAt', 'desc');
-    expect(firestoreMock.limit).toHaveBeenCalledWith(50);
+    expect(firestoreMock.limit).not.toHaveBeenCalled();
     expect(cb).toHaveBeenCalledWith([
       {
         id: 'a1',

@@ -40,6 +40,11 @@ export interface PurgePlan {
   activity: string[];
   asks: string[];
   feedback: string[];
+  /** Announcements a test account posted; deleted whole. */
+  announcements: string[];
+  /** Announcements by a real person that a test account said Got it to. Only
+   *  that account's `gotIt` fields come off — the post itself stays. */
+  announcementGotIt: string[];
   contacts: string[];
   /** Test accounts left alone because they are the one running the purge. */
   keptSelf: string[];
@@ -48,7 +53,10 @@ export interface PurgePlan {
   accountLabels?: string[];
 }
 
-export type PurgePathGroup = Exclude<keyof PurgePlan, 'logins' | 'keptSelf' | 'accountLabels'>;
+export type PurgePathGroup = Exclude<
+  keyof PurgePlan,
+  'logins' | 'keptSelf' | 'accountLabels' | 'announcementGotIt'
+>;
 
 /** Delete order: traces first, then the account docs that own them. */
 export const PURGE_PATH_GROUPS: PurgePathGroup[] = [
@@ -59,6 +67,7 @@ export const PURGE_PATH_GROUPS: PurgePathGroup[] = [
   'activity',
   'asks',
   'feedback',
+  'announcements',
   'invitations',
   'contacts',
   'accounts',

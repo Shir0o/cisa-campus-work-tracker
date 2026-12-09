@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   ANNOUNCEMENT_MAX_LENGTH,
   announcementAudience,
+  announcementAuthorName,
   announcementNotification,
   gotItProgress,
   openAnnouncements,
@@ -131,6 +132,23 @@ describe('yourAnnouncements', () => {
   it('keeps one still waiting on its server timestamp', () => {
     const pendingWrite = announcement({ id: 'now', createdAt: null });
     expect(yourAnnouncements([pendingWrite], 'ana', NOW).map((a) => a.id)).toEqual(['now']);
+  });
+});
+
+describe('announcementAuthorName', () => {
+  it("signs with the roster's name, ahead of the name the person signed in with", () => {
+    expect(announcementAuthorName('ana', team, 'ana@campus.edu')).toBe('Ana Admin');
+  });
+
+  it('falls back to the sign-in name when the roster has none', () => {
+    const nameless = user('nameless', { displayName: '' });
+    expect(announcementAuthorName('nameless', [nameless], 'Signed In')).toBe('Signed In');
+    expect(announcementAuthorName('gone', team, 'Signed In')).toBe('Signed In');
+  });
+
+  it('keeps the neutral name only for an account with no name anywhere', () => {
+    expect(announcementAuthorName('gone', team)).toBe('A Full-timer');
+    expect(announcementAuthorName('gone', team, '   ')).toBe('A Full-timer');
   });
 });
 

@@ -1967,6 +1967,8 @@
     "activity": "Notifications & activity:",
     "asks": "Asks & prayer requests:",
     "feedback": "Feedback notes:",
+    "announcements": "Announcements posted by test accounts:",
+    "announcement_got_it": "Their Got it marks on other announcements:",
     "contacts_created": "Contacts created by test accounts:",
     "also_delete_contacts": "Also delete contacts created exclusively by test accounts ({n})",
     "contacts_note": "Each contact goes with everything logged on it, including entries from real teammates.",

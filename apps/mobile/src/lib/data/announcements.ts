@@ -25,12 +25,12 @@ export async function postAnnouncement(author: { uid: string; name: string }, bo
     const users = await getDocs(collection(db, 'users'));
     const team = users.docs.map((d) => ({ uid: d.id, ...d.data() })) as AppUser[];
     const recipients = core.announcementAudience(team, author.uid).map((u) => u.uid);
-    return await core.postAnnouncement(db, author, body, recipients, (payload) => {
+    const name = core.announcementAuthorName(author.uid, team, author.name);
+    return await core.postAnnouncement(db, { uid: author.uid, name }, body, recipients, (payload) => {
       void sendNotification(payload);
     });
   } catch (e) {
     handleFirestoreError(e, OperationType.CREATE, 'announcements');
-    throw e;
   }
 }
 

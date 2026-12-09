@@ -108,6 +108,21 @@ export enum OperationType {
   WRITE = 'write',
 }
 
+/** Reports a Firestore failure. The default throws, so a caller cannot carry on
+ *  past it; `{ rethrow: false }` is for a fire-and-forget read with no one to
+ *  tell, so that call returns instead. */
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+  options: { rethrow: false },
+): void;
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+  options?: { rethrow?: boolean },
+): never;
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
