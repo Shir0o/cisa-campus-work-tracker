@@ -316,14 +316,46 @@ describe('calendarSync domain engine', () => {
       ]);
     });
 
-    it('leaves out a recurring series and an away/travel event, which the term does not count', () => {
+    it('leaves out a recurring series, an away/travel event and a holiday, which the term does not report', () => {
       const events: CalRawEvent[] = [
         { id: 'weekly', title: 'Bible Study', cat: 'meeting', start: new Date('2026-09-01T19:00:00'), rrule: { freq: 'weekly' } },
         { id: 'trip', title: 'Kevin in Denver', cat: 'travel', start: new Date('2026-09-03T08:00:00') },
         { id: 'nct', title: 'National College Training', cat: 'holiday', start: new Date('2026-11-20T08:00:00') },
       ];
 
-      expect(calOneOffs(events).map((ev) => ev.id)).toEqual(['nct']);
+      expect(calOneOffs(events)).toEqual([]);
+    });
+
+    it('leaves out a college registrar date and another team’s admin meeting (#2172)', () => {
+      const events: CalRawEvent[] = [
+        { id: 'reg', title: 'CSUF Spring registration opens', cat: 'deadline', start: new Date('2026-10-01T09:00:00') },
+        { id: 'drop', title: 'Last day to drop a class', cat: 'deadline', start: new Date('2026-10-16T09:00:00') },
+        { id: 'teams', title: 'US Teams sync', cat: 'meeting', start: new Date('2026-10-06T10:00:00') },
+        { id: 'rush', title: 'Club Rush @ SAC', cat: 'social', start: new Date('2026-09-14T10:00:00') },
+      ];
+
+      expect(calOneOffs(events).map((ev) => ev.id)).toEqual(['rush']);
+    });
+
+    it('files an all-day event by its UTC day, so midnight UTC does not slip a day in the Americas (#2172)', () => {
+      const before = process.env.TZ;
+      process.env.TZ = 'America/Los_Angeles';
+      try {
+        const events: CalRawEvent[] = [
+          {
+            id: 'retreat',
+            title: '[Church life] Fall retreat',
+            cat: 'social',
+            start: new Date('2026-09-14T00:00:00Z'),
+            allDay: true,
+          },
+        ];
+
+        expect(calOneOffs(events)[0].day).toBe('2026-09-14');
+      } finally {
+        if (before === undefined) delete process.env.TZ;
+        else process.env.TZ = before;
+      }
     });
   });
 

@@ -293,13 +293,33 @@ export interface CalOneOff {
   location: string;
 }
 
+/** The day an event files under. An all-day event is stored at midnight UTC,
+ *  so its day is the UTC date; read with local getters it lands on the day
+ *  before in the Americas (#2172). */
+function calEventDay(ev: { start: Date; allDay?: boolean }): string {
+  if (!ev.allDay) return calISO(ev.start);
+  const d = new Date(ev.start);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
+/** A college registrar date (registration, drop deadlines, finals) or another
+ *  team's admin meeting: both sit on the shared calendar, but neither is one
+ *  of the team's own events, so the review does not report them (#2172). */
+const CAL_NOT_A_TEAM_EVENT =
+  /\bregistrar\b|\bregistration\b|\b(?:add|drop|withdraw(?:al)?)\s+(?:period|deadline)\b|\blast day to (?:add|drop|withdraw|register)\b|\bcensus date\b|\bfinals?\s+week\b|\bgrades?\s+due\b|\b(?:us teams|itero|scpmm)\b/i;
+
 /** The calendar's one-offs, for the term's sections to report. A recurring
- *  series stays a Rhythm in this app (ADR 0016), and travel is away rather
- *  than an event, so neither is a one-off. */
+ *  series stays a Rhythm in this app (ADR 0016), travel is away rather than an
+ *  event, and a holiday, registrar date or other team's admin meeting is noise,
+ *  so none is a one-off (#2172). */
 export function calOneOffs(events: CalRawEvent[]): CalOneOff[] {
   return events
-    .filter((ev) => !ev.rrule && ev.cat !== 'travel')
-    .map((ev) => ({ id: ev.id, title: ev.title, day: calISO(ev.start), location: ev.loc ?? '' }));
+    .filter(
+      (ev) =>
+        !ev.rrule && ev.cat !== 'travel' && ev.cat !== 'holiday' && !CAL_NOT_A_TEAM_EVENT.test(ev.title),
+    )
+    .map((ev) => ({ id: ev.id, title: ev.title, day: calEventDay(ev), location: ev.loc ?? '' }));
 }
 
 // Only context/away items come from the calendar now — the calendar→Gathering
