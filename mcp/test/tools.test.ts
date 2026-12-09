@@ -24,6 +24,62 @@ async function audits(backend: FirestoreBackend) {
   return backend.listCollection('mcp_audit_logs', { limit: 100 });
 }
 
+describe('semester review notes', () => {
+  it('reads every section and edits plain notes without dropping pins', async () => {
+    const backend = new MemoryBackend();
+    await backend.runTransaction(async (tx) => {
+      tx.set('semester_reviews/fall-2026/sections/campus', {
+        notes: 'Old campus notes',
+        pins: ['campus-attendance'],
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        updatedBy: 'u-1',
+        updatedByName: 'Pat',
+      });
+    });
+
+    const read = await call(backend, 'get_semester_review', { termId: 'fall-2026' });
+    expect(read.body.termId).toBe('fall-2026');
+    expect(read.body.sections).toHaveLength(7);
+    expect(read.body.sections.find((s: { section: string }) => s.section === 'campus')).toMatchObject({
+      notes: 'Old campus notes',
+      pins: ['campus-attendance'],
+    });
+    const missing = read.body.sections.find((s: { section: string }) => s.section === 'report');
+    expect(missing.notes).toBe('');
+    expect(missing.updatedAt).toBeNull();
+
+    const current = read.body.sections.find((s: { section: string }) => s.section === 'campus');
+    const edited = await call(backend, 'update_semester_review', {
+      termId: 'fall-2026',
+      section: 'campus',
+      notes: 'New campus notes',
+      expectedUpdatedAt: current.updatedAt,
+    });
+    expect(edited.body.section.notes).toBe('New campus notes');
+    expect(edited.body.section.pins).toEqual(['campus-attendance']);
+    const stored = await backend.getDoc('semester_reviews/fall-2026/sections/campus');
+    expect(stored?.data.notes).toBe('New campus notes');
+    expect(stored?.data.pins).toEqual(['campus-attendance']);
+
+    const log = await audits(backend);
+    expect(log[0].data).toMatchObject({
+      actor: 'test',
+      tool: 'update_semester_review',
+      action: 'update',
+      targetId: 'fall-2026/campus',
+    });
+
+    await expect(
+      call(backend, 'update_semester_review', {
+        termId: 'fall-2026',
+        section: 'campus',
+        notes: 'Stale write',
+        expectedUpdatedAt: current.updatedAt,
+      })
+    ).rejects.toThrow(/changed since it was read/);
+  });
+});
+
 describe('create_contact', () => {
   it('creates a person with app-shaped fields and an audit entry', async () => {
     const backend = new MemoryBackend();

@@ -256,26 +256,22 @@ export interface StudentRow {
 }
 
 /** The grade bands the YP pane groups young people by, oldest first (#2146). */
-export type YpGrade = 'collegeAge' | 'seniors' | 'juniors' | 'younger';
+export type YpGrade = 'seniors' | 'juniors' | 'younger';
 
-/** The bands in the order the pane shows them: college age, seniors, juniors,
- *  younger. */
-export const YP_GRADES: readonly YpGrade[] = ['collegeAge', 'seniors', 'juniors', 'younger'];
+/** The bands in the order the pane shows them: seniors, juniors, younger. */
+export const YP_GRADES: readonly YpGrade[] = ['seniors', 'juniors', 'younger'];
 
-const COLLEGE_YEAR = /^(freshman|sophomore|junior|senior|graduate)$/i;
 /** A school year below college, however the free-text "Other" year spells it. */
 const SCHOOL_YEAR = /high\s*school|\bhs\b|middle\s*school|junior\s*high|elementary|\b(6|7|8|9|10|11|12)(st|nd|rd|th)?\s*grade\b/i;
 
 /** The grade band a person's `year` puts them in for the YP pane, or null when
  *  they are not a young person (#2146). A high-school year is YP whatever
- *  `isStudent` says; a college year is YP only when they are not a student of
- *  ours, which keeps the campus students in College students. */
+ *  `isStudent` says; college years stay out of the YP pane. */
 export function ypGradeOf(person: Pick<Contact, 'year' | 'isStudent'>): YpGrade | null {
   const year = (person.year ?? '').trim();
   if (!year) return null;
   if (/^high school senior$/i.test(year)) return 'seniors';
   if (/^high school junior$/i.test(year)) return 'juniors';
-  if (COLLEGE_YEAR.test(year)) return person.isStudent === true ? null : 'collegeAge';
   return SCHOOL_YEAR.test(year) ? 'younger' : null;
 }
 
@@ -660,12 +656,12 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
     const went = presentAt.get(person.id);
     const tagged = (person.tags ?? []).includes(tag);
     if (!byHand && !tagged && !inWindow.length && !went) continue;
-    if (grade) {
-      ypMap.set(grade, [...(ypMap.get(grade) ?? []), rowOf(person, false, all, inWindow)]);
-      continue;
-    }
     if (removedIds.has(person.id)) {
       removed.push({ id: person.id, name: person.name });
+      continue;
+    }
+    if (grade) {
+      ypMap.set(grade, [...(ypMap.get(grade) ?? []), rowOf(person, byHand, all, inWindow)]);
       continue;
     }
     const serving = servingLabel(person, reachersByContact.get(person.id), input.nameByUid, input.fullTimers);

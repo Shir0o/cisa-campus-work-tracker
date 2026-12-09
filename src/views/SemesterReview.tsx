@@ -160,6 +160,7 @@ export default function SemesterReview() {
   const [sections, setSections] = useState<Record<string, Partial<Record<SectionKey, SectionNotes>>>>({});
   const [boardPages, setBoardPages] = useState<BoardDoc[]>([]);
   const [adding, setAdding] = useState(false);
+  const [addingYp, setAddingYp] = useState(false);
   const [adminFilter, setAdminFilter] = useState('all');
   const [foldedGroups, setFoldedGroups] = useState<Record<string, boolean>>({});
   const users = useTeamUsers(true);
@@ -899,21 +900,51 @@ export default function SemesterReview() {
     </section>
   );
 
-  // The YP pane: the same cards as the students, grouped by grade from `year`
-  // and read from the roster, so there is nothing to add, move or remove
-  // (#2146).
+  const ypListed = useMemo(
+    () => new Set(review?.ypGroups.flatMap((group) => group.rows.map((row) => row.id)) ?? []),
+    [review],
+  );
+  const ypCandidates = useMemo(
+    () => (data?.contacts ?? []).filter((contact) => ypGradeOf(contact) !== null && !ypListed.has(contact.id)),
+    [data, ypListed],
+  );
+
+  // The YP pane: the same cards as the students, grouped by grade from `year`.
+  // A person leaves or joins the term's list by hand, just as a student does.
   const ypBody = (
     <section className="mb-8" data-testid="semester-section-yp">
-      <div className="mb-3">
-        <h2 className="text-xl font-semibold text-on-surface">{t('semester_review.yp')}</h2>
-        <p className="text-sm text-on-surface-variant">
-          {fill(t('semester_review.yp_summary'), {
-            n: review?.ypGroups.reduce((sum, group) => sum + group.rows.length, 0) ?? 0,
-            written:
-              review?.ypGroups.reduce((sum, group) => sum + group.rows.filter((row) => written(notes[row.id])).length, 0) ?? 0,
-          })}
-        </p>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold text-on-surface">{t('semester_review.yp')}</h2>
+          <p className="text-sm text-on-surface-variant">
+            {fill(t('semester_review.yp_summary'), {
+              n: review?.ypGroups.reduce((sum, group) => sum + group.rows.length, 0) ?? 0,
+              written:
+                review?.ypGroups.reduce((sum, group) => sum + group.rows.filter((row) => written(notes[row.id])).length, 0) ?? 0,
+            })}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setAddingYp(true)}
+          className="h-9 px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
+        >
+          <Plus className="w-4 h-4" />
+          {t('semester_review.add_yp')}
+        </button>
       </div>
+      {addingYp && (
+        <AddStudent
+          contacts={ypCandidates}
+          listed={ypListed}
+          testId="semester-add-yp"
+          onAdd={(contactId) => {
+            addStudent(contactId);
+            setAddingYp(false);
+          }}
+          onClose={() => setAddingYp(false)}
+        />
+      )}
       {(review?.ypGroups.length ?? 0) === 0 && (
         <p className="text-sm text-on-surface-variant">{t('semester_review.no_yp')}</p>
       )}
@@ -931,6 +962,7 @@ export default function SemesterReview() {
         term={term}
         by={by}
         historyOf={historyOf}
+        onRemove={(contactId) => removeStudent(contactId)}
         presenting={presenting}
       />
     </section>
@@ -1861,26 +1893,30 @@ function StudentCard({
             {t('semester_review.added_by_hand')}
           </span>
         )}
-        {onRemove && onMove && !presenting && (
+        {(onRemove || onMove) && !presenting && (
           <div className="ml-auto flex items-center gap-2 print:hidden">
-            <MenuSelect
-              value=""
-              options={(moveTargets ?? []).map((target) => ({ value: target.uid, label: target.name }))}
-              onChange={(targetUid) => void moveTo(targetUid)}
-              ariaLabel={fill(t('semester_review.move_aria'), { name: row.name })}
-              placeholder={t('semester_review.move_to')}
-              disabled={!by || !moveTargets?.length || moveState === 'moving'}
-              buttonClassName="h-8 w-auto px-2.5 text-xs rounded-full"
-            />
-            <button
-              type="button"
-              aria-expanded={confirmRemove}
-              onClick={() => setConfirmRemove(true)}
-              className="inline-flex items-center gap-1 text-[12px] text-on-surface-variant hover:text-on-surface"
-            >
-              <X className="w-3.5 h-3.5" />
-              {t('semester_review.remove')}
-            </button>
+            {onMove && (
+              <MenuSelect
+                value=""
+                options={(moveTargets ?? []).map((target) => ({ value: target.uid, label: target.name }))}
+                onChange={(targetUid) => void moveTo(targetUid)}
+                ariaLabel={fill(t('semester_review.move_aria'), { name: row.name })}
+                placeholder={t('semester_review.move_to')}
+                disabled={!by || !moveTargets?.length || moveState === 'moving'}
+                buttonClassName="h-8 w-auto px-2.5 text-xs rounded-full"
+              />
+            )}
+            {onRemove && (
+              <button
+                type="button"
+                aria-expanded={confirmRemove}
+                onClick={() => setConfirmRemove(true)}
+                className="inline-flex items-center gap-1 text-[12px] text-on-surface-variant hover:text-on-surface"
+              >
+                <X className="w-3.5 h-3.5" />
+                {t('semester_review.remove')}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -2019,11 +2055,13 @@ function AddStudent({
   listed,
   onAdd,
   onClose,
+  testId = 'semester-add-student',
 }: {
   contacts: { id: string; name: string; stage?: string }[];
   listed: ReadonlySet<string>;
   onAdd: (contactId: string) => void;
   onClose: () => void;
+  testId?: string;
 }) {
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
@@ -2036,7 +2074,7 @@ function AddStudent({
     : [];
 
   return (
-    <div className="mb-4 rounded-[20px] bg-background p-4 print:hidden" data-testid="semester-add-student">
+    <div className="mb-4 rounded-[20px] bg-background p-4 print:hidden" data-testid={testId}>
       <div className="flex items-center gap-2">
         <input
           autoFocus

@@ -322,7 +322,7 @@ describe('reviewMarkdown', () => {
 });
 
 describe('buildSemesterReview — the YP pane', () => {
-  it('bands a year into the four grades', () => {
+  it('bands a school year into the three grades', () => {
     expect(ypGradeOf({ year: 'High school senior' })).toBe('seniors');
     expect(ypGradeOf({ year: 'High school junior' })).toBe('juniors');
     expect(ypGradeOf({ year: 'High school sophomore' })).toBe('younger');
@@ -330,9 +330,9 @@ describe('buildSemesterReview — the YP pane', () => {
     expect(ypGradeOf({ year: 'middle school' })).toBe('younger');
   });
 
-  it('puts a college year in college age only when the person is not a student of ours', () => {
-    expect(ypGradeOf({ year: 'Sophomore', isStudent: false })).toBe('collegeAge');
-    expect(ypGradeOf({ year: 'Graduate', isStudent: false })).toBe('collegeAge');
+  it('leaves college years out of YP', () => {
+    expect(ypGradeOf({ year: 'Sophomore', isStudent: false })).toBeNull();
+    expect(ypGradeOf({ year: 'Graduate', isStudent: false })).toBeNull();
     expect(ypGradeOf({ year: 'Sophomore', isStudent: true })).toBeNull();
     expect(ypGradeOf({ year: 'High school senior', isStudent: true })).toBe('seniors');
     expect(ypGradeOf({})).toBeNull();
@@ -342,7 +342,7 @@ describe('buildSemesterReview — the YP pane', () => {
 
   it('stamps a burden by the section it belongs to, so the check names YP', () => {
     expect(burdenSectionOf({ year: 'High school senior' })).toBe('yp');
-    expect(burdenSectionOf({ year: 'Sophomore', isStudent: false })).toBe('yp');
+    expect(burdenSectionOf({ year: 'Sophomore', isStudent: false })).toBe('students');
     expect(burdenSectionOf({ year: 'Sophomore', isStudent: true })).toBe('students');
     expect(burdenSectionOf({})).toBe('students');
   });
@@ -367,7 +367,6 @@ describe('buildSemesterReview — the YP pane', () => {
     ];
     const review = buildSemesterReview(input({ contacts }));
     expect(review.ypGroups.map((g) => [g.grade, g.rows.map((r) => r.id)])).toEqual([
-      ['collegeAge', ['age']],
       ['seniors', ['senior']],
       ['juniors', ['junior']],
       ['younger', ['younger']],
