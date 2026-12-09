@@ -103,4 +103,10 @@ describe('pinning an insight to a section\'s notes (#2140)', () => {
     ]);
     expect(pinnedSentences(undefined, [change], t)).toEqual([]);
   });
+
+  it('skips a stale pin in the freeze while the live page keeps it to unpin (#2169)', () => {
+    // The freeze prints only what an insight still says; the stale id is left
+    // for the section chip to offer Unpin on.
+    expect(pinnedSentences(['gone:x'], [change], t)).toEqual([]);
+  });
 });

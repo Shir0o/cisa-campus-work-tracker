@@ -2462,6 +2462,7 @@
     "insight_see_contacts": "See the contacts",
     "insight_pin": "Pin to notes",
     "insight_unpin": "Unpin",
+    "insight_pin_stale": "A pinned insight no longer applies",
     "insight_pinned_to": "Pinned to {section} notes",
     "body": "Body text",
     "heading": "Heading",

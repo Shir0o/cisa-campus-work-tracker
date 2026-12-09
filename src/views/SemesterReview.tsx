@@ -556,22 +556,25 @@ export default function SemesterReview() {
   // A pin writes the section it belongs to, not the one on screen: the top
   // three lead the page across sections. The card offers Pin or Unpin by
   // whether the insight is already in that section, so one toggle serves both.
-  const setPinned = async (insight: Insight) => {
-    const key = isSectionKey(insight.section) ? insight.section : null;
-    if (!by || !key) return;
+  const togglePinned = async (key: SectionKey, pinId: string) => {
+    if (!by) return;
     setPinsFailed(false);
     try {
       await saveReviewSection(
         db,
         id,
         key,
-        { notes: sectionDoc(key).notes, pins: togglePin(sectionDoc(key).pins, insight.id) },
+        { notes: sectionDoc(key).notes, pins: togglePin(sectionDoc(key).pins, pinId) },
         by,
       );
     } catch (e) {
       setPinsFailed(true);
       throw e;
     }
+  };
+  const setPinned = async (insight: Insight) => {
+    const key = isSectionKey(insight.section) ? insight.section : null;
+    if (key) await togglePinned(key, insight.id);
   };
   const pinInsight = (insight: Insight) => setPinned(insight);
   const unpinInsight = (insight: Insight) => setPinned(insight);
@@ -639,6 +642,7 @@ export default function SemesterReview() {
         onShowInsight={showInsight}
         onPin={pinInsight}
         onUnpin={unpinInsight}
+        onUnpinId={(pinId) => togglePinned(key, pinId)}
         onTodoDone={completeTodo}
         foldLast={foldLast}
         presenting={presenting}
