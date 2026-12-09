@@ -154,6 +154,12 @@ export default function SemesterReview() {
   useEffect(() => {
     if (column.current) column.current.scrollTop = 0;
   }, [activePosition]);
+  // Present is its own full screen; the global feedback FAB sits above the
+  // review page but must not sit over the Present controls.
+  useEffect(() => {
+    document.body.classList.toggle('semester-present-open', presenting);
+    return () => document.body.classList.remove('semester-present-open');
+  }, [presenting]);
   // The semester now and the one before, so it rolls forward on its own: Spring
   // and Fall '26 this year, Spring '27 and Fall '26 from January.
   const terms = useMemo(() => recentTerms(today, 2), [today]);

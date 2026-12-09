@@ -574,6 +574,11 @@
   border-radius: 999px;
 }
 
+/* Present owns the screen; the review page's feedback FAB steps aside. */
+body.semester-present-open #feedback-fab-btn {
+  display: none;
+}
+
 .custom-scrollbar {
   scrollbar-width: thin;
   scrollbar-gutter: stable;

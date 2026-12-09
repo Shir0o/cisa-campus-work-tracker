@@ -1361,9 +1361,11 @@ describe('Semester review page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Present' }));
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     expect(screen.getByTestId('semester-present')).toBeInTheDocument();
+    expect(document.body).toHaveClass('semester-present-open');
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('semester-present')).toBeNull();
+    expect(document.body).not.toHaveClass('semester-present-open');
     // Back on Campus, not on the section the meeting ended on.
     expect(within(rail()).getByRole('button', { name: /^Campus/ })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByTestId('semester-pane-campus')).not.toHaveAttribute('hidden');
