@@ -12,6 +12,8 @@ import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoR
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import SectionNotesEditor from './SectionNotesEditor';
+import CompareView from './CompareView';
+import NotesMarkdown from './NotesMarkdown';
 
 // One section of the review doc after the students. The main column is the
 // team's notes, with the insights the numbers hold above them and the ones the
@@ -98,6 +100,7 @@ export default function ReviewSection({
   // The last term's notes can sit beside the editor instead of in the facts
   // column, for reading one against the other.
   const [sideBySide, setSideBySide] = React.useState(false);
+  const [comparing, setComparing] = React.useState(false);
   const [pinState, setPinState] = React.useState<'idle' | 'failed'>('idle');
   // The Coordination timeline folds after ten rows until the team asks (#2175).
   const [showAllOneOffs, setShowAllOneOffs] = React.useState(false);
@@ -901,7 +904,9 @@ export default function ReviewSection({
             data-testid={`semester-last-beside-${sectionKey}`}
           >
             <p className="text-xs font-semibold text-on-surface">{lastTitle}</p>
-            <p className="mt-1 whitespace-pre-line text-on-surface">{last}</p>
+            <div className="mt-1 text-on-surface">
+              <NotesMarkdown markdown={last} />
+            </div>
           </div>
         )}
       </div>
@@ -937,17 +942,30 @@ export default function ReviewSection({
           <summary className="cursor-pointer select-none px-1 text-xs font-semibold text-on-surface">
             {lastTitle}
           </summary>
-          <p className="mt-1 whitespace-pre-line px-1 text-[13px] text-on-surface-variant">{last}</p>
+          <div className="mt-1 px-1 text-[13px] text-on-surface-variant">
+            <NotesMarkdown markdown={last} />
+          </div>
         </details>
       );
     }
     return (
-      <div className="rounded-[14px] border border-outline-variant p-3 print:hidden" data-testid={`semester-last-${sectionKey}`}>
+      <div className="min-w-0 rounded-[14px] border border-outline-variant p-3 print:hidden" data-testid={`semester-last-${sectionKey}`}>
         <p className="px-1 text-xs font-semibold text-on-surface">{lastTitle}</p>
         {!sideBySide && (
-          <p className="mt-1 whitespace-pre-line px-1 text-[13px] text-on-surface-variant">{last}</p>
+          <div className="mt-1 px-1 text-[13px] text-on-surface-variant">
+            <NotesMarkdown markdown={last} />
+          </div>
         )}
         <div className="mt-2 flex flex-wrap gap-2">
+          {!presenting && (
+            <button
+              type="button"
+              onClick={() => setComparing(true)}
+              className="h-8 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
+            >
+              {t('semester_review.compare')}
+            </button>
+          )}
           {!presenting && !beside && (
             <button
               type="button"
@@ -972,6 +990,20 @@ export default function ReviewSection({
     );
   };
 
+  if (comparing && last && !presenting) {
+    return (
+      <CompareView
+        sectionTitle={title}
+        currentLabel={termLabel(term)}
+        previousLabel={termLabel(lastTerm)}
+        current={notes}
+        previous={last}
+        onCopy={save}
+        onBack={() => setComparing(false)}
+      />
+    );
+  }
+
   return (
     <section
       className="break-inside-avoid"
@@ -987,7 +1019,7 @@ export default function ReviewSection({
           <div className="mb-5">{factsBlock}</div>
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
             <div className="min-w-0">{notesBlock}</div>
-            <aside className="space-y-3">{lastBlock(true)}</aside>
+            <aside className="min-w-0 space-y-3">{lastBlock(true)}</aside>
           </div>
         </>
       ) : (
@@ -996,7 +1028,7 @@ export default function ReviewSection({
             {insightsBlock}
             {notesBlock}
           </div>
-          <aside className="space-y-3">
+          <aside className="min-w-0 space-y-3">
             {factsBlock}
             {lastBlock(false)}
           </aside>
