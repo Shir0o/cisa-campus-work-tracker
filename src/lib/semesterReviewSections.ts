@@ -1199,7 +1199,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
       ['came', facts.gospel.came],
       ['regular', facts.gospel.regular],
     ] as const;
-    const [stage, rows] = stages.reduce((worst, step) => (step[1].length < worst[1].length ? step : worst));
+    const [stage, rows] = stages.reduce((worst, step) => (step[1].length >= worst[1].length ? worst : step));
     if (rows.length < met.length) {
       found.push({
         id: `dropOff:campus:${stage}`,
