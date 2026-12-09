@@ -2,6 +2,7 @@
 // every device its recipient registered under users/{uid}/pushDevices. Runs
 // once per database the app writes to, so QA exercises the same path as prod.
 import { initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import {
   FieldValue,
   getFirestore,
@@ -30,6 +31,7 @@ import {
   runWeeklyReminders,
 } from "./reminders";
 import { attendanceChangedIds, firestoreStageDeps, runStageAuto } from "./stageAuto";
+import { mergeRoleClaim, roleClaimFor } from "../../packages/core/src/roleClaim";
 
 initializeApp();
 
@@ -306,3 +308,44 @@ export const stageOnAttendanceProd = stageOnAttendanceFor("prod");
 export const stageOnAttendanceQa = stageOnAttendanceFor("qa-db");
 export const stageOnContactProd = stageOnContactFor("prod");
 export const stageOnContactQa = stageOnContactFor("qa-db");
+
+/** The live Board and meeting editors are gated in RTDB rules on a `role`
+ *  custom claim, because those rules cannot read Firestore. `AuthProvider`
+ *  mints it on load (`POST /api/sync-claims`); this trigger is what makes a
+ *  demotion authoritative — the claim lives on the Auth user, not the doc, so
+ *  without it a demoted account's next token would still say `admin`.
+ *
+ *  Only a `role` change calls Auth: push-token, reminder-stamp and display-name
+ *  writes are ignored. Prod only, because the claim is global to the project —
+ *  minting it from the qa-db copy of a user would clobber their live role. */
+async function syncRoleClaimFor(database: string, uid: string): Promise<void> {
+  const adminAuth = getAuth();
+  const user = await adminAuth.getUser(uid);
+  const snap = await getFirestore(database).collection("users").doc(uid).get();
+  const role = roleClaimFor({
+    role: snap.data()?.role,
+    email: user.email,
+    emailVerified: user.emailVerified,
+  });
+  const claims = mergeRoleClaim(user.customClaims, role);
+  if (!claims) return;
+  await adminAuth.setCustomUserClaims(uid, claims);
+  console.log(`[RoleClaim] ${database} user ${uid} -> ${role ?? "none"}`);
+}
+
+function roleClaimOnUserFor(database: string) {
+  return onDocumentWritten(
+    { document: "users/{uid}", database, region: "us-east1" },
+    async (event) => {
+      const before = event.data?.before?.data();
+      const after = event.data?.after?.data();
+      if (!after || (before && before.role === after.role)) return;
+      await syncRoleClaimFor(database, event.params.uid);
+    },
+  );
+}
+
+export const roleClaimOnUserProd = roleClaimOnUserFor("prod");
+// The web app's emulator runs against the (default) database (src/lib/firebase.ts).
+export const roleClaimOnUserEmulator =
+  process.env.FUNCTIONS_EMULATOR === "true" ? roleClaimOnUserFor("(default)") : undefined;

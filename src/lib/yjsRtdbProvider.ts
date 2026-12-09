@@ -61,7 +61,7 @@ export interface RtdbProviderOptions {
   // Root of the RTDB subtree the doc replicates over. The Board's pages use
   // `board_docs_rtdb` (the default); the Meeting editor passes
   // `bible_study_meetings_rtdb` (ADR 0012 §2). Rules grant each subtree the
-  // same signed-in read/write shape.
+  // same Full-timer-only read/write shape, from the `role` claim (#2054).
   basePath?: string;
   // `degraded` is true when the initial RTDB read failed (e.g. permission denied, or
   // the DB is unreachable). The consumer should fall back to a local/Firestore-only

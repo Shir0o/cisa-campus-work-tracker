@@ -95,6 +95,7 @@ describe('AuthProvider', () => {
 
   afterEach(() => {
     window.alert = originalAlert;
+    vi.unstubAllGlobals();
   });
 
   it('renders loading state initially', () => {
@@ -264,6 +265,45 @@ describe('AuthProvider', () => {
       expect(screen.getByText('isAdmin: true')).toBeInTheDocument();
       expect(screen.getByText('isManager: true')).toBeInTheDocument();
       expect(screen.getByText('isApproved: true')).toBeInTheDocument();
+    });
+  });
+
+  it('asks the API for the role claim when the token disagrees with the user doc (#2054)', async () => {
+    const getIdToken = vi.fn().mockResolvedValue('id-token');
+    const mockUser = {
+      uid: 'trainee-uid',
+      email: 'trainee@example.com',
+      displayName: 'Trainee User',
+      getIdTokenResult: vi.fn().mockResolvedValue({ claims: {} }),
+      getIdToken,
+    };
+
+    (onAuthStateChanged as any).mockImplementation((auth: any, callback: any) => {
+      callback(mockUser);
+      return vi.fn();
+    });
+
+    (getDoc as any).mockResolvedValue({
+      exists: () => true,
+      data: () => ({ role: 'manager', approved: true }),
+    });
+
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <AuthProvider>
+        <TestComponent />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/sync-claims', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer id-token' },
+      });
+      // The RTDB connection carries the token, so a new claim needs a new one.
+      expect(getIdToken).toHaveBeenCalledWith(true);
     });
   });
 
