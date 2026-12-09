@@ -6,6 +6,7 @@
 // Pure: the page reads the data and hands it here, and the Board page a review
 // freezes into is written from the same result.
 import type { Contact, Gathering, Interaction, Rhythm } from '../types';
+import { normalizeTag } from './tags';
 import {
   contactKind,
   dayOf,
@@ -149,6 +150,23 @@ export interface GospelFunnel {
   regular: PersonRef[];
 }
 
+/** One Club Rush day and the people who signed up at its table (#2144). A
+ *  sign-up is a person tagged Club Rush, entered on the day the team was out:
+ *  ADR 0042 has the staffer's device enter it, so the creation day is the
+ *  link and `createdBy` says who worked the table. */
+export interface ClubRushReport {
+  /** ISO yyyy-mm-dd of the Club Rush. */
+  day: string;
+  /** Tagged Club Rush and entered that day. */
+  signedUp: PersonRef[];
+  /** Of those, the ones reached again on a later day this term. */
+  second: PersonRef[];
+  /** Of those, the ones who came to a counted meeting on a later day. */
+  came: PersonRef[];
+  /** Who entered the day's sign-ups, by name: the team at the table. */
+  helped: string[];
+}
+
 /** A burden written for a student or a YP, carried into the term that follows
  *  so the next review can set it against the new term's activity. */
 export interface BurdenRow extends PersonRef {
@@ -188,6 +206,9 @@ export interface SectionFacts {
   people: PersonFacts[];
   /** The gospel follow-through for the Campus section (#2143). */
   gospel: GospelFunnel;
+  /** Each Club Rush day this term, with its sign-ups and how far they went
+   *  (#2144). Empty when the term held none. */
+  clubRush: ClubRushReport[];
   /** Burdens written this term for the students and the YP. */
   burdens: BurdenRow[];
   /** This term's one-offs from the shared calendar, each in its section. */
@@ -218,6 +239,47 @@ export interface SectionInput {
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+
+/** A Club Rush title, whether the shared calendar tagged it `[Campus] Club
+ *  Rush` or a one-off gathering carries it as its name (#2144). */
+const CLUB_RUSH = /^club\s*rush$/i;
+
+/** The team's day for an instant: sign-ups stamp a UTC time, so it is read
+ *  back as the local day it landed on, the way `todayISO` names a day. */
+function localDayOf(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** The day a person was entered: the public form stamps `createdTime` and the
+ *  in-app paths `createdAt`, either an ISO string or a Firestore timestamp. */
+function createdDay(contact: Contact): string {
+  const raw = (contact as { createdTime?: unknown }).createdTime ?? (contact as { createdAt?: unknown }).createdAt;
+  if (typeof raw === 'string') {
+    // A naive `yyyy-MM-ddTHH:mm` is already the team's day; an instant carries
+    // its zone and is read as the local day it lands on.
+    if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)) {
+      const at = new Date(raw);
+      if (!Number.isNaN(at.getTime())) return localDayOf(at);
+    }
+    return dayOf(raw);
+  }
+  const stamp = raw as { toDate?: () => Date; seconds?: number } | null | undefined;
+  if (typeof stamp?.toDate === 'function') return localDayOf(stamp.toDate());
+  if (typeof stamp?.seconds === 'number') return localDayOf(new Date(stamp.seconds * 1000));
+  return '';
+}
+
+/** Whether a person carries the Club Rush intake tag, however it was spelled. */
+function signedUpAtClubRush(contact: Contact): boolean {
+  return (contact.tags ?? []).some((tag) => normalizeTag(tag) === 'Club Rush');
+}
+
+/** A one-off Club Rush gathering is the report's own subject, never a regular
+ *  campus event (#2144). */
+function clubRushGathering(gathering: Gathering, name: string): boolean {
+  return !gathering.rhythmId && CLUB_RUSH.test(name.trim());
+}
 
 /** Below this, a meeting has not been held enough times for a takeaway. */
 const MIN_TAKEAWAY_MEETINGS = 3;
@@ -264,7 +326,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   for (const g of input.gatherings) {
     if (g.cancelled || g.attendance === undefined || g.date >= start) continue;
     const name = nameOfGathering(g);
-    if (!name || !meetingArea(name)) continue;
+    if (!name || !meetingArea(name) || clubRushGathering(g, name)) continue;
     const seen = beforeTerm.get(name) ?? new Set<string>();
     for (const id of g.attendance.present ?? []) seen.add(id);
     beforeTerm.set(name, seen);
@@ -273,7 +335,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   for (const g of input.gatherings) {
     if (g.cancelled || g.attendance === undefined || g.date < start || g.date > end) continue;
     const name = nameOfGathering(g);
-    if (!name || !meetingArea(name)) continue;
+    if (!name || !meetingArea(name) || clubRushGathering(g, name)) continue;
     const days = byMeeting.get(name) ?? new Map<string, MeetingDay>();
     const day = days.get(g.date) ?? { date: g.date, present: [], ids: [] };
     const seen = new Set(day.present.map((p) => p.id));
@@ -453,6 +515,38 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.title.localeCompare(b.title));
 
+  // ── Club Rush: one table per day, and how far its sign-ups went (#2144) ──
+  const clubRushDays = new Set<string>();
+  for (const g of input.gatherings) {
+    if (g.cancelled || g.date < start || g.date > end) continue;
+    const name = nameOfGathering(g);
+    if (name && clubRushGathering(g, name)) clubRushDays.add(g.date);
+  }
+  for (const ev of oneOffs) {
+    if (ev.section === 'campus' && CLUB_RUSH.test(ev.title)) clubRushDays.add(ev.day);
+  }
+  const personById = new Map(people.map((p) => [p.id, p]));
+  const clubRush: ClubRushReport[] = [...clubRushDays].sort().map((day) => {
+    // Signed up at this day's table: tagged Club Rush and entered that day.
+    const signUps = input.contacts.filter((c) => signedUpAtClubRush(c) && createdDay(c) === day);
+    const signedUp = signUps.map((c) => ({ id: c.id, name: c.name })).sort(byName);
+    const after = (days: readonly string[]) => days.some((d) => d > day);
+    const helped = [
+      ...new Set(
+        signUps
+          .map((c) => (c.createdByName ?? '').trim() || input.nameByUid[c.createdBy ?? ''] || '')
+          .filter(Boolean),
+      ),
+    ].sort();
+    return {
+      day,
+      signedUp,
+      second: signedUp.filter((p) => after(personById.get(p.id)?.days ?? [])),
+      came: signedUp.filter((p) => after(personById.get(p.id)?.attended ?? [])),
+      helped,
+    };
+  });
+
   // ── Coordination: the to-dos still open, soonest due first ──
   const openTodos: TodoRow[] = [...(input.openTodos ?? [])].sort(
     (a, b) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31') || a.title.localeCompare(b.title),
@@ -468,6 +562,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     communityItems,
     people,
     gospel,
+    clubRush,
     burdens: input.burdens ?? [],
     oneOffs,
     openTodos,
@@ -752,6 +847,17 @@ export function sectionMarkdown(
         }),
       );
       if (m.takeawayKey) add(t(m.takeawayKey));
+    }
+    for (const rush of facts.clubRush) {
+      add(
+        fill('semester_review.club_rush_line', {
+          date: rush.day,
+          signed: rush.signedUp.length,
+          second: rush.second.length,
+          came: rush.came.length,
+          helped: rush.helped.join(', ') || '—',
+        }),
+      );
     }
     if (facts.gospel.met.length) {
       add(

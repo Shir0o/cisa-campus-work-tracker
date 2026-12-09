@@ -874,3 +874,71 @@ describe('insight cards and live chips (#2140)', () => {
     expect(page.md).toContain('- Bible Study attendance fell from 8 to 2 after midterms.');
   });
 });
+
+/**
+ * #2144: each Club Rush day's table, in the Campus facts. The seed enters the
+ * sign-ups on the day (the creation day is the link) and tags them Club Rush;
+ * one entered the next day belongs to no table.
+ */
+describe('Club Rush report (#2144)', () => {
+  const RUSH_DAY = at(12);
+  const NEXT_DAY = at(13);
+
+  beforeEach(() => {
+    for (const key of Object.keys(sectionStore)) delete sectionStore[key];
+    reviewDataset = {
+      ...baseDataset,
+      contacts: [
+        ...baseDataset.contacts,
+        {
+          id: 'r1',
+          name: 'Nora Vale',
+          stage: 'Lead',
+          tags: ['Club Rush', baseTag],
+          isStudent: true,
+          createdAt: `${RUSH_DAY}T16:00:00`,
+          createdByName: 'Kevin',
+        },
+        {
+          id: 'r2',
+          name: 'Omar Pike',
+          stage: 'Lead',
+          tags: ['Club Rush'],
+          isStudent: true,
+          createdAt: `${RUSH_DAY}T17:00:00`,
+          createdBy: 'u-kevin',
+        },
+        { id: 'r3', name: 'Pia Lane', stage: 'Lead', tags: ['Club Rush'], isStudent: true, createdAt: `${NEXT_DAY}T09:00:00` },
+      ],
+      interactions: [
+        ...baseDataset.interactions,
+        { id: 'ri1', contactId: 'r1', dateTime: `${NEXT_DAY}T10:00:00`, type: 'call', userId: 'u-kevin' },
+      ],
+      gatherings: [
+        ...baseDataset.gatherings,
+        // The one-off table itself, with no attendance taken.
+        { id: 'rush', name: 'Club Rush', date: RUSH_DAY, attendance: { present: [], absent: [] } },
+        // Nora came to the study the next day.
+        { id: 'g-came', name: 'Bible Study', date: NEXT_DAY, rhythmId: 'r-bs', attendance: { present: ['r1'], absent: [] } },
+      ],
+    } as ReviewDataset;
+  });
+  afterEach(() => {
+    reviewDataset = baseDataset;
+  });
+
+  it("shows the day's sign-ups, who was reached again, who came, and the table", async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    const facts = screen.getByTestId('semester-facts-campus');
+    const block = await screen.findByTestId('semester-club-rush');
+    expect(block).toHaveTextContent('2 signed up, 1 contacted again, 1 came to an event');
+    expect(block).toHaveTextContent('table: Kevin');
+    // The one-off that hosted the table is not a regular campus event.
+    expect(within(facts).queryByText(/^Club Rush: held/)).toBeNull();
+    // The calendar's own Club Rush day, with no sign-ups yet, is still a day.
+    expect(within(block).getAllByRole('listitem')).toHaveLength(2);
+  });
+});
