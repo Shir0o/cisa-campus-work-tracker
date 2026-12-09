@@ -1820,7 +1820,7 @@ function StudentCard({
           setState('idle');
         }}
         onBlur={save}
-        className="mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-sm text-on-surface resize-none overflow-hidden print:border-0 print:p-0"
+        className="mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-base text-on-surface resize-none overflow-hidden print:border-0 print:p-0"
       />
     </label>
   );
