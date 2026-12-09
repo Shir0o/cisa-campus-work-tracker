@@ -1243,6 +1243,73 @@ describe('insight cards and live chips (#2140)', () => {
 });
 
 /**
+ * #2177: the pins are a strip above the notes (decided, not inline), so the
+ * strip itself has to say what it is: the order the team pinned in, a long
+ * sentence readable in full, and where a pin from the numbers pane landed.
+ */
+describe('pinned chips: order, full text, and where they landed (#2177)', () => {
+  const TREND_ID = 'trend:campus:Bible Study';
+  const trendSentence = 'Bible Study attendance fell from 8 to 2 after midterms.';
+  const FUNNEL_ID = 'dropOff:campus:came';
+  const funnelSentence = 'Of 6 met this semester, 2 came to a meeting.';
+
+  beforeEach(() => {
+    for (const key of Object.keys(sectionStore)) delete sectionStore[key];
+    reviewDataset = insightDataset('down');
+    saveReviewSection.mockClear();
+  });
+  afterEach(() => {
+    reviewDataset = baseDataset;
+  });
+
+  const topCard = (id: string) =>
+    within(screen.getByTestId('semester-top-insights')).getByTestId(`semester-insight-${id}`);
+
+  it('reads the chips in the order they were pinned, numbered, with the whole sentence on hover', async () => {
+    // Stored out of the cards' ranking order on purpose: the funnel was pinned
+    // first, the trend second, so the strip must follow the pins, not the rank.
+    sectionStore[nowKey] = { campus: { notes: 'Singing grew', pins: [FUNNEL_ID, TREND_ID] } };
+    renderPage();
+    openSection('Campus');
+
+    const chips = await screen.findByTestId('semester-pins-campus');
+    const items = within(chips).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toMatch(/^\s*1/);
+    expect(items[0]).toHaveTextContent(funnelSentence);
+    expect(items[1].textContent).toMatch(/^\s*2/);
+    expect(items[1]).toHaveTextContent(trendSentence);
+    // A long sentence reads in full from the chip's title, not just the clip.
+    expect(items[0]).toHaveAttribute('title', funnelSentence);
+    expect(items[1]).toHaveAttribute('title', trendSentence);
+  });
+
+  it('says which section a top insight was pinned to, and opens it', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    fireEvent.click(within(topCard(TREND_ID)).getByRole('button', { name: /^Pin to notes/ }));
+    const note = await screen.findByTestId('semester-pin-feedback');
+    const link = within(note).getByRole('button', { name: 'Pinned to Campus notes' });
+    expect(saveReviewSection).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(link);
+    expect(screen.getByRole('heading', { name: 'Campus' })).toBeInTheDocument();
+  });
+
+  it('drops the note once the pin is gone', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    fireEvent.click(within(topCard(TREND_ID)).getByRole('button', { name: /^Pin to notes/ }));
+    await screen.findByTestId('semester-pin-feedback');
+
+    fireEvent.click(within(topCard(TREND_ID)).getByRole('button', { name: /^Unpin/ }));
+    await waitFor(() => expect(screen.queryByTestId('semester-pin-feedback')).toBeNull());
+  });
+});
+
+/**
  * #2144: each Club Rush day's table, in the Campus facts. The seed enters the
  * sign-ups on the day (the creation day is the link) and tags them Club Rush;
  * one entered the next day still belongs to that table (#2170).

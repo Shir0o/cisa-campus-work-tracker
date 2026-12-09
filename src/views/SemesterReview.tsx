@@ -538,6 +538,10 @@ export default function SemesterReview() {
 
   // The page's own alert if a pin's save fails; a section's card shows its own.
   const [pinsFailed, setPinsFailed] = useState(false);
+  // Where a pin from the numbers pane landed, so the pane can say so: a pin
+  // from a section's own card already sits in view (#2177). It reads only
+  // while that insight is still pinned, wherever it was unpinned from.
+  const [pinnedNote, setPinnedNote] = useState<{ id: string; section: SectionKey } | null>(null);
   // A pin writes the section it belongs to, not the one on screen: the top
   // three lead the page across sections. The card offers Pin or Unpin by
   // whether the insight is already in that section, so one toggle serves both.
@@ -729,12 +733,35 @@ export default function SemesterReview() {
                   canPin={!presenting && Boolean(key)}
                   pinned={key ? isPinned(sectionDoc(key).pins, insight.id) : false}
                   onShow={() => showInsight(insight)}
-                  onPin={() => void pinInsight(insight).catch(() => undefined)}
-                  onUnpin={() => void unpinInsight(insight).catch(() => undefined)}
+                  onPin={() => {
+                    if (!key) return;
+                    setPinnedNote(null);
+                    void pinInsight(insight)
+                      .then(() => setPinnedNote({ id: insight.id, section: key }))
+                      .catch(() => undefined);
+                  }}
+                  onUnpin={() => {
+                    setPinnedNote(null);
+                    void unpinInsight(insight).catch(() => undefined);
+                  }}
                 />
               );
             })}
           </div>
+          {pinnedNote && isPinned(sectionDoc(pinnedNote.section).pins, pinnedNote.id) && (
+            <p role="status" aria-live="polite" data-testid="semester-pin-feedback" className="mt-2 text-[11px] text-on-surface-variant print:hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePosition(pinnedNote.section);
+                  setPinnedNote(null);
+                }}
+                className="font-medium text-on-surface underline decoration-dotted underline-offset-2 hover:text-primary"
+              >
+                {fill(t('semester_review.insight_pinned_to'), { section: t(`semester_review.section_${pinnedNote.section}`) })}
+              </button>
+            </p>
+          )}
           {pinsFailed && (
             <p className="mt-2 text-[11px] text-error" role="alert">
               {t('semester_review.save_failed')}

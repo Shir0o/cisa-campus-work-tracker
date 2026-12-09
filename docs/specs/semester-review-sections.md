@@ -65,6 +65,15 @@ taken" is never shown as zero; every insight opens its rows; ranked by size of
 change, two or three per section, the top three overall at the top of the page
 and offered to the Report. **Pin to notes** inserts a live chip, not text.
 
+Pins show as a strip above the notes editor, decided over inline chips in
+#2177: an inline pin would have to survive the rich-text editor's own document,
+and Freeze to Board already writes the pins as their own block. The strip reads
+in the order the team pinned, each chip numbered that way; a long sentence
+wraps to two lines and carries the whole sentence in its `title`; freezing
+writes the sentences in that same order. A pin from the top three sits on the
+numbers pane, across sections, so a note under them names the section that
+received it ("Pinned to Campus notes") and opens it.
+
 ## Sections
 
 | Section | Computed (live) | Notes only |
