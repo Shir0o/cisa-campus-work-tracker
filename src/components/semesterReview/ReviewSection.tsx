@@ -47,6 +47,73 @@ const ONE_OFF_LIMIT = 10;
 /** A table's column heading, shared by the Campus table and the pairs matrix. */
 const TABLE_HEAD = 'px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant';
 
+/** A group of facts in the panel: a small uppercase heading over its content. */
+function FactGroup({ heading, children }: { heading: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="mt-5 first:mt-0">
+      <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">{heading}</h4>
+      {children}
+    </div>
+  );
+}
+
+/** A count that needs the team's attention wears the amber stage tone, which
+ *  holds in light and dark. */
+const ATTENTION_RING = 'ring-[1.5px] ring-inset ring-stage-amber';
+
+/** A big tabular number over a short label, on a white card. A tile that opens
+ *  the people behind it is a real button; `attention` outlines one that needs
+ *  action. */
+function StatTile({
+  value,
+  label,
+  onClick,
+  ariaLabel,
+  attention = false,
+}: {
+  value: number;
+  label: string;
+  onClick?: () => void;
+  ariaLabel?: string;
+  attention?: boolean;
+}) {
+  const className = cn(
+    'min-w-0 rounded-[12px] bg-background px-3 py-2.5 text-left',
+    attention && ATTENTION_RING,
+    onClick && 'transition-shadow hover:shadow-md',
+  );
+  const body = (
+    <>
+      <span
+        className={cn(
+          'block font-serif text-2xl font-bold leading-tight tabular-nums',
+          attention ? 'text-stage-amber' : 'text-on-surface',
+        )}
+      >
+        {value}
+      </span>
+      <span className="block text-xs leading-snug text-on-surface-variant">{label}</span>
+    </>
+  );
+  return onClick ? (
+    <button type="button" aria-label={ariaLabel} onClick={onClick} className={className}>
+      {body}
+    </button>
+  ) : (
+    <div className={className}>{body}</div>
+  );
+}
+
+/** A horizontal bar for `value` of `max`, drawn beside its label and number. */
+function FactBar({ value, max }: { value: number; max: number }) {
+  const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
+  return (
+    <div className="h-2 rounded-full bg-on-surface/10" aria-hidden="true">
+      <div className="h-2 rounded-full bg-on-surface" style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
 export default function ReviewSection({
   sectionKey,
   term,
@@ -124,8 +191,6 @@ export default function ReviewSection({
     new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const monthLabel = (day: string) =>
     new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const rowButton =
-    'w-full text-left rounded-[12px] px-3 py-2 text-sm text-on-surface hover:bg-on-surface/[0.06] transition-colors';
 
   // Each regular campus event, with what its numbers add up to, as a table row
   // (#2143, #2175): held, average, new and came back, regulars line up down a
@@ -137,7 +202,7 @@ export default function ReviewSection({
     const head = TABLE_HEAD;
     const numCell = 'px-2 py-2 text-right tabular-nums';
     return (
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto rounded-[12px] bg-background">
         <table className="w-full min-w-[28rem] text-sm" data-testid="semester-campus-table">
           <thead>
             <tr className="text-left">
@@ -194,34 +259,36 @@ export default function ReviewSection({
   // The gospel follow-through, each stage opening the people behind it (#2143).
   const gospelRows = () => {
     if (!facts.gospel.met.length) return null;
+    // Each step is a row (label, a bar against the first step, the number);
+    // the button's name keeps the whole sentence.
     const stages = [
-      ['met', t('semester_review.gospel_met')],
-      ['second', t('semester_review.gospel_second')],
-      ['came', t('semester_review.gospel_came')],
-      ['regular', t('semester_review.gospel_regular')],
+      ['met', t('semester_review.gospel_step_met'), t('semester_review.gospel_met')],
+      ['second', t('semester_review.gospel_step_second'), t('semester_review.gospel_second')],
+      ['came', t('semester_review.gospel_step_came'), t('semester_review.gospel_came')],
+      ['regular', t('semester_review.gospel_step_regular'), t('semester_review.gospel_regular')],
     ] as const;
     return (
-      <>
-        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-          {t('semester_review.gospel_heading')}
-        </p>
-        <ul className="mt-1 px-3" data-testid="semester-gospel-funnel">
-          {stages.map(([stage, label]) => {
+      <FactGroup heading={t('semester_review.gospel_heading')}>
+        <ul className="space-y-0.5" data-testid="semester-gospel-funnel">
+          {stages.map(([stage, label, sentence]) => {
             const people = facts.gospel[stage];
             return (
               <li key={stage}>
                 <button
                   type="button"
-                  className={rowButton}
+                  aria-label={fill(sentence, { n: people.length })}
+                  className="grid w-full grid-cols-[minmax(0,8rem)_minmax(0,1fr)_1.75rem] items-center gap-2 rounded-[8px] px-1 py-1 text-left text-sm text-on-surface transition-colors hover:bg-on-surface/[0.06]"
                   onClick={() => onShow({ kind: 'people', title: label, subtitle: termLabel(term), people })}
                 >
-                  {fill(label, { n: people.length })}
+                  <span>{label}</span>
+                  <FactBar value={people.length} max={facts.gospel.met.length} />
+                  <span className="text-right font-semibold tabular-nums">{people.length}</span>
                 </button>
               </li>
             );
           })}
         </ul>
-      </>
+      </FactGroup>
     );
   };
 
@@ -231,18 +298,20 @@ export default function ReviewSection({
     const list = facts.oneOffs.filter((ev) => ev.section === section);
     if (!list.length) return null;
     return (
-      <ul className="text-sm text-on-surface px-3 space-y-1" data-testid={`semester-oneoffs-${section}`}>
-        {list.map((ev) => (
-          <li key={ev.id}>
-            <span className="font-medium">{ev.title}</span>
-            <span className="text-on-surface-variant">
-              {' · '}
-              {new Date(`${ev.day}T00:00:00`).toLocaleDateString(language, { month: 'short', day: 'numeric' })}
-              {ev.location ? ` · ${ev.location}` : ''}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <FactGroup heading={t('semester_review.oneoffs_heading')}>
+        <ul
+          className="divide-y divide-outline-variant/60 rounded-[12px] bg-background text-sm"
+          data-testid={`semester-oneoffs-${section}`}
+        >
+          {list.map((ev) => (
+            <li key={ev.id} className="flex items-baseline gap-2.5 px-3 py-2">
+              <span className="w-12 shrink-0 text-xs font-semibold text-on-surface-variant">{dayLabel(ev.day)}</span>
+              <span className="min-w-0 flex-1 font-medium text-on-surface">{ev.title}</span>
+              {ev.location && <span className="min-w-0 truncate text-xs text-on-surface-variant">{ev.location}</span>}
+            </li>
+          ))}
+        </ul>
+      </FactGroup>
     );
   };
 
@@ -252,31 +321,25 @@ export default function ReviewSection({
   const clubRushRows = () => {
     if (!facts.clubRush.length) return null;
     return (
-      <>
-        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-          {t('semester_review.club_rush_heading')}
-        </p>
-        <ul className="mt-1 space-y-1 px-3" data-testid="semester-club-rush">
-          {facts.clubRush.map((rush) => (
-            <li key={rush.day} className="text-sm text-on-surface">
-              <span className="font-medium">{fill(t('semester_review.club_rush_day'), { date: dayLabel(rush.day) })}</span>
-              <span className="text-on-surface-variant">
-                {' · '}
-                {fill(t('semester_review.club_rush_counts'), {
-                  signed: rush.signedUp.length,
-                  second: rush.second.length,
-                  came: rush.came.length,
-                })}
-              </span>
-              {rush.helped.length > 0 && (
-                <span className="block text-xs text-on-surface-variant">
-                  {fill(t('semester_review.club_rush_helped'), { names: rush.helped.join(', ') })}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      </>
+      <ul className="mt-5 space-y-5" data-testid="semester-club-rush">
+        {facts.clubRush.map((rush) => (
+          <li key={rush.day}>
+            <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+              {fill(t('semester_review.club_rush_day'), { date: dayLabel(rush.day) })}
+            </h4>
+            <div className="grid grid-cols-3 gap-2">
+              <StatTile value={rush.signedUp.length} label={t('semester_review.club_rush_tile_signed')} />
+              <StatTile value={rush.second.length} label={t('semester_review.club_rush_tile_second')} />
+              <StatTile value={rush.came.length} label={t('semester_review.club_rush_tile_came')} />
+            </div>
+            {rush.helped.length > 0 && (
+              <p className="mt-1.5 text-xs text-on-surface-variant">
+                {fill(t('semester_review.club_rush_helped'), { names: rush.helped.join(', ') })}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
     );
   };
 
@@ -359,157 +422,176 @@ export default function ReviewSection({
     return parts;
   };
 
-  // The term's pairs as a matrix (#2145, #2175): a row per pair and a column
-  // per step, so pairs compare down a stage column. A stage cell opens exactly
-  // its people.
+  // The term's pairs, one card each (#2145, #2175): who they are and what they
+  // founded, a tile per step with its count (a tile opens exactly its people),
+  // and what is waiting to be asked. Every step any pair carries is a tile on
+  // every card, so pairs compare step by step.
   const pairRows = () => {
     if (!facts.traineePairs.length) {
-      return <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_trainee_pairs')}</p>;
+      return <p className="text-sm text-on-surface-variant">{t('semester_review.no_trainee_pairs')}</p>;
     }
-    // Every step any pair carries becomes a column, in the order the steps
-    // first appear, so no pair's people are hidden by another pair's stage
-    // list (#2175).
+    // The steps in the order they first appear, so no pair's people are hidden
+    // by another pair's stage list (#2175).
     const columns = [
       ...new Map(facts.traineePairs.flatMap((pair) => pair.stages.map((cell) => [cell.stageId, cell.label] as const))),
     ].map(([stageId, label]) => ({ stageId, label }));
-    const head = TABLE_HEAD;
-    const numCell = 'px-2 py-2 text-center align-top';
-    const cellButton =
-      'inline-flex min-w-[1.75rem] items-center justify-center rounded-[8px] border border-outline-variant px-1.5 py-0.5 text-[12px] font-semibold tabular-nums text-on-surface hover:bg-on-surface/[0.06]';
-    const toAskRows = facts.traineePairs
-      .map((pair) => ({ pair, parts: toAskParts(pair) }))
-      .filter(({ parts }) => parts.length > 0);
     return (
-      <>
-        <p className="mt-1 px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-          {t('semester_review.pairs_by_stage_heading')}
-        </p>
-        <div className="overflow-x-auto px-3">
-          <table className="mt-1 w-full min-w-[34rem] text-sm" data-testid="semester-trainee-pairs">
-            <thead>
-              <tr className="text-left">
-                <th scope="col" className={head}>{t('semester_review.pair_matrix_pair')}</th>
-                {columns.map((column) => (
-                  <th key={column.stageId} scope="col" className={cn(head, 'text-center')}>{column.label}</th>
-                ))}
-                <th scope="col" className={cn(head, 'text-center')}>{t('semester_review.not_on_step')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {facts.traineePairs.map((pair) => {
-                const names = pair.names.join(' & ');
-                const subtitle = `${names} · ${termLabel(term)}`;
-                return (
-                  <tr key={pair.id} className="border-t border-outline-variant/60" data-testid="semester-trainee-pair">
-                    <td className="py-2 pr-2 align-top">
-                      <div className="font-medium text-on-surface">{names}</div>
-                      <div className="text-xs text-on-surface-variant">
-                        {fill(t('semester_review.trainee_pair_founded'), { people: pair.founded, contacts: pair.contacts })}
-                        {pair.sharePct !== null && ` · ${fill(t('semester_review.trainee_pair_share'), { pct: pair.sharePct })}`}
-                        {pair.followUpDays !== null &&
-                          ` · ${fill(t('semester_review.trainee_pair_follow_up'), { days: pair.followUpDays })}`}
-                      </div>
-                      {(pair.stallStage || pair.quiet.length > 0) && (
-                        <div className="mt-1 text-xs text-on-surface-variant">
-                          {pair.stallStage && (
-                            <span>{fill(t('semester_review.trainee_pair_stall'), { stage: pair.stallStage })}</span>
+      <FactGroup heading={t('semester_review.pairs_by_stage_heading')}>
+        <div className="space-y-2" data-testid="semester-trainee-pairs">
+          {facts.traineePairs.map((pair) => {
+            const names = pair.names.join(' & ');
+            const subtitle = `${names} · ${termLabel(term)}`;
+            const toAsk = toAskParts(pair);
+            const tiles = [
+              ...columns.map((column) => ({
+                key: column.stageId,
+                label: column.label,
+                people: pair.stages.find((cell) => cell.stageId === column.stageId)?.people ?? [],
+              })),
+              { key: 'unplaced', label: t('semester_review.not_on_step'), people: pair.unplaced },
+            ];
+            return (
+              <article key={pair.id} className="rounded-[12px] bg-background p-3" data-testid="semester-trainee-pair">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h5 className="min-w-0 text-sm font-semibold text-on-surface">{names}</h5>
+                  {pair.sharePct !== null && (
+                    <span className="shrink-0 text-xs text-on-surface-variant">
+                      {fill(t('semester_review.trainee_pair_share'), { pct: pair.sharePct })}
+                    </span>
+                  )}
+                </div>
+                <p className="mb-2.5 mt-0.5 text-xs text-on-surface-variant">
+                  {fill(t('semester_review.trainee_pair_founded'), { people: pair.founded, contacts: pair.contacts })}
+                  {pair.followUpDays !== null &&
+                    ` · ${fill(t('semester_review.trainee_pair_follow_up'), { days: pair.followUpDays })}`}
+                </p>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(4.75rem,1fr))] gap-1">
+                  {tiles.map((tile) => {
+                    const stalled = tile.label === pair.stallStage;
+                    const className = cn(
+                      'min-w-0 rounded-[8px] px-2 py-1.5 text-left',
+                      stalled ? 'bg-on-surface text-background' : 'bg-surface-variant text-on-surface',
+                    );
+                    const body = (
+                      <>
+                        <span className="block text-base font-semibold tabular-nums">{tile.people.length}</span>
+                        <span
+                          className={cn(
+                            'block break-words text-[11px] leading-tight',
+                            stalled ? 'text-background' : 'text-on-surface-variant',
                           )}
-                          {pair.quiet.length > 0 && (
-                            <span>
-                              {pair.stallStage ? ' · ' : ''}
-                              {fill(t('semester_review.trainee_pair_quiet'), { n: pair.quiet.length })}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    {columns.map((column) => {
-                      const people = pair.stages.find((cell) => cell.stageId === column.stageId)?.people ?? [];
-                      return (
-                        <td key={column.stageId} className={numCell}>
-                          {people.length ? (
-                            <button
-                              type="button"
-                              aria-label={fill(t('semester_review.trainee_pair_cell'), {
-                                names,
-                                stage: column.label,
-                                n: people.length,
-                              })}
-                              onClick={() => onShow({ kind: 'people', title: column.label, subtitle, people })}
-                              className={cellButton}
-                            >
-                              {people.length}
-                            </button>
-                          ) : (
-                            <span className="text-on-surface-variant">—</span>
-                          )}
-                        </td>
-                      );
-                    })}
-                    <td className={numCell}>
-                      {pair.unplaced.length > 0 ? (
-                        <button
-                          type="button"
-                          aria-label={fill(t('semester_review.trainee_pair_cell'), {
-                            names,
-                            stage: t('semester_review.not_on_step'),
-                            n: pair.unplaced.length,
-                          })}
-                          onClick={() =>
-                            onShow({
-                              kind: 'people',
-                              title: t('semester_review.not_on_step'),
-                              subtitle,
-                              people: pair.unplaced,
-                            })
-                          }
-                          className={cellButton}
                         >
-                          {pair.unplaced.length}
-                        </button>
-                      ) : (
-                        <span className="text-on-surface-variant">—</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                          {tile.label}
+                        </span>
+                      </>
+                    );
+                    return tile.people.length ? (
+                      <button
+                        key={tile.key}
+                        type="button"
+                        aria-label={fill(t('semester_review.trainee_pair_cell'), {
+                          names,
+                          stage: tile.label,
+                          n: tile.people.length,
+                        })}
+                        onClick={() => onShow({ kind: 'people', title: tile.label, subtitle, people: tile.people })}
+                        className={cn(className, 'transition-shadow hover:shadow-md')}
+                      >
+                        {body}
+                      </button>
+                    ) : (
+                      <div key={tile.key} className={className}>
+                        {body}
+                      </div>
+                    );
+                  })}
+                </div>
+                {(pair.stallStage || pair.quiet.length > 0) && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs">
+                    {pair.stallStage && (
+                      <span className="rounded-full bg-surface-variant px-2.5 py-0.5 text-on-surface">
+                        {fill(t('semester_review.trainee_pair_stall'), { stage: pair.stallStage })}
+                      </span>
+                    )}
+                    {pair.quiet.length > 0 && (
+                      <span className="rounded-full bg-stage-amber-soft px-2.5 py-0.5 font-medium text-stage-amber">
+                        {fill(t('semester_review.trainee_pair_quiet'), { n: pair.quiet.length })}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {toAsk.length > 0 && (
+                  <p
+                    className="mt-2.5 border-t border-outline-variant/60 pt-2 text-xs text-on-surface"
+                    data-testid="semester-trainee-toask"
+                  >
+                    <span className="font-semibold">{t('semester_review.trainee_toask_heading')}</span>
+                    {': '}
+                    {toAsk.join(' · ')}
+                  </p>
+                )}
+              </article>
+            );
+          })}
         </div>
-        {toAskRows.length > 0 && (
-          <div className="mt-3 px-3" data-testid="semester-trainee-toask">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-              {t('semester_review.trainee_toask_heading')}
-            </p>
-            <ul className="mt-1 space-y-0.5 text-xs text-on-surface">
-              {toAskRows.map(({ pair, parts }) => (
-                <li key={pair.id}>
-                  <span className="font-medium">{pair.names.join(' & ')}</span>
-                  {': '}
-                  {parts.join(' · ')}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </>
+      </FactGroup>
     );
   };
 
   // The weekly checks moved from Coordination (#2145): what the Trainees
-  // logged, added, and never came back to.
+  // logged, added, and never came back to. The last one needs action.
   const weeklyRows = () => (
-    <div className="mt-3 px-3" data-testid="semester-trainee-weekly">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-        {t('semester_review.trainee_weekly_heading')}
-      </p>
-      <ul className="mt-1 space-y-0.5 text-sm text-on-surface">
-        <li>{fill(t('semester_review.trainee_weekly_contacts'), { n: facts.traineeWeekly.contacts })}</li>
-        <li>{fill(t('semester_review.trainee_weekly_new'), { n: facts.traineeWeekly.newPeople })}</li>
-        <li>{fill(t('semester_review.trainee_weekly_never'), { n: facts.traineeWeekly.addedNeverFollowedUp })}</li>
-      </ul>
-    </div>
+    <FactGroup heading={t('semester_review.trainee_weekly_heading')}>
+      <div className="grid grid-cols-3 gap-2" data-testid="semester-trainee-weekly">
+        <StatTile value={facts.traineeWeekly.contacts} label={t('semester_review.trainee_weekly_tile_contacts')} />
+        <StatTile value={facts.traineeWeekly.newPeople} label={t('semester_review.trainee_weekly_tile_new')} />
+        <StatTile
+          value={facts.traineeWeekly.addedNeverFollowedUp}
+          label={t('semester_review.trainee_weekly_tile_never')}
+          attention={facts.traineeWeekly.addedNeverFollowedUp > 0}
+        />
+      </div>
+    </FactGroup>
+  );
+
+  // Each Trainee's contacts as a small table; a name opens their contacts.
+  const traineeTable = () => (
+    <FactGroup heading={t('semester_review.trainees_by_heading')}>
+      {facts.trainees.some((r) => r.contacts) ? (
+        <div className="overflow-x-auto rounded-[12px] bg-background">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left">
+                <th scope="col" className={cn(TABLE_HEAD, 'pl-3')}>{t('semester_review.trainee_table_trainee')}</th>
+                <th scope="col" className={cn(TABLE_HEAD, 'text-right')}>{t('semester_review.trainee_table_contacts')}</th>
+                <th scope="col" className={cn(TABLE_HEAD, 'text-right')}>{t('semester_review.trainee_table_people')}</th>
+                <th scope="col" className={cn(TABLE_HEAD, 'pr-3 text-right')}>{t('semester_review.trainee_table_students')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {facts.trainees.map((r) => (
+                <tr key={r.uid} className="border-t border-outline-variant/60">
+                  <th scope="row" className="py-2 pl-3 pr-2 text-left font-medium">
+                    <button
+                      type="button"
+                      className="text-left text-on-surface hover:underline"
+                      onClick={() => onShow({ kind: 'contacts', title: r.name, subtitle: termLabel(term), items: r.items })}
+                    >
+                      {r.name}
+                    </button>
+                  </th>
+                  <td className="px-2 py-2 text-right font-semibold tabular-nums">{r.contacts}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{r.people}</td>
+                  <td className="py-2 pl-2 pr-3 text-right tabular-nums">{r.students}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-on-surface-variant">{t('semester_review.no_trainee_contacts')}</p>
+      )}
+    </FactGroup>
   );
 
   let known: React.ReactNode = null;
@@ -567,116 +649,102 @@ export default function ReviewSection({
   } else if (sectionKey === 'campus') {
     known = (
       <>
-        {campusRows()}
+        <FactGroup heading={t('semester_review.campus_meetings_heading')}>{campusRows()}</FactGroup>
         {clubRushRows()}
         {gospelRows()}
         {oneOffRows('campus')}
       </>
     );
   } else if (sectionKey === 'churchLife') {
-    // The small groups' Fridays and each listed student's share of them, then
-    // who is in no group and who joined the church life this term (#2147).
+    // The students the church life counts and who is in no group, then the
+    // small groups' Fridays and each listed student's share of them (#2147).
     // Services, prophesying and prayer meetings are the section's notes.
+    const showPeople = (label: string, people: typeof facts.churchStudents) =>
+      onShow({ kind: 'people', title: label, subtitle: termLabel(term), people });
     known = (
       <>
-        <p className="px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-          {t('semester_review.small_groups_heading')}
-        </p>
-        {facts.smallGroups.length ? (
-          facts.smallGroups.map((group) => (
-            <div key={group.name} className="py-0.5" data-testid="semester-small-group">
-              <button
-                type="button"
-                className={rowButton}
-                onClick={() =>
-                  onShow({ kind: 'meetings', title: group.name, subtitle: termLabel(term), meetings: group.meetings })
-                }
-              >
-                {fill(t('semester_review.small_group_line'), {
-                  name: group.name,
-                  n: group.meetings.length,
-                  students: group.students.length,
-                })}
-              </button>
-              {group.students.length > 0 && (
-                <ul className="space-y-0.5 px-3 text-xs text-on-surface-variant">
-                  {group.students.map((student) => (
-                    <li key={student.id}>
-                      {fill(t('semester_review.small_group_student_line'), {
-                        name: student.name,
-                        came: student.came,
-                        of: student.of,
+        <FactGroup heading={t('semester_review.church_students_heading')}>
+          <div className="grid grid-cols-3 gap-2">
+            <StatTile
+              value={facts.churchStudents.length}
+              label={t('semester_review.church_tile_students')}
+              ariaLabel={fill(t('semester_review.church_students_row'), { n: facts.churchStudents.length })}
+              onClick={() => showPeople(t('semester_review.church_students'), facts.churchStudents)}
+            />
+            <StatTile
+              value={facts.churchLifeJoins.length}
+              label={t('semester_review.church_tile_joined')}
+              ariaLabel={fill(t('semester_review.church_joined'), { n: facts.churchLifeJoins.length })}
+              onClick={() => showPeople(t('semester_review.church_tile_joined'), facts.churchLifeJoins)}
+            />
+            {facts.smallGroups.length > 0 && (
+              <StatTile
+                value={facts.studentsInNoGroup.length}
+                label={t('semester_review.church_tile_no_group')}
+                ariaLabel={fill(t('semester_review.church_no_group'), { n: facts.studentsInNoGroup.length })}
+                attention={facts.studentsInNoGroup.length > 0}
+                onClick={() => showPeople(t('semester_review.church_tile_no_group'), facts.studentsInNoGroup)}
+              />
+            )}
+          </div>
+        </FactGroup>
+        <FactGroup heading={t('semester_review.small_groups_heading')}>
+          {facts.smallGroups.length ? (
+            <div className="space-y-2">
+              {facts.smallGroups.map((group) => (
+                <article key={group.name} className="rounded-[12px] bg-background p-3" data-testid="semester-small-group">
+                  <button
+                    type="button"
+                    aria-label={fill(t('semester_review.small_group_line'), {
+                      name: group.name,
+                      n: group.meetings.length,
+                      students: group.students.length,
+                    })}
+                    className="flex w-full items-baseline justify-between gap-2 text-left"
+                    onClick={() =>
+                      onShow({ kind: 'meetings', title: group.name, subtitle: termLabel(term), meetings: group.meetings })
+                    }
+                  >
+                    <span className="min-w-0 text-sm font-semibold text-on-surface hover:underline">{group.name}</span>
+                    <span className="shrink-0 text-xs text-on-surface-variant">
+                      {fill(t('semester_review.small_group_meta'), {
+                        n: group.meetings.length,
+                        students: group.students.length,
                       })}
-                    </li>
-                  ))}
-                </ul>
-              )}
+                    </span>
+                  </button>
+                  {group.students.length > 0 && (
+                    <ul className="mt-2.5 space-y-1.5 text-sm">
+                      {group.students.map((student) => (
+                        <li
+                          key={student.id}
+                          className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_3.25rem] items-center gap-2"
+                        >
+                          <span className="truncate text-on-surface">{student.name}</span>
+                          <FactBar value={student.came} max={student.of} />
+                          <span className="text-right text-xs tabular-nums text-on-surface-variant">
+                            {fill(t('semester_review.small_group_attendance'), { came: student.came, of: student.of })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </article>
+              ))}
             </div>
-          ))
-        ) : (
-          <p className="px-3 text-sm text-on-surface-variant">{t('semester_review.no_small_groups')}</p>
-        )}
-        {facts.smallGroups.length > 0 && (
-          <button
-            type="button"
-            className={rowButton}
-            onClick={() =>
-              onShow({
-                kind: 'people',
-                title: t('semester_review.church_no_group'),
-                subtitle: termLabel(term),
-                people: facts.studentsInNoGroup,
-              })
-            }
-          >
-            {fill(t('semester_review.church_no_group'), { n: facts.studentsInNoGroup.length })}
-          </button>
-        )}
-        <button
-          type="button"
-          className={rowButton}
-          onClick={() =>
-            onShow({
-              kind: 'people',
-              title: t('semester_review.church_joined'),
-              subtitle: termLabel(term),
-              people: facts.churchLifeJoins,
-            })
-          }
-        >
-          {fill(t('semester_review.church_joined'), { n: facts.churchLifeJoins.length })}
-        </button>
+          ) : (
+            <p className="text-sm text-on-surface-variant">{t('semester_review.no_small_groups')}</p>
+          )}
+        </FactGroup>
         {oneOffRows('churchLife')}
-        <button
-          type="button"
-          className={rowButton}
-          onClick={() =>
-            onShow({ kind: 'people', title: t('semester_review.church_students'), subtitle: termLabel(term), people: facts.churchStudents })
-          }
-        >
-          {fill(t('semester_review.church_students_row'), { n: facts.churchStudents.length })}
-        </button>
       </>
     );
   } else if (sectionKey === 'trainees') {
     known = (
       <>
-        {pairRows()}
         {weeklyRows()}
-        {facts.trainees.some((r) => r.contacts) ? (
-          facts.trainees.map((r) => (
-            <button
-              key={r.uid}
-              type="button"
-              className={rowButton}
-              onClick={() => onShow({ kind: 'contacts', title: r.name, subtitle: termLabel(term), items: r.items })}
-            >
-              {fill(t('semester_review.trainee_line'), { name: r.name, n: r.contacts, people: r.people, students: r.students })}
-            </button>
-          ))
-        ) : (
-          <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_trainee_contacts')}</p>
-        )}
+        {pairRows()}
+        {traineeTable()}
       </>
     );
   } else if (sectionKey === 'community') {
@@ -689,6 +757,8 @@ export default function ReviewSection({
     const raisedPrayers = facts.communityPrayers.filter((prayer) => prayer.raisedThisTerm);
     const answeredPrayers = facts.communityPrayers.filter((prayer) => prayer.answeredThisTerm);
     const prayingFor = new Set(raisedPrayers.map((prayer) => prayer.contactId)).size;
+    const reached = facts.community.slice(0, 8);
+    const mostContacts = Math.max(0, ...facts.community.map((r) => r.contacts));
     const hasCommunity =
       facts.community.length > 0 ||
       facts.communityVisits.length > 0 ||
@@ -696,84 +766,122 @@ export default function ReviewSection({
       facts.communityPrayers.length > 0;
     known = hasCommunity ? (
       <>
-        {facts.communityVisits.length > 0 && (
-          <button
-            type="button"
-            className={rowButton}
-            onClick={() =>
-              onShow({ kind: 'people', title: t('semester_review.community_visits'), subtitle: termLabel(term), people: visitedPeople })
-            }
-          >
-            {fill(t('semester_review.community_visits'), {
-              n: facts.communityVisits.length,
-              people: visitedPeople.length,
-            })}
+        {(facts.communityVisits.length > 0 || facts.saintsNotVisited.length > 0) && (
+          <FactGroup heading={t('semester_review.community_visits_heading')}>
+            <div className="grid grid-cols-3 gap-2">
+              {facts.communityVisits.length > 0 && (
+                <>
+                  <StatTile value={facts.communityVisits.length} label={t('semester_review.community_tile_visits')} />
+                  <StatTile
+                    value={visitedPeople.length}
+                    label={t('semester_review.community_tile_visited')}
+                    ariaLabel={fill(t('semester_review.community_visits'), {
+                      n: facts.communityVisits.length,
+                      people: visitedPeople.length,
+                    })}
+                    onClick={() =>
+                      onShow({
+                        kind: 'people',
+                        title: t('semester_review.community_tile_visited'),
+                        subtitle: termLabel(term),
+                        people: visitedPeople,
+                      })
+                    }
+                  />
+                </>
+              )}
+              {facts.saintsNotVisited.length > 0 && (
+                <StatTile
+                  value={facts.saintsNotVisited.length}
+                  label={t('semester_review.community_tile_not_visited')}
+                  ariaLabel={fill(t('semester_review.community_not_visited'), { n: facts.saintsNotVisited.length })}
+                  attention
+                  onClick={() =>
+                    onShow({
+                      kind: 'people',
+                      title: t('semester_review.community_tile_not_visited'),
+                      subtitle: termLabel(term),
+                      people: facts.saintsNotVisited,
+                    })
+                  }
+                />
+              )}
+            </div>
             {whoWent.length > 0 && (
-              <span className="block text-xs text-on-surface-variant">
+              <p className="mt-1.5 text-xs text-on-surface-variant">
                 {fill(t('semester_review.community_visits_by'), { by: whoWent.join(', ') })}
-              </span>
+              </p>
             )}
-          </button>
-        )}
-        {facts.saintsNotVisited.length > 0 && (
-          <button
-            type="button"
-            className={rowButton}
-            onClick={() =>
-              onShow({
-                kind: 'people',
-                title: t('semester_review.community_not_visited'),
-                subtitle: termLabel(term),
-                people: facts.saintsNotVisited,
-              })
-            }
-          >
-            {fill(t('semester_review.community_not_visited'), { n: facts.saintsNotVisited.length })}
-          </button>
+          </FactGroup>
         )}
         {facts.community.length > 0 && (
-          <button
-            type="button"
-            className={rowButton}
-            onClick={() => onShow({ kind: 'contacts', title, subtitle: termLabel(term), items: facts.communityItems })}
-          >
-            {fill(t('semester_review.community_row'), { n: facts.community.length })}
-            <span className="block text-xs text-on-surface-variant">
-              {facts.community
-                .slice(0, 8)
-                .map((r) => `${r.name} (${r.contacts})`)
-                .join(', ')}
-            </span>
-          </button>
+          <FactGroup heading={fill(t('semester_review.community_reached_heading'), { n: facts.community.length })}>
+            <div className="rounded-[12px] bg-background p-3 text-sm">
+              <ul className="space-y-1.5">
+                {reached.map((r) => (
+                  <li key={r.id} className="grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_1.5rem] items-center gap-2">
+                    <span className="truncate text-on-surface">{r.name}</span>
+                    <FactBar value={r.contacts} max={mostContacts} />
+                    <span className="text-right font-semibold tabular-nums text-on-surface">{r.contacts}</span>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="mt-2 py-1 text-xs font-medium text-on-surface-variant underline hover:text-on-surface"
+                onClick={() => onShow({ kind: 'contacts', title, subtitle: termLabel(term), items: facts.communityItems })}
+              >
+                {fill(t('semester_review.community_see_all'), { n: facts.community.length })}
+              </button>
+            </div>
+          </FactGroup>
         )}
         {facts.communityPrayers.length > 0 && (
-          <div className="px-3 py-2" data-testid="semester-community-prayers">
-            {raisedPrayers.length > 0 && (
-              <p className="text-sm text-on-surface">
-                {fill(t('semester_review.community_prayers'), { n: raisedPrayers.length, people: prayingFor })}
-              </p>
-            )}
-            {answeredPrayers.length > 0 && (
-              <p className="text-xs text-on-surface-variant">
-                {fill(t('semester_review.community_prayers_answered'), { n: answeredPrayers.length })}
-              </p>
-            )}
-            <ul className="mt-1 space-y-1">
-              {facts.communityPrayers.map((prayer) => (
-                <li key={prayer.id} className="text-xs text-on-surface-variant">
-                  <span className="text-on-surface">
-                    {fill(t('semester_review.community_prayer_line'), { name: prayer.name, burden: prayer.burden })}
-                  </span>
-                  {prayer.answeredOn && (
-                    <span className="block">
-                      {fill(t('semester_review.community_prayer_answered'), { day: dayLabel(prayer.answeredOn) })}
-                    </span>
+          <FactGroup heading={t('semester_review.community_prayers_heading')}>
+            <div data-testid="semester-community-prayers">
+              {raisedPrayers.length > 0 && (
+                <p className="mb-2 text-sm text-on-surface">
+                  {fill(t('semester_review.community_prayers'), { n: raisedPrayers.length, people: prayingFor })}
+                  {answeredPrayers.length > 0 && (
+                    <>
+                      {' · '}
+                      <span className="font-semibold">
+                        {fill(t('semester_review.community_prayers_answered'), { n: answeredPrayers.length })}
+                      </span>
+                    </>
                   )}
-                  {prayer.answer && <span className="block italic">{prayer.answer}</span>}
-                </li>
-              ))}
-            </ul>
-          </div>
+                </p>
+              )}
+              {raisedPrayers.length === 0 && answeredPrayers.length > 0 && (
+                <p className="mb-2 text-sm font-semibold text-on-surface">
+                  {fill(t('semester_review.community_prayers_answered'), { n: answeredPrayers.length })}
+                </p>
+              )}
+              <ul className="space-y-1.5">
+                {facts.communityPrayers.map((prayer) => (
+                  <li key={prayer.id} className="rounded-[12px] bg-background px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 text-sm font-semibold text-on-surface">{prayer.name}</span>
+                      <span
+                        className={cn(
+                          'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                          prayer.answeredOn
+                            ? 'bg-stage-teal-soft text-stage-teal'
+                            : 'bg-surface-variant text-on-surface-variant',
+                        )}
+                      >
+                        {prayer.answeredOn
+                          ? fill(t('semester_review.community_prayer_answered_chip'), { day: dayLabel(prayer.answeredOn) })
+                          : t('semester_review.community_prayer_open')}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-sm text-on-surface">{prayer.burden}</p>
+                    {prayer.answer && <p className="mt-1 text-xs italic text-on-surface-variant">{prayer.answer}</p>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </FactGroup>
         )}
         {oneOffRows('community')}
       </>
@@ -894,10 +1002,11 @@ export default function ReviewSection({
 
   const factsBlock = (
     <div className="rounded-[14px] bg-surface-variant p-3" data-testid={`semester-facts-${sectionKey}`}>
-      <p className="px-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-        {t('semester_review.facts_heading')}
+      <h3 className="px-1 text-base font-semibold text-on-surface">{t('semester_review.facts_heading')}</h3>
+      <p className="px-1 text-[13px] text-on-surface-variant">
+        {fill(t('semester_review.facts_caption'), { term: termLabel(term) })}
       </p>
-      <div className="mt-1">
+      <div className="mt-3">
         {known ?? <p className="text-sm text-on-surface-variant px-3">{t('semester_review.facts_none')}</p>}
       </div>
     </div>

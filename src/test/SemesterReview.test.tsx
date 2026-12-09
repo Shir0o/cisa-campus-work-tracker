@@ -443,12 +443,21 @@ describe('Semester review page', () => {
     openSection('Community saints');
     const facts = await screen.findByTestId('semester-facts-community');
     // A visit to Ruth, with who went; Eden was not visited.
-    expect(within(facts).getByText('1 visits to 1 saints this semester')).toBeInTheDocument();
+    // The counts are tiles: a number over its label.
+    expect(within(facts).getByText('visits')).toBeInTheDocument();
+    expect(within(facts).getByRole('button', { name: '1 visits to 1 saints this semester' })).toHaveTextContent(
+      '1saints visited',
+    );
     expect(within(facts).getByText('by Kevin')).toBeInTheDocument();
-    expect(within(facts).getByText('1 saints not visited this semester')).toBeInTheDocument();
-    // Ruth's burden and its answer read in the facts column.
-    expect(within(facts).getByText('Ruth Bell: Recover from surgery')).toBeInTheDocument();
-    expect(within(facts).getByText('Healed')).toBeInTheDocument();
+    expect(within(facts).getByRole('button', { name: '1 saints not visited this semester' })).toHaveTextContent(
+      '1not visited',
+    );
+    // Ruth's burden and its answer read as a card in the facts column.
+    const prayer = within(facts).getByTestId('semester-community-prayers');
+    expect(prayer).toHaveTextContent('Ruth Bell');
+    expect(prayer).toHaveTextContent('Answered');
+    expect(within(prayer).getByText('Recover from surgery')).toBeInTheDocument();
+    expect(within(prayer).getByText('Healed')).toBeInTheDocument();
 
     // The saints not visited open as their own list, without the one visited.
     fireEvent.click(within(facts).getByRole('button', { name: '1 saints not visited this semester' }));
@@ -805,7 +814,9 @@ describe('Semester review page', () => {
     expect(facts).toHaveTextContent('College meeting (Fullerton): no attendance taken this semester.');
     // The gospel follow-through counts Outreach people and non-church-life cohort members.
     const funnel = within(facts).getByTestId('semester-gospel-funnel');
-    expect(funnel).toHaveTextContent('2 met on the gospel');
+    expect(funnel).toHaveTextContent('Met on the gospel');
+    expect(within(funnel).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(funnel).getByRole('button', { name: '2 met on the gospel' })).toHaveTextContent('2');
     fireEvent.click(within(funnel).getByRole('button', { name: '2 met on the gospel' }));
     const detail = await screen.findByTestId('semester-detail');
     expect(detail).toHaveTextContent('Sam Rivera');
@@ -845,12 +856,14 @@ describe('Semester review page', () => {
     const matrix = within(facts).getByTestId('semester-trainee-pairs');
     // One row per pair and one column per step, so pairs compare down a
     // column (#2175).
-    for (const name of ['Pair', 'First Contact', 'Second Contact', 'Not on a step']) {
-      expect(within(matrix).getByRole('columnheader', { name })).toBeInTheDocument();
+    // One card per pair, a step tile for every step on every card, so the
+    // pairs compare step by step (#2175).
+    for (const name of ['First Contact', 'Second Contact', 'Not on a step']) {
+      expect(within(matrix).getByText(name)).toBeInTheDocument();
     }
     expect(within(matrix).getAllByTestId('semester-trainee-pair')).toHaveLength(1);
     const pair = within(matrix).getByTestId('semester-trainee-pair');
-    expect(pair).toHaveTextContent('Trina & Quinn');
+    expect(within(pair).getByRole('heading', { name: 'Trina & Quinn' })).toBeInTheDocument();
     expect(pair).toHaveTextContent('1 people founded · 1 contacts');
 
     // A stage cell opens exactly its people.
@@ -858,9 +871,9 @@ describe('Semester review page', () => {
     expect(await screen.findByTestId('semester-detail')).toHaveTextContent('Pair Fay');
 
     const weekly = within(facts).getByTestId('semester-trainee-weekly');
-    expect(weekly).toHaveTextContent('1 contacts logged by Trainees');
-    expect(weekly).toHaveTextContent('1 new people added');
-    expect(weekly).toHaveTextContent('0 added and never followed up');
+    expect(weekly).toHaveTextContent('1contacts logged');
+    expect(weekly).toHaveTextContent('1new people added');
+    expect(weekly).toHaveTextContent('0added, never followed up');
 
     reviewDataset = baseDataset;
     partnerPairings = [];
@@ -1687,7 +1700,9 @@ describe('Club Rush report (#2144)', () => {
     openSection('Campus');
     const facts = screen.getByTestId('semester-facts-campus');
     const block = await screen.findByTestId('semester-club-rush');
-    expect(block).toHaveTextContent('3 signed up, 1 contacted again, 1 came to an event');
+    expect(block).toHaveTextContent('3signed up');
+    expect(block).toHaveTextContent('1contacted again');
+    expect(block).toHaveTextContent('1came to an event');
     expect(block).toHaveTextContent('table: Kevin');
     // The one-off that hosted the table is not a regular campus event.
     expect(within(facts).queryByText(/^Club Rush: held/)).toBeNull();
@@ -1734,13 +1749,22 @@ describe('Church life small groups (#2147)', () => {
     openSection('Church life');
     const facts = screen.getByTestId('semester-facts-churchLife');
     const group = await within(facts).findByTestId('semester-small-group');
-    expect(group).toHaveTextContent('Friday Small Group A: 2 Fridays · 2 students');
-    expect(group).toHaveTextContent('Sam Rivera: 2 of 2');
-    expect(group).toHaveTextContent('Ola Penn: 1 of 2');
+    expect(group).toHaveTextContent('Friday Small Group A');
+    expect(group).toHaveTextContent('2 Fridays · 2 students');
+    // One attendance row per student, with their number beside the bar.
+    const students = within(group).getAllByRole('listitem');
+    expect(students.find((li) => li.textContent?.includes('Sam Rivera'))).toHaveTextContent('Sam Rivera2 of 2');
+    expect(students.find((li) => li.textContent?.includes('Ola Penn'))).toHaveTextContent('Ola Penn1 of 2');
+    // The group opens its meetings.
+    expect(within(group).getByRole('button', { name: 'Friday Small Group A: 2 Fridays · 2 students' })).toBeInTheDocument();
     // The service is not one of the numbers.
     expect(within(facts).queryByText(/Lord's Day Service/)).toBeNull();
-    expect(within(facts).getByText('1 students on the list in no small group')).toBeInTheDocument();
-    expect(within(facts).getByText('1 joined the church life this semester')).toBeInTheDocument();
+    expect(within(facts).getByRole('button', { name: '1 students on the list in no small group' })).toHaveTextContent(
+      '1in no small group',
+    );
+    expect(within(facts).getByRole('button', { name: '1 joined the church life this semester' })).toHaveTextContent(
+      '1joined this semester',
+    );
 
     // Each count opens the people behind it.
     fireEvent.click(within(facts).getByRole('button', { name: '1 students on the list in no small group' }));
