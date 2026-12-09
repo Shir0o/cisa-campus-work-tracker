@@ -59,6 +59,7 @@ import { useLanguage } from '../components/LanguageProvider';
 import { compareUsersByEmail } from '../../packages/core/src/data/users';
 import UsageStatsPanel from '../components/settings/UsageStatsPanel';
 import TestAccountPurgeModal from '../components/settings/TestAccountPurgeModal';
+import StandardTagsSection from '../components/settings/StandardTagsSection';
 import { Select } from '../components/ui/Select';
 import { PopupFrame } from '../components/ui/PopupFrame';
 import {
@@ -3457,6 +3458,12 @@ export default function Settings() {
       label: t('settings.steps_title', 'Steps'),
       visible: isAdmin,
       node: <StepsSection />,
+    },
+    {
+      id: 'settings-standard-tags',
+      label: t('settings.standard_tags.title', 'Standard tags'),
+      visible: isAdmin,
+      node: <StandardTagsSection />,
     },
     {
       id: 'settings-reminder-schedule',

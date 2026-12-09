@@ -4,7 +4,7 @@ Date: 2026-10-06
 
 ## Status
 
-Accepted. Replaces the fixed `TAG_SUGGESTIONS` anchor list in ADR 0036.
+Accepted. Replaces the fixed `TAG_SUGGESTIONS` anchor list in ADR 0036. Amended 2026-12-09: Combine tags was cut, so the list is edited from Settings → Standard tags (#2055); everything else below still holds.
 
 ## Context
 
