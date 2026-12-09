@@ -17,6 +17,7 @@ import {
   MessageCircleQuestion,
   ExternalLink,
   GraduationCap,
+  ClipboardCheck,
   Kanban,
   type LucideIcon,
 } from 'lucide-react';
@@ -40,7 +41,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/board/stages': Kanban,
   '/trainees': GraduationCap,
   '/history': HistoryIcon,
-  '/semester-review': GraduationCap,
+  '/semester-review': ClipboardCheck,
   '/attendance': CalendarCheck,
   '/prayer': HeartHandshake,
   '/answered': Sun,
