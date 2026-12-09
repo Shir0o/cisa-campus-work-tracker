@@ -72,6 +72,13 @@ describe('section keys and meeting areas', () => {
     expect(meetingArea('Chairs')).toBeNull();
     expect(meetingArea('Gardening')).toBeNull();
   });
+
+  it('puts Student coordination and the Fullerton College meeting in Campus (#2143)', () => {
+    expect(meetingArea('Student coordination')).toBe('campus');
+    expect(meetingArea('College meeting (Fullerton)')).toBe('campus');
+    expect(meetingArea('College Meeting')).toBe('campus');
+    expect(meetingArea('Student coordination lunch')).toBe('campus');
+  });
 });
 
 describe('buildSectionFacts', () => {
@@ -152,6 +159,141 @@ describe('buildSectionFacts', () => {
       { id: 'saint-c', name: 'Casey Hollow', contacts: 2, inPerson: 1, last: '2026-10-10', by: ['Rowan', 'Morgan'] },
     ]);
     expect(facts.communityItems).toHaveLength(2);
+  });
+});
+
+describe('the Campus section (#2143)', () => {
+  it("gives each regular campus event its held, average, new-and-returned, regulars and takeaway", () => {
+    const facts = buildSectionFacts(
+      input({
+        rhythms: [rhythm('r-sing', 'Singing')],
+        gatherings: [
+          // Before the term: Avery was already coming, so she is not new.
+          meeting('g-old', 'Singing', '2026-05-05', ['stu-a']),
+          meeting('g1', 'Singing', '2026-09-01', ['stu-a', 'stu-b', 'friend-d'], { rhythmId: 'r-sing' }),
+          meeting('g2', 'Singing', '2026-09-08', ['stu-a', 'stu-b'], { rhythmId: 'r-sing' }),
+          meeting('g3', 'Singing', '2026-09-15', ['stu-a', 'stu-b', 'friend-d'], { rhythmId: 'r-sing' }),
+          meeting('g4', 'Singing', '2026-09-22', ['stu-a', 'stu-b'], { rhythmId: 'r-sing' }),
+        ],
+      }),
+    );
+    const sing = facts.meetings.find((m) => m.name === 'Singing')!;
+    expect(sing.attendanceTaken).toBe(true);
+    expect(sing.meetings).toHaveLength(4);
+    expect(sing.averagePerMeeting).toBe(2.5);
+    // Blake and Drew were new this term; both came back a second time.
+    expect(sing.newPeople).toBe(2);
+    expect(sing.returned).toBe(2);
+    // Regular = at least half the meetings after the first they came to.
+    // Avery and Blake came to all four; Drew's second visit was his last.
+    expect(sing.regulars).toBe(2);
+    expect(sing.takeawayKey).toBe('semester_review.takeaway_new_returning');
+  });
+
+  it('says so when new people came once and did not come back, and stays quiet below three meetings', () => {
+    const facts = buildSectionFacts(
+      input({
+        rhythms: [rhythm('r-sing', 'Singing')],
+        gatherings: [
+          meeting('g1', 'Singing', '2026-09-01', ['stu-a', 'stu-b'], { rhythmId: 'r-sing' }),
+          meeting('g2', 'Singing', '2026-09-08', [], { rhythmId: 'r-sing' }),
+          meeting('g3', 'Singing', '2026-09-15', [], { rhythmId: 'r-sing' }),
+        ],
+      }),
+    );
+    const sing = facts.meetings.find((m) => m.name === 'Singing')!;
+    expect(sing.newPeople).toBe(2);
+    expect(sing.returned).toBe(0);
+    expect(sing.takeawayKey).toBe('semester_review.takeaway_new_not_returning');
+
+    const short = buildSectionFacts(
+      input({
+        rhythms: [rhythm('r-sing', 'Singing')],
+        gatherings: [meeting('g1', 'Singing', '2026-09-01', ['stu-a'], { rhythmId: 'r-sing' })],
+      }),
+    );
+    expect(short.meetings[0].takeawayKey).toBeNull();
+  });
+
+  it('flags a campus Rhythm the term held with no attendance taken, never as a zero', () => {
+    const facts = buildSectionFacts(
+      input({
+        rhythms: [
+          rhythm('r-coord', 'Student coordination'),
+          rhythm('r-ya', 'YA Meeting'),
+          rhythm('r-old', 'Old club', { termEnd: '2026-05-31' }),
+        ],
+      }),
+    );
+    const coord = facts.meetings.find((m) => m.name === 'Student coordination')!;
+    expect(coord).toMatchObject({
+      area: 'campus',
+      attendanceTaken: false,
+      meetings: [],
+      averagePerMeeting: null,
+      newPeople: 0,
+      returned: 0,
+      regulars: 0,
+      takeawayKey: null,
+    });
+    // Church life keeps its own section's numbers, and a Rhythm whose term has
+    // ended is not this review's gap.
+    expect(facts.meetings.some((m) => m.name === 'YA Meeting')).toBe(false);
+    expect(facts.meetings.some((m) => m.name === 'Old club')).toBe(false);
+    expect(buildInsights(facts, null).some((i) => i.id.includes('Student coordination'))).toBe(false);
+  });
+
+  it('follows the gospel through met, second contact, an event and regular', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('stu-a', { name: 'Avery Stone', isStudent: true, metVia: 'Outreach' }),
+          contact('stu-b', { name: 'Blake Fern', isStudent: true, metVia: 'Outreach' }),
+          contact('saint-c', { name: 'Casey Hollow', metVia: 'Outreach' }),
+          contact('friend-d', { name: 'Drew Pike', metVia: 'Sign-up form' }),
+        ],
+        gatherings: [
+          meeting('g1', 'Bible Study', '2026-09-01', ['stu-a']),
+          meeting('g2', 'Bible Study', '2026-09-08', ['stu-a', 'stu-b']),
+          meeting('g3', 'Bible Study', '2026-09-15', ['stu-a', 'saint-c']),
+          meeting('g4', 'Bible Study', '2026-09-22', ['stu-a', 'saint-c']),
+        ],
+        interactions: [
+          // Avery: met on the gospel, a second contact, and every event after
+          // her first.
+          touch('stu-a', '2026-09-01', 'u-ft'),
+          touch('stu-a', '2026-09-09', 'u-ft'),
+          // Blake: a second contact, came once, then stopped.
+          touch('stu-b', '2026-09-02', 'u-ft'),
+          touch('stu-b', '2026-09-10', 'u-ft'),
+          // Casey: met once, then came to the last two events.
+          touch('saint-c', '2026-09-03', 'u-ft'),
+          // Drew was met another way, so he is not in the funnel.
+          touch('friend-d', '2026-09-04', 'u-ft'),
+        ],
+      }),
+    );
+    expect(facts.gospel.met.map((p) => p.id)).toEqual(['stu-a', 'stu-b', 'saint-c']);
+    expect(facts.gospel.second.map((p) => p.id)).toEqual(['stu-a', 'stu-b']);
+    expect(facts.gospel.came.map((p) => p.id)).toEqual(['stu-a', 'stu-b', 'saint-c']);
+    // Avery came to every event; Casey came to all the events after her first
+    // (the last two), which is half or more. Blake came once, then nothing.
+    expect(facts.gospel.regular.map((p) => p.id)).toEqual(['stu-a', 'saint-c']);
+  });
+
+  it('writes the campus numbers, gaps and gospel funnel on the frozen page', () => {
+    const facts = buildSectionFacts(
+      input({
+        rhythms: [rhythm('r-sing', 'Singing'), rhythm('r-coord', 'Student coordination')],
+        contacts: [contact('stu-a', { name: 'Avery Stone', metVia: 'Outreach' })],
+        gatherings: [meeting('g1', 'Singing', '2026-09-01', ['stu-a'], { rhythmId: 'r-sing' })],
+        interactions: [touch('stu-a', '2026-09-02', 'u-ft')],
+      }),
+    );
+    const md = sectionMarkdown('campus', facts, undefined, t);
+    expect(md).toContain('- Singing: held 1 times · 1 a meeting · 1 new, 0 came back · 0 regulars');
+    expect(md).toContain('- Student coordination: no attendance taken this semester.');
+    expect(md).toContain('- Gospel follow-through: 1 met · 0 had a second contact · 1 came to an event · 0 became regular');
   });
 });
 
@@ -464,7 +606,7 @@ describe('pinned insights on the frozen page (#2140)', () => {
     expect(sectionMarkdown('campus', facts, 'Singing grew', t, [sentence])).toEqual([
       '## Campus',
       '',
-      '- Bible Study: 1 meetings, 1 different people, 1 a meeting',
+      '- Bible Study: held 1 times · 1 a meeting · 1 new, 0 came back · 0 regulars',
       `- ${sentence}`,
       '',
       'Singing grew',

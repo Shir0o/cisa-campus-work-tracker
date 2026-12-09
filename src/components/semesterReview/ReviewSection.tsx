@@ -101,6 +101,77 @@ export default function ReviewSection({
     ));
   };
 
+  // Each regular campus event, with what its numbers add up to (#2143): a
+  // Rhythm the term held with no attendance is a gap to flag, never zeros.
+  const campusRows = () => {
+    const list = facts.meetings.filter((m) => m.area === 'campus');
+    if (!list.length) return <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_meetings')}</p>;
+    return list.map((m) =>
+      m.attendanceTaken ? (
+        <button
+          key={m.name}
+          type="button"
+          className={rowButton}
+          onClick={() => onShow({ kind: 'meetings', title: m.name, subtitle: termLabel(term), meetings: m.meetings })}
+        >
+          {fill(t('semester_review.campus_meeting_line'), {
+            name: m.name,
+            n: m.meetings.length,
+            avg: m.averagePerMeeting ?? 0,
+            new: m.newPeople,
+            returned: m.returned,
+            regulars: m.regulars,
+          })}
+          {m.takeawayKey && (
+            <span className="block text-xs text-on-surface-variant">{t(m.takeawayKey)}</span>
+          )}
+        </button>
+      ) : (
+        <p
+          key={m.name}
+          className="px-3 py-2 text-sm text-on-surface-variant"
+          data-testid={`semester-meeting-gap-${m.name}`}
+        >
+          {fill(t('semester_review.meeting_no_attendance'), { name: m.name })}
+        </p>
+      ),
+    );
+  };
+
+  // The gospel follow-through, each stage opening the people behind it (#2143).
+  const gospelRows = () => {
+    if (!facts.gospel.met.length) return null;
+    const stages = [
+      ['met', t('semester_review.gospel_met')],
+      ['second', t('semester_review.gospel_second')],
+      ['came', t('semester_review.gospel_came')],
+      ['regular', t('semester_review.gospel_regular')],
+    ] as const;
+    return (
+      <>
+        <p className="mt-3 px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+          {t('semester_review.gospel_heading')}
+        </p>
+        <ul className="mt-1 px-3" data-testid="semester-gospel-funnel">
+          {stages.map(([stage, label]) => {
+            const people = facts.gospel[stage];
+            return (
+              <li key={stage}>
+                <button
+                  type="button"
+                  className={rowButton}
+                  onClick={() => onShow({ kind: 'people', title: label, subtitle: termLabel(term), people })}
+                >
+                  {fill(label, { n: people.length })}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </>
+    );
+  };
+
   // The one-offs the shared calendar gave this section this term, by the tag
   // on their titles; nothing when the calendar had none.
   const oneOffRows = (section: OneOffSection) => {
@@ -198,7 +269,8 @@ export default function ReviewSection({
   } else if (sectionKey === 'campus') {
     known = (
       <>
-        {meetingRows('campus')}
+        {campusRows()}
+        {gospelRows()}
         {oneOffRows('campus')}
       </>
     );

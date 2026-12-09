@@ -90,7 +90,7 @@ const baseDay = baseWindow.start;
 
 const baseDataset = {
   contacts: [
-    { id: 's1', name: 'Sam Rivera', stage: 'Regular', tags: [baseTag], isStudent: true, carers: ['u-kevin'], teamPrayer: true, gender: 'M' },
+    { id: 's1', name: 'Sam Rivera', stage: 'Regular', tags: [baseTag], isStudent: true, carers: ['u-kevin'], teamPrayer: true, gender: 'M', metVia: 'Outreach' },
     { id: 's2', name: 'Tia Moss', stage: 'Regular', tags: [baseTag], isStudent: true },
     { id: 's3', name: 'Ola Penn', stage: 'Regular', tags: [baseTag], isStudent: true, teamPrayer: true, inChurchLife: true },
     { id: 'p4', name: 'Uma Reyes', stage: '', tags: [], isStudent: false },
@@ -103,7 +103,11 @@ const baseDataset = {
     { id: 'g1', name: 'Bible Study', date: baseDay, rhythmId: 'r-bs', attendance: { present: ['s1', 's3'], absent: [] } },
     { id: 'g2', name: 'Hall cleaning', date: baseDay, attendance: { present: ['p4'], absent: [] } },
   ],
-  rhythms: [{ id: 'r-bs', name: 'Bible Study', cadence: { type: 'weekly', days: [2] }, location: 'Library', roster: [] }],
+  rhythms: [
+    { id: 'r-bs', name: 'Bible Study', cadence: { type: 'weekly', days: [2] }, location: 'Library', roster: [] },
+    // A campus Rhythm the term never took attendance for (#2143).
+    { id: 'r-coord', name: 'Student coordination', cadence: { type: 'weekly', days: [1] }, location: 'JSC', roster: [] },
+  ],
   stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
 };
 
@@ -566,6 +570,23 @@ describe('Semester review page', () => {
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
+  });
+
+  it("shows each campus event's numbers, a no-attendance gap and the gospel follow-through (#2143)", async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    const facts = screen.getByTestId('semester-facts-campus');
+    // Held, average, new and came back, regulars.
+    expect(facts).toHaveTextContent('Bible Study: held 1 times · 2 a meeting · 2 new, 0 came back · 0 regulars');
+    // A Rhythm the term never took attendance for is a gap, not a zero.
+    expect(facts).toHaveTextContent('Student coordination: no attendance taken this semester.');
+    // The gospel follow-through, each stage counting only Outreach people.
+    const funnel = within(facts).getByTestId('semester-gospel-funnel');
+    expect(funnel).toHaveTextContent('1 met on the gospel');
+    fireEvent.click(within(funnel).getByRole('button', { name: '1 met on the gospel' }));
+    expect(await screen.findByTestId('semester-detail')).toHaveTextContent('Sam Rivera');
   });
 
   it('shows the calendar\'s one-offs in their section, and the untagged one in Miscellaneous (#2141)', async () => {
