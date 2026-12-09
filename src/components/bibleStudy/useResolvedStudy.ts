@@ -197,7 +197,7 @@ export function useResolvedStudy(
   // Permalinks (#1207) suppress the chip entirely.
   const staleDateLabel = (() => {
     if (isPermalink || !meeting || !isStale) return null;
-    // The whole sentence is the locale's, separator included: Spanish warns
+    // The whole sentence is the dictionary's, separator included: it warns
     // that the week has passed rather than translating "Most recent", which
     // would read as "the week on screen is current" (#1839).
     return t('study.stale_week').replace('{date}', formatWeekDate(meeting.date, language));

@@ -45,9 +45,9 @@ export const getGreeting = () => {
   return "Good evening";
 };
 
-/** The localized greeting key for a given hour — the phone and desktop must
- *  never wish someone good morning at 1pm, and a Spanish page must not answer
- *  in English. */
+/** The greeting key for a given hour — the phone and desktop must never wish
+ *  someone good morning at 1pm, so the hour decides the key and the copy comes
+ *  from the dictionary. */
 export const greetingKey = (now: Date = new Date()) => {
   const hour = now.getHours();
   if (hour < 12) return "myDay.good_morning";

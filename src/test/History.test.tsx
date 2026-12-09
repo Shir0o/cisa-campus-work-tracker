@@ -318,7 +318,7 @@ describe('History View', () => {
     await waitFor(() => {
       expect(screen.getByText('updated a prayer for')).toBeInTheDocument();
       // The stored enum word is not a word: the diary prints the label the
-      // Prayer page shows, in English as in Spanish (#1826).
+      // Prayer page shows (#1826).
       expect(screen.getByText('Now marked Ongoing.')).toBeInTheDocument();
     });
   });

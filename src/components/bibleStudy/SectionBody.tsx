@@ -288,9 +288,8 @@ const SectionBody: React.FC<SectionBodyProps> = ({ section, sectionIndex, openBl
                 className={`${toneClass.bg} rounded-[20px] p-4 sm:p-5 flex flex-col gap-2`}
               >
                 <div className={`text-[11px] font-bold tracking-widest uppercase ${toneClass.text}`}>
-                  {/* The four kind labels follow the session language (#1770):
-                      a Spanish reader used to get "DISCUSS" over every prompt
-                      while the rest of the chrome was in Spanish. */}
+                  {/* The four kind labels come from the dictionary (#1770), the
+                      same one the rest of the chrome reads. */}
                   {k === 'discuss'
                     ? t('reader.prompt_discuss')
                     : k === 'activity'
