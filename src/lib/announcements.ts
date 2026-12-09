@@ -4,6 +4,7 @@ import * as core from "../../packages/core/src/data/announcements";
 import { subscribeUsers } from "../../packages/core/src/data/users";
 import {
   announcementAudience,
+  announcementAuthorName,
   openAnnouncements,
   type Announcement,
 } from "../../packages/core/src/announcements";
@@ -27,16 +28,16 @@ export async function postAnnouncement(body: string): Promise<string> {
     const users = await getDocs(collection(db, "users"));
     const team = users.docs.map((d) => ({ uid: d.id, ...d.data() })) as AppUser[];
     const recipients = announcementAudience(team, me.uid).map((u) => u.uid);
+    const name = announcementAuthorName(me.uid, team, me.displayName);
     return await core.postAnnouncement(
       db,
-      { uid: me.uid, name: me.displayName || "A Full-timer" },
+      { uid: me.uid, name },
       body,
       recipients,
       (payload) => void sendNotification(payload),
     );
   } catch (e) {
     handleFirestoreError(e, OperationType.CREATE, "announcements");
-    throw e;
   }
 }
 

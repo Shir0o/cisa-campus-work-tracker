@@ -6,7 +6,6 @@ import {
   addDoc,
   collection,
   doc,
-  limit,
   onSnapshot,
   orderBy,
   query,
@@ -38,15 +37,18 @@ function mapAnnouncement(d: { id: string; data: () => Record<string, any> }): An
   };
 }
 
-/** The newest announcements, live. Every approved Full-timer and Trainee may
- *  read the collection (firestore.rules). */
+/** Every announcement, live, newest first. Every approved Full-timer and
+ *  Trainee may read the collection (firestore.rules). No cap: Firestore cannot
+ *  ask for the announcements missing this reader's Got it, so a limit would
+ *  silently drop one still waiting behind newer posts. Announcements are
+ *  Full-timer posts, a handful a week, so the whole collection is a small read. */
 export function subscribeAnnouncements(
   db: Firestore,
   cb: (list: Announcement[]) => void,
   onError?: (e: unknown) => void,
 ): () => void {
   return onSnapshot(
-    query(collection(db, "announcements"), orderBy("createdAt", "desc"), limit(50)),
+    query(collection(db, "announcements"), orderBy("createdAt", "desc")),
     (snap) => cb(snap.docs.map(mapAnnouncement)),
     (e) => (onError ? onError(e) : console.error("announcements subscription error", e)),
   );

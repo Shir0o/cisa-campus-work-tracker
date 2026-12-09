@@ -56,6 +56,7 @@ import { Switch } from '../components/ui/Switch';
 import { useTheme } from '../components/ThemeProvider';
 import { useNavShell, type NavShellPreference } from '../components/NavShellProvider';
 import { useLanguage } from '../components/LanguageProvider';
+import { compareUsersByEmail } from '../../packages/core/src/data/users';
 import UsageStatsPanel from '../components/settings/UsageStatsPanel';
 import TestAccountPurgeModal from '../components/settings/TestAccountPurgeModal';
 import { Select } from '../components/ui/Select';
@@ -3125,11 +3126,15 @@ export default function Settings() {
     if (!isManager) return;
 
     let timer: any = null;
-    const usersQ = query(collection(db, 'users'), orderBy('email', 'asc'));
+    // Read every user doc and sort here: orderBy('email') would silently drop
+    // a user whose doc has no email, hiding them from the team roster.
+    const usersQ = query(collection(db, 'users'));
     const unsubscribeUsers = onSnapshot(
       usersQ,
       (snapshot) => {
-        const userData = snapshot.docs.map((d) => ({ uid: d.id, ...d.data() })) as AppUser[];
+        const userData = snapshot.docs
+          .map((d) => ({ uid: d.id, ...d.data() })) as AppUser[];
+        userData.sort(compareUsersByEmail);
         const filteredUsers = userData.filter((u) => {
           const email = (u.email || '').toLowerCase();
           const displayName = (u.displayName || '').toLowerCase();

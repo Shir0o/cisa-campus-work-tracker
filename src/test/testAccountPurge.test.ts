@@ -12,6 +12,8 @@ const emptyPlan = (): PurgePlan => ({
   activity: [],
   asks: [],
   feedback: [],
+  announcements: [],
+  announcementGotIt: [],
   contacts: [],
   keptSelf: [],
 });
@@ -72,6 +74,18 @@ describe('testAccountPurge', () => {
     it('deletes traces before the account docs that own them', () => {
       const plan = { ...emptyPlan(), accounts: ['users/u1'], personal: ['userPreferences/u1'], invitations: ['invitations/x'] };
       expect(selectedPurgePaths(plan, false)).toEqual(['userPreferences/u1', 'invitations/x', 'users/u1']);
+    });
+
+    it('deletes an announcement a test account posted, but only its Got it fields on a real post', () => {
+      const plan = {
+        ...emptyPlan(),
+        accounts: ['users/u1'],
+        announcements: ['announcements/a1'],
+        announcementGotIt: ['announcements/a2'],
+      };
+      // a2 is a field update, never a document delete.
+      expect(selectedPurgePaths(plan, false)).toEqual(['announcements/a1', 'users/u1']);
+      expect(purgeTotal(plan, false)).toBe(2);
     });
   });
 });
