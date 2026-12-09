@@ -53,6 +53,7 @@ import {
   buildSectionFacts,
   fullReviewMarkdown,
   isSectionKey,
+  overallTopInsights,
   SECTION_KEYS,
   type BurdenRow,
   type Insight,
@@ -457,8 +458,9 @@ export default function SemesterReview() {
   // A pin keeps its sentence while its fact exists, even once it slips out of
   // its section's top three, so pins resolve against the uncapped list (#2169).
   const everyInsight = useMemo(() => (facts ? allInsights(facts, lastFacts) : []), [facts, lastFacts]);
-  // The three that lead the page: the list is already ranked by size of change.
-  const topInsights = insights.slice(0, 3);
+  // The three that lead the page: the strongest from each section, never a
+  // burden, so the lead is not three personal cards (#2184).
+  const topInsights = useMemo(() => overallTopInsights(everyInsight), [everyInsight]);
 
   const freeze = async () => {
     if (!review || !user) return;

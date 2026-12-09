@@ -1148,17 +1148,17 @@ describe('insight cards and live chips (#2140)', () => {
   const campusCard = (id: string) =>
     within(screen.getByTestId('semester-insights-campus')).getByTestId(`semester-insight-${id}`);
 
-  it('leads the page with the top three insights overall (#2140)', async () => {
+  it('leads the page with the strongest insight from each section (#2140, #2184)', async () => {
     renderPage();
     const top = await screen.findByTestId('semester-top-insights');
 
     // Strongest first by the normalised score (#2171): the quiet regulars,
-    // the trend, then the funnel's largest step.
+    // then the trend. The funnel is Campus too, so the lead keeps one a
+    // section rather than saying Campus twice (#2184).
     const cards = within(top).getAllByTestId(/^semester-insight-/);
     expect(cards.map((card) => card.getAttribute('data-testid'))).toEqual([
       'semester-insight-quiet:students',
       `semester-insight-${TREND_ID}`,
-      'semester-insight-dropOff:campus:came',
     ]);
     // Each card names its kind, says the sentence and the comparison line.
     expect(within(top).getByText('In-term trend')).toBeInTheDocument();

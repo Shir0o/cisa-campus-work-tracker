@@ -8,6 +8,7 @@ import {
   isSectionKey,
   meetingArea,
   oneOffSection,
+  overallTopInsights,
   sectionMarkdown,
   type Insight,
   type SectionInput,
@@ -1050,6 +1051,67 @@ describe('buildInsights', () => {
     const counts = new Map<string, number>();
     for (const i of all) counts.set(i.section, (counts.get(i.section) ?? 0) + 1);
     expect([...counts.values()].every((n) => n <= 3)).toBe(true);
+  });
+
+  it('breaks a score tie by size, the bigger change first (#2184)', () => {
+    // Both meetings doubled, so both score 1. The old tie-break by id put
+    // "Bible Study" first; the bigger movement is Singing's.
+    const last = spring({
+      gatherings: [
+        meeting('g-s1', 'Bible Study', '2026-02-03', ['stu-a']),
+        meeting('g-s2', 'Singing', '2026-02-04', ['stu-a', 'stu-b']),
+      ],
+    });
+    const facts = campus({
+      gatherings: [
+        meeting('g1', 'Bible Study', '2026-09-01', ['stu-a', 'stu-b']),
+        meeting('g2', 'Singing', '2026-09-02', ['stu-a', 'stu-b', 'saint-c', 'friend-d']),
+      ],
+    });
+    const changes = allInsights(facts, last).filter((i) => i.kind === 'change');
+    expect(changes.map((i) => [i.id, i.score, i.size])).toEqual([
+      ['change:campus:Singing', 1, 2],
+      ['change:campus:Bible Study', 1, 1],
+    ]);
+  });
+
+  it('leads the page with one insight a section, and never a burden (#2184)', () => {
+    const gospel = ['g-a', 'g-b', 'g-c', 'g-d'].map((id) => contact(id, { name: id, metVia: 'Outreach' }));
+    const last = spring({
+      burdens: [
+        { id: 'stu-a', name: 'Avery Stone', section: 'students', burden: 'Invite to Bible study' },
+        { id: 'stu-b', name: 'Blake Fern', section: 'students', burden: 'Read John' },
+        { id: 'friend-d', name: 'Drew Pike', section: 'yp', burden: 'Come to YP' },
+      ],
+      gatherings: [meeting('g-s1', 'Bible Study', '2026-02-03', ['stu-a'])],
+    });
+    const facts = campus({
+      contacts: [
+        ...gospel,
+        contact('stu-a', { name: 'Avery Stone', isStudent: true }),
+        contact('stu-b', { name: 'Blake Fern', isStudent: true }),
+        contact('friend-d', { name: 'Drew Pike', isStudent: false }),
+        contact('quiet-e', { name: 'Quiet E', isStudent: true }),
+        contact('loud-e', { name: 'Loud E', isStudent: true }),
+      ],
+      // The 2× Bible-study change, the gospel funnel, and a student gone quiet.
+      gatherings: [meeting('g-f1', 'Bible Study', '2026-09-01', ['quiet-e', 'loud-e'])],
+      interactions: [
+        ...days('quiet-e', ['2026-09-01', '2026-09-08', '2026-09-15']),
+        ...days('loud-e', ['2026-11-02']),
+        ...days('g-a', ['2026-09-01', '2026-09-08']),
+        ...days('g-b', ['2026-09-01']),
+        ...days('g-c', ['2026-09-01']),
+        ...days('g-d', ['2026-09-01']),
+      ],
+    });
+    // Three never-reached burdens all score a constant 1, so ranking alone
+    // would hand the lead to them.
+    expect(allInsights(facts, last).filter((i) => i.kind === 'burden')).toHaveLength(3);
+    const top = overallTopInsights(allInsights(facts, last));
+    expect(top.some((i) => i.kind === 'burden')).toBe(false);
+    expect(top.map((i) => i.section)).toEqual(['campus', 'students']);
+    expect(new Set(top.map((i) => i.section)).size).toBe(top.length);
   });
 });
 
