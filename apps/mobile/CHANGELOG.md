@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.2](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.1...v1.18.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **announcements:** count every recipient, read past the newest 50, purge test posts ([#2199](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2199)) ([c8c482b](https://github.com/Shir0o/cisa-campus-work-tracker/commit/c8c482b1df8c50d9a0367f610b5c5d3f971ee786))
+
 ## [1.18.1](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.0...v1.18.1) (2026-12-09)
 
 
