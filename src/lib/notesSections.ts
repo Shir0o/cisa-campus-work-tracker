@@ -62,3 +62,53 @@ export function demoteHeadings(md: string): string {
     })
     .join('\n');
 }
+
+function legacyHeadingOf(line: string): string | null {
+  const hash = /^#{1,6}\s+(.+?)\s*#*$/.exec(line);
+  const bold = /^\*\*(.+?)\*\*\s*:?\s*$/.exec(line);
+  const item = /^[-*+]\s+(.+):\s*$/.exec(line);
+  const raw = hash?.[1] ?? bold?.[1] ?? item?.[1];
+  if (raw === undefined) return null;
+  return raw.replace(/\*\*|__/g, '').replace(/:\s*$/, '').trim();
+}
+
+function dedent(lines: readonly string[]): string {
+  const nonEmpty = lines.filter((line) => line.trim() !== '');
+  if (!nonEmpty.length) return '';
+  const indent = Math.min(...nonEmpty.map((line) => /^ */.exec(line)?.[0].length ?? 0));
+  return lines
+    .map((line) => line.slice(indent))
+    .join('\n')
+    .trim();
+}
+
+/** Splits last term's notes into sub-sections: `## Title` notes keep their
+ *  exact `##` boundaries, while legacy notes fall back to `#`/`###`, `**Bold**`,
+ *  or top-level `- Heading:` lines. */
+export function parseLastNotesSections(md: string): NotesSection[] {
+  const parsed = parseNotesSections(md);
+  if (parsed.some((section) => section.title !== '')) return parsed;
+
+  const sections: NotesSection[] = [];
+  let title: string | null = null;
+  let body: string[] = [];
+  let inFence = false;
+  const flush = () => {
+    const text = title !== null ? dedent(body) : body.join('\n').trim();
+    if (title !== null) sections.push({ title, body: text });
+    else if (text) sections.push({ title: '', body: text });
+  };
+  for (const line of md.split('\n')) {
+    if (FENCE.test(line)) inFence = !inFence;
+    const heading = inFence ? null : legacyHeadingOf(line);
+    if (heading !== null) {
+      flush();
+      title = heading;
+      body = [];
+    } else {
+      body.push(line);
+    }
+  }
+  flush();
+  return sections;
+}

@@ -12,7 +12,7 @@ import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoR
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import { CurrentNotes, LastNotes, useNotesSections } from './NotesSections';
-import { parseNotesSections } from '../../lib/notesSections';
+import { parseLastNotesSections } from '../../lib/notesSections';
 import CompareView from './CompareView';
 
 // One section of the review doc after the students. The main column is the
@@ -907,7 +907,7 @@ export default function ReviewSection({
     }
   };
   const notesState = useNotesSections(notes ?? '', save);
-  const lastSections = React.useMemo(() => parseNotesSections(last ?? ''), [last]);
+  const lastSections = React.useMemo(() => parseLastNotesSections(last ?? ''), [last]);
   const [copyState, setCopyState] = React.useState<'idle' | 'failed'>('idle');
   const copyFromLast = (sections: Parameters<typeof notesState.append>[0]) => {
     setCopyState('idle');

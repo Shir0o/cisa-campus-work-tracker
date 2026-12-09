@@ -124,3 +124,99 @@ export function visitCountLabel(count: number): string {
   if (count <= 0) return 'No visits';
   return count === 1 ? '1 visit' : `${count} visits`;
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+
+const noonOf = (d: Date): Date => {
+  const n = new Date(d);
+  n.setHours(12, 0, 0, 0);
+  return n;
+};
+
+/** Parse a `yyyy-MM-dd` or ISO datetime's day part at local noon. */
+function visitDate(dateTime: string): Date {
+  return new Date(`${dayOf(dateTime)}T12:00:00`);
+}
+
+/** Monday of the week a date falls in, at local noon. */
+const mondayOf = (d: Date): Date => {
+  const m = noonOf(d);
+  m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
+  return m;
+};
+
+export function visitDayNum(dateTime: string): number {
+  const d = visitDate(dateTime);
+  return isNaN(d.getTime()) ? 0 : d.getDate();
+}
+
+export function visitMonth(dateTime: string): string {
+  const d = visitDate(dateTime);
+  return isNaN(d.getTime()) ? '' : MONTHS[d.getMonth()];
+}
+
+function visitDaysAgo(dateTime: string, now: Date = new Date()): number {
+  return Math.round((noonOf(now).getTime() - visitDate(dateTime).getTime()) / DAY_MS);
+}
+
+function visitWeeksAgo(dateTime: string, now: Date = new Date()): number {
+  return Math.max(0, Math.round((mondayOf(now).getTime() - mondayOf(visitDate(dateTime)).getTime()) / WEEK_MS));
+}
+
+/** How a person would say when it was: today, yesterday, a weekday inside the
+ *  last week, or a date beyond that. */
+export function visitWhen(dateTime: string, now: Date = new Date()): string {
+  const d = visitDate(dateTime);
+  if (isNaN(d.getTime())) return '';
+  const n = visitDaysAgo(dateTime, now);
+  if (n <= 0) return 'today';
+  if (n === 1) return 'yesterday';
+  if (n < 7) return DAYS[d.getDay()];
+  return formatVisitDay(dateTime, now);
+}
+
+export interface GroupedVisits {
+  thisWeek: VisitRow[];
+  lastWeek: VisitRow[];
+  earlier: VisitRow[];
+}
+
+/** The page's three sections (Monday-start weeks), each keeping newest-first order. */
+export function bucketVisits(rows: VisitRow[], now: Date = new Date()): GroupedVisits {
+  return {
+    thisWeek: rows.filter((r) => visitWeeksAgo(r.dateTime, now) === 0),
+    lastWeek: rows.filter((r) => visitWeeksAgo(r.dateTime, now) === 1),
+    earlier: rows.filter((r) => visitWeeksAgo(r.dateTime, now) > 1),
+  };
+}
+
+/** The quiet figures in the page footer. */
+export function visitStats(rows: VisitRow[]): { visits: number; peopleSeen: number; wentOut: number } {
+  const seen = new Set<string>();
+  const went = new Set<string>();
+  for (const row of rows) {
+    for (const person of row.people) {
+      if (person.id) seen.add(person.id);
+    }
+    if (row.byName.trim()) went.add(row.byName.trim());
+  }
+  return { visits: rows.length, peopleSeen: seen.size, wentOut: went.size };
+}
+
+/** "Ama", "Ama and Kofi", "Ama, Kofi and Esi". */
+export function andList(names: string[]): string {
+  if (names.length <= 1) return names[0] || '';
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** Two letters for an avatar, falling back to '?' when empty. */
+export function initialsOf(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}

@@ -2589,12 +2589,32 @@
     "tap_hint": "Tap any number in the table to see who."
   },
   "visits": {
+    "where_weve_been": "Where we've been",
     "title": "Visits",
-    "by": "By",
-    "log": "Log a visit",
-    "empty_title": "No visits yet",
-    "empty_body": "Log a visit from a person's page, or log one here.",
+    "weve_been_round_to": "We've been round to",
+    "this_week": "this week",
+    "last_week": "last week",
+    "visit_singular": "visit",
+    "visit_plural": "visits",
+    "going_to_where": "Going to where someone lives says something a coffee can't.",
+    "log_a_visit": "Log a visit",
+    "gathering": "Gathering where we've been…",
+    "this_week_group": "This week",
+    "last_week_group": "Last week",
+    "earlier": "Earlier",
+    "tap_a_visit": "Tap a visit to read it back.",
+    "nothing_here_yet": "Nothing here yet. A visit gets written down after you've been — who you saw, where, and what you'd want to remember in a month.",
+    "visits_count": "visits",
+    "people_weve_sat_with": "people we've sat with",
+    "of_us_have_gone_out": "of us have gone out",
+    "counted_notice": "Counted only so we notice whose door we haven't knocked on.",
     "data_label": "visits"
+  },
+  "visitCard": {
+    "home_visit": "Home visit",
+    "nothing_written_yet": "Nothing written down yet.",
+    "who_went": "Who went",
+    "who_we_saw": "Who we saw"
   },
   "stage_board": {
     "load_label": "the stage board",
