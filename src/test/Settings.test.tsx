@@ -363,6 +363,30 @@ describe('Settings', () => {
     });
   });
 
+  // ── Standard tags (#2055) ──
+
+  describe('standard tags section', () => {
+    it('a Full-timer gets the standard tags editor', async () => {
+      setupManagerAuth();
+
+      render(<Settings />);
+
+      expect(
+        await screen.findByRole('heading', { level: 2, name: 'Standard tags' }),
+      ).toBeInTheDocument();
+    });
+
+    it('a Trainee never sees the standard tags editor', () => {
+      setupTraineeAuth();
+
+      render(<Settings />);
+
+      expect(
+        screen.queryByRole('heading', { level: 2, name: 'Standard tags' }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   // ── Going out together (gospel partners) ──
 
   describe('going out together section', () => {
