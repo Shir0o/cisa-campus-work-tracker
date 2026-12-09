@@ -31,11 +31,19 @@ interface PurgeQuerySnap {
   docs: PurgeDocSnap[];
 }
 
+/** What a purge writes to a document it edits rather than deletes. */
+type PurgeFieldUpdate = Record<string, unknown>;
+
+/** A document reference: deleted whole, or updated field by field. */
+interface PurgeDocRef {
+  path: string;
+  update(fields: PurgeFieldUpdate): Promise<void>;
+}
+
 export interface PurgeDb {
   collection(path: string): { get(): Promise<PurgeQuerySnap> };
   collectionGroup(id: string): { get(): Promise<PurgeQuerySnap> };
-  /** A document reference: deleted whole, or updated field by field. */
-  doc(path: string): { update(fields: Record<string, unknown>): Promise<void> };
+  doc(path: string): PurgeDocRef;
   recursiveDelete(ref: unknown): Promise<void>;
 }
 
@@ -221,7 +229,10 @@ export class TestAccountPurgeEngine {
     const failed: PurgeResult["failed"] = [];
 
     // A test account's Got it comes off a real post it never wrote, field by
-    // field; rule 17 lets nothing else on an announcement change.
+    // field; rule 17 lets nothing else on an announcement change. Every test
+    // uid the scan matched is either an Auth login (`logins`) or a users doc
+    // (`accounts`), so those two name the same set the scan flagged the stamps
+    // for, without carrying a second copy of the uids in the plan.
     const testUids = new Set(plan.logins);
     for (const path of plan.accounts) {
       const uid = path.split("/").pop();
