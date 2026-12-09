@@ -1172,6 +1172,8 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
 
   // Change: a meeting's average this term against the term before. A term
   // with no attendance taken is a gap, never a zero to compare against.
+  // The evidence is this term's meetings only: the panel shows this term's
+  // rows, so the term before's ids would link to nothing (#2174).
   for (const m of facts.meetings) {
     const before = lastMeeting(m.name);
     if (m.averagePerMeeting === null || !before || before.averagePerMeeting === null) continue;
@@ -1183,7 +1185,7 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
       kind: 'change',
       key: delta > 0 ? 'semester_review.insight_change_up' : 'semester_review.insight_change_down',
       values: { name: m.name, avg: m.averagePerMeeting, last: before.averagePerMeeting, term: lastTerm },
-      evidence: [...dayIds(m), ...dayIds(before)],
+      evidence: dayIds(m),
       size: Math.abs(delta),
       score: relativeChange(delta, before.averagePerMeeting),
     });

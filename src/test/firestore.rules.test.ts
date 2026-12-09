@@ -2756,6 +2756,29 @@ describeRules('Firestore Security Rules', () => {
       const trainee = getFirestore({ uid: 'manager1' });
       await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026', 'sections', 'campus'), pinned(ids)));
     });
+
+    it('SR9: every pin is a string id, so a non-string element is denied (#2174)', async () => {
+      await seedRoles();
+      const admin = getFirestore({ uid: 'admin1' });
+      const ref = doc(admin, 'semester_reviews', 'fall-2026', 'sections', 'campus');
+      const pinned = (pins: unknown) => ({
+        notes: '## Campus',
+        pins,
+        updatedAt: serverTimestamp(),
+        updatedBy: 'admin1',
+      });
+      // The page writes insight ids; anything that is not a string is not one,
+      // wherever it sits in the list.
+      await assertFails(setDoc(ref, pinned([3])));
+      await assertFails(setDoc(ref, pinned(['trend:campus:Singing', 3])));
+      await assertFails(setDoc(ref, pinned(['trend:campus:Singing', null])));
+      // The twelfth slot is checked too, so the cap cannot hide a bad element.
+      await assertFails(
+        setDoc(ref, pinned([...Array.from({ length: 11 }, (_, i) => `pin-${i}`), { id: 'pin-map' }])),
+      );
+      // The same list of ids still writes.
+      await assertSucceeds(setDoc(ref, pinned(Array.from({ length: 12 }, (_, i) => `pin-${i}`))));
+    });
   });
 
   describe('Tasks (team to-dos)', () => {
