@@ -63,13 +63,21 @@ export function demoteHeadings(md: string): string {
     .join('\n');
 }
 
+function cleanHeading(raw: string): string {
+  return raw.replace(/\*\*|__/g, '').replace(/:\s*$/, '').trim();
+}
+
 function legacyHeadingOf(line: string): string | null {
   const hash = /^#{1,6}\s+(.+?)\s*#*$/.exec(line);
   const bold = /^\*\*(.+?)\*\*\s*:?\s*$/.exec(line);
   const item = /^[-*+]\s+(.+):\s*$/.exec(line);
   const raw = hash?.[1] ?? bold?.[1] ?? item?.[1];
-  if (raw === undefined) return null;
-  return raw.replace(/\*\*|__/g, '').replace(/:\s*$/, '').trim();
+  return raw === undefined ? null : cleanHeading(raw);
+}
+
+function numberedHeadingOf(line: string): string | null {
+  const match = /^\d+\.\s+(.+)$/.exec(line);
+  return match ? cleanHeading(match[1]) : null;
 }
 
 function dedent(lines: readonly string[]): string {
@@ -82,13 +90,7 @@ function dedent(lines: readonly string[]): string {
     .trim();
 }
 
-/** Splits last term's notes into sub-sections: `## Title` notes keep their
- *  exact `##` boundaries, while legacy notes fall back to `#`/`###`, `**Bold**`,
- *  or top-level `- Heading:` lines. */
-export function parseLastNotesSections(md: string): NotesSection[] {
-  const parsed = parseNotesSections(md);
-  if (parsed.some((section) => section.title !== '')) return parsed;
-
+function splitByHeading(md: string, headingOf: (line: string) => string | null): NotesSection[] {
   const sections: NotesSection[] = [];
   let title: string | null = null;
   let body: string[] = [];
@@ -100,7 +102,7 @@ export function parseLastNotesSections(md: string): NotesSection[] {
   };
   for (const line of md.split('\n')) {
     if (FENCE.test(line)) inFence = !inFence;
-    const heading = inFence ? null : legacyHeadingOf(line);
+    const heading = inFence ? null : headingOf(line);
     if (heading !== null) {
       flush();
       title = heading;
@@ -111,4 +113,20 @@ export function parseLastNotesSections(md: string): NotesSection[] {
   }
   flush();
   return sections;
+}
+
+/** Splits last term's notes into sub-sections: `## Title` notes keep their
+ *  exact `##` boundaries, while legacy notes fall back to `#`/`###`, `**Bold**`,
+ *  top-level `- Heading:` lines, or top-level numbered outlines with nested bodies. */
+export function parseLastNotesSections(md: string): NotesSection[] {
+  const parsed = parseNotesSections(md);
+  if (parsed.some((section) => section.title !== '')) return parsed;
+
+  const legacy = splitByHeading(md, legacyHeadingOf);
+  if (legacy.some((section) => section.title !== '')) return legacy;
+
+  const numbered = splitByHeading(md, numberedHeadingOf);
+  if (numbered.some((section) => section.title !== '' && section.body !== '')) return numbered;
+
+  return parsed;
 }

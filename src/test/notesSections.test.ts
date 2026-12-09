@@ -113,4 +113,18 @@ describe('parseLastNotesSections', () => {
     ]);
     expect(parseLastNotesSections('  \n ')).toEqual([]);
   });
+
+  it('splits top-level numbered outlines with nested bodies into titled sections', () => {
+    const outline = '1. **LD meetings**\n   1. Learning to be at the table\n2. Prayer meetings\n   1. Learning to pray';
+    expect(parseLastNotesSections(outline)).toEqual([
+      { title: 'LD meetings', body: '1. Learning to be at the table' },
+      { title: 'Prayer meetings', body: '1. Learning to pray' },
+    ]);
+  });
+
+  it('keeps flat numbered lists as a single untitled section', () => {
+    expect(parseLastNotesSections('1. First item\n2. Second item')).toEqual([
+      { title: '', body: '1. First item\n2. Second item' },
+    ]);
+  });
 });
