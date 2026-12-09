@@ -1105,7 +1105,7 @@ describe('insight cards and live chips (#2140)', () => {
 /**
  * #2144: each Club Rush day's table, in the Campus facts. The seed enters the
  * sign-ups on the day (the creation day is the link) and tags them Club Rush;
- * one entered the next day belongs to no table.
+ * one entered the next day still belongs to that table (#2170).
  */
 describe('Club Rush report (#2144)', () => {
   const RUSH_DAY = at(12);
@@ -1161,7 +1161,7 @@ describe('Club Rush report (#2144)', () => {
     openSection('Campus');
     const facts = screen.getByTestId('semester-facts-campus');
     const block = await screen.findByTestId('semester-club-rush');
-    expect(block).toHaveTextContent('2 signed up, 1 contacted again, 1 came to an event');
+    expect(block).toHaveTextContent('3 signed up, 1 contacted again, 1 came to an event');
     expect(block).toHaveTextContent('table: Kevin');
     // The one-off that hosted the table is not a regular campus event.
     expect(within(facts).queryByText(/^Club Rush: held/)).toBeNull();
