@@ -259,6 +259,18 @@ const defaultSections = (termKey: string): Partial<Record<SectionKey, SectionNot
   return {};
 };
 
+// The term's meeting notes, live: the mock hands the page what the real query
+// does, the term's meetings oldest first, and a save or delete reaches it the
+// way the subscription would.
+type SeedMeeting = { id: string; title: string; date: string; notes: string; sourceUrl: string };
+const meetingStore: Record<string, SeedMeeting[]> = {};
+const meetingListeners = new Map<string, (got: SeedMeeting[]) => void>();
+const pushMeetings = (termKey: string) =>
+  meetingListeners.get(termKey)?.([...(meetingStore[termKey] ?? [])].sort((x, y) => x.date.localeCompare(y.date)));
+const createReviewMeeting = vi.fn();
+const saveReviewMeeting = vi.fn();
+const deleteReviewMeeting = vi.fn();
+
 // The to-dos the review reads live for Coordination (#2142): ticking one
 // writes `setTodoDone`, and the subscription hands the page what is left.
 type SeedTodo = { id: string; title: string; dueDate: string | null; createdById: string | null };
@@ -272,6 +284,9 @@ vi.mock('../lib/todos', () => ({
 }));
 
 vi.mock('../lib/data/semesterReview', () => ({
+  MEETING_NOTES_MAX: 100000,
+  MEETING_SOURCE_MAX: 2000,
+  MEETING_TITLE_MAX: 200,
   loadReviewData: vi.fn(async () => reviewDataset),
   subscribeOpenTodos: vi.fn((_db, cb: (rows: SeedTodo[]) => void) => {
     todoListeners.push(cb);
@@ -307,6 +322,33 @@ vi.mock('../lib/data/semesterReview', () => ({
     const [, termKey, key, section] = args as [unknown, string, SectionKey, SectionNotes];
     sectionStore[termKey] = { ...(sectionStore[termKey] ?? defaultSections(termKey)), [key]: section };
     sectionListeners.get(termKey)?.({ ...sectionStore[termKey] });
+  }),
+  subscribeReviewMeetings: vi.fn((_db, termKey: string, cb) => {
+    meetingListeners.set(termKey, cb);
+    pushMeetings(termKey);
+    return () => {
+      meetingListeners.delete(termKey);
+    };
+  }),
+  createReviewMeeting: vi.fn(async (...args: unknown[]) => {
+    createReviewMeeting(...args);
+    const [, termKey, fields] = args as [unknown, string, { title: string; date: string }];
+    const id = `m${(meetingStore[termKey]?.length ?? 0) + 1}`;
+    meetingStore[termKey] = [...(meetingStore[termKey] ?? []), { id, ...fields, notes: '', sourceUrl: '' }];
+    pushMeetings(termKey);
+    return id;
+  }),
+  saveReviewMeeting: vi.fn(async (...args: unknown[]) => {
+    saveReviewMeeting(...args);
+    const [, termKey, id, patch] = args as [unknown, string, string, Partial<SeedMeeting>];
+    meetingStore[termKey] = (meetingStore[termKey] ?? []).map((m) => (m.id === id ? { ...m, ...patch } : m));
+    pushMeetings(termKey);
+  }),
+  deleteReviewMeeting: vi.fn(async (...args: unknown[]) => {
+    deleteReviewMeeting(...args);
+    const [, termKey, id] = args as [unknown, string, string];
+    meetingStore[termKey] = (meetingStore[termKey] ?? []).filter((m) => m.id !== id);
+    pushMeetings(termKey);
   }),
   saveReviewList: (...args: unknown[]) => saveReviewList(...args),
   saveReviewNote: (...args: unknown[]) => saveReviewNote(...args),
@@ -351,6 +393,10 @@ describe('Semester review page', () => {
     calendarEvents = baseCalendarEvents;
     // The live section-notes store is shared by every test in the file.
     for (const key of Object.keys(sectionStore)) delete sectionStore[key];
+    for (const key of Object.keys(meetingStore)) delete meetingStore[key];
+    createReviewMeeting.mockClear();
+    saveReviewMeeting.mockClear();
+    deleteReviewMeeting.mockClear();
   });
 
   it('opens on the numbers, with the students one rail click away', async () => {
@@ -389,6 +435,7 @@ describe('Semester review page', () => {
       'Community saints Nothing written yet',
       'Miscellaneous Nothing written yet',
       'Report Nothing written yet',
+      'Add meeting notes',
     ]);
     expect(screen.getByTestId('semester-written-count')).toHaveTextContent('5 of 11 sections written');
   });
@@ -1236,6 +1283,198 @@ describe('Semester review page', () => {
     const present = screen.getByTestId('semester-present');
     expect(within(present).getByText('Book the room')).toBeInTheDocument();
     expect(within(present).queryByRole('button', { name: 'Mark done: Book the room' })).toBeNull();
+  });
+});
+
+describe('meeting notes', () => {
+  const seed = (...meetings: SeedMeeting[]) => {
+    meetingStore[nowKey] = meetings;
+  };
+  const review = { id: 'm-review', title: 'Team Review Dec 8, 2026 Tue AM', date: '2026-12-08', notes: '**Keep** Tuesdays', sourceUrl: 'https://docs.google.com/document/d/abc' };
+  const kickoff = { id: 'm-kickoff', title: 'Kickoff', date: '2026-09-02', notes: '', sourceUrl: '' };
+
+  beforeEach(() => {
+    for (const key of Object.keys(sectionStore)) delete sectionStore[key];
+    for (const key of Object.keys(meetingStore)) delete meetingStore[key];
+    createReviewMeeting.mockClear();
+    saveReviewMeeting.mockClear();
+    deleteReviewMeeting.mockClear();
+    freezeReviewToBoard.mockClear();
+  });
+  afterEach(() => {
+    for (const key of Object.keys(meetingStore)) delete meetingStore[key];
+  });
+
+  it('lists the term\'s meetings in a third rail group, oldest first, each with its short date, then the add button', async () => {
+    seed(review, kickoff);
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    const buttons = within(rail()).getAllByRole('button').map((button) => button.textContent);
+    expect(buttons.slice(-3)).toEqual([
+      'Kickoff · Sep 2 Nothing written yet',
+      'Team Review Dec 8, 2026 Tue AM · Dec 8 Written',
+      'Add meeting notes',
+    ]);
+    expect(within(rail()).getByText('Meeting notes')).toBeInTheDocument();
+    // They are not sections of the review, so the count keeps its eleven.
+    expect(screen.getByTestId('semester-written-count')).toHaveTextContent('5 of 11 sections written');
+  });
+
+  it('opens a meeting\'s pane with its title, date, source link and notes, and saves notes like a section does', async () => {
+    seed(review, kickoff);
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    fireEvent.click(within(rail()).getByRole('button', { name: /^Team Review Dec 8/ }));
+    const pane = screen.getByTestId('semester-pane-meeting:m-review');
+    expect(pane).not.toHaveAttribute('hidden');
+    expect(pane).toHaveClass('print:block!');
+    expect(within(pane).getByRole('heading', { name: 'Team Review Dec 8, 2026 Tue AM' })).toBeInTheDocument();
+    expect(within(pane).getByLabelText('Date')).toHaveValue('2026-12-08');
+    expect(within(pane).getByLabelText('Source')).toHaveValue('https://docs.google.com/document/d/abc');
+    expect(within(pane).getByRole('link', { name: 'Open source' })).toHaveAttribute('href', 'https://docs.google.com/document/d/abc');
+
+    const editor = within(pane).getByTestId('semester-meeting-editor-m-review');
+    fireEvent.change(editor, { target: { value: 'Decided: keep Tuesdays' } });
+    fireEvent.blur(editor);
+    await waitFor(() => expect(saveReviewMeeting).toHaveBeenCalledTimes(1));
+    const [, termKey, meetingId, patch, by] = saveReviewMeeting.mock.calls[0];
+    expect([termKey, meetingId, patch, by]).toEqual([nowKey, 'm-review', { notes: 'Decided: keep Tuesdays' }, { uid: 'u-tony', name: 'Tony' }]);
+  });
+
+  it('saves a changed title, date and source link on their own', async () => {
+    seed(review);
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    fireEvent.click(within(rail()).getByRole('button', { name: /^Team Review Dec 8/ }));
+    const pane = screen.getByTestId('semester-pane-meeting:m-review');
+
+    fireEvent.change(within(pane).getByLabelText('Title'), { target: { value: ' Team Review, Dec 8 ' } });
+    fireEvent.blur(within(pane).getByLabelText('Title'));
+    await waitFor(() => expect(saveReviewMeeting).toHaveBeenCalledTimes(1));
+    expect(saveReviewMeeting.mock.calls[0][3]).toEqual({ title: 'Team Review, Dec 8' });
+
+    fireEvent.change(within(pane).getByLabelText('Date'), { target: { value: '2026-12-09' } });
+    await waitFor(() => expect(saveReviewMeeting).toHaveBeenCalledTimes(2));
+    expect(saveReviewMeeting.mock.calls[1][3]).toEqual({ date: '2026-12-09' });
+
+    fireEvent.change(within(pane).getByLabelText('Source'), { target: { value: '' } });
+    fireEvent.blur(within(pane).getByLabelText('Source'));
+    await waitFor(() => expect(saveReviewMeeting).toHaveBeenCalledTimes(3));
+    expect(saveReviewMeeting.mock.calls[2][3]).toEqual({ sourceUrl: '' });
+
+    // An empty title is not a save: the saved one stays.
+    const title = within(screen.getByTestId('semester-pane-meeting:m-review')).getByLabelText('Title');
+    fireEvent.change(title, { target: { value: '   ' } });
+    fireEvent.blur(title);
+    expect(saveReviewMeeting).toHaveBeenCalledTimes(3);
+  });
+
+  it('adds a meeting from the rail with a title and a date that starts on today, and opens it', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Add meeting notes' }));
+    const title = within(rail()).getByLabelText('Title');
+    const date = within(rail()).getByLabelText('Date');
+    expect(date).toHaveValue(todayISO());
+    // A meeting needs a name.
+    expect(within(rail()).getByRole('button', { name: 'Add' })).toBeDisabled();
+    fireEvent.change(title, { target: { value: 'Team Review Dec 8, 2026 Tue AM' } });
+    fireEvent.change(date, { target: { value: '2026-12-08' } });
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(createReviewMeeting).toHaveBeenCalledTimes(1));
+    const [, termKey, fields, by] = createReviewMeeting.mock.calls[0];
+    expect([termKey, fields, by]).toEqual([nowKey, { title: 'Team Review Dec 8, 2026 Tue AM', date: '2026-12-08' }, { uid: 'u-tony', name: 'Tony' }]);
+    // It is open, and the form is gone.
+    const pane = await screen.findByTestId('semester-pane-meeting:m1');
+    expect(pane).not.toHaveAttribute('hidden');
+    expect(within(pane).getByRole('heading', { name: 'Team Review Dec 8, 2026 Tue AM' })).toBeInTheDocument();
+    expect(within(rail()).queryByLabelText('Title')).toBeNull();
+    expect(within(rail()).getByRole('button', { name: 'Add meeting notes' })).toBeInTheDocument();
+  });
+
+  it('cancels adding a meeting without writing', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Add meeting notes' }));
+    fireEvent.change(within(rail()).getByLabelText('Title'), { target: { value: 'Oops' } });
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Cancel' }));
+    expect(createReviewMeeting).not.toHaveBeenCalled();
+    expect(within(rail()).queryByLabelText('Title')).toBeNull();
+  });
+
+  it('deletes a meeting only after the confirm, and lands back on the numbers', async () => {
+    seed(review);
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    fireEvent.click(within(rail()).getByRole('button', { name: /^Team Review Dec 8/ }));
+    const pane = screen.getByTestId('semester-pane-meeting:m-review');
+
+    fireEvent.click(within(pane).getByRole('button', { name: 'Delete meeting notes' }));
+    fireEvent.click(within(pane).getByRole('button', { name: 'Cancel' }));
+    expect(deleteReviewMeeting).not.toHaveBeenCalled();
+
+    fireEvent.click(within(pane).getByRole('button', { name: 'Delete meeting notes' }));
+    fireEvent.click(within(pane).getByRole('button', { name: 'Delete it' }));
+    await waitFor(() => expect(deleteReviewMeeting).toHaveBeenCalledTimes(1));
+    expect(deleteReviewMeeting.mock.calls[0].slice(1)).toEqual([nowKey, 'm-review']);
+    expect(await screen.findByRole('heading', { name: 'This semester in numbers' })).toBeInTheDocument();
+    expect(screen.queryByTestId('semester-pane-meeting:m-review')).toBeNull();
+    expect(within(rail()).queryByRole('button', { name: /^Team Review/ })).toBeNull();
+  });
+
+  it('steps through the meetings with Next after the last section, and prints them after the team sections', async () => {
+    seed(review, kickoff);
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Report');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByTestId('semester-pane-meeting:m-kickoff')).not.toHaveAttribute('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByTestId('semester-pane-meeting:m-review')).not.toHaveAttribute('hidden');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    // Every meeting pane is in the document, after the team sections, and prints.
+    const order = screen.getAllByTestId(/^semester-pane-/).map((pane) => pane.getAttribute('data-testid'));
+    expect(order.slice(-3)).toEqual(['semester-pane-report', 'semester-pane-meeting:m-kickoff', 'semester-pane-meeting:m-review']);
+    expect(screen.getByTestId('semester-pane-meeting:m-kickoff')).toHaveClass('print:block!');
+  });
+
+  it('presents the meetings after the team sections, read only', async () => {
+    seed(review);
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Report');
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    const present = screen.getByTestId('semester-present');
+    fireEvent.click(within(present).getByRole('button', { name: 'Next' }));
+
+    expect(within(present).getByRole('heading', { name: 'Team Review Dec 8, 2026 Tue AM' })).toBeInTheDocument();
+    expect(within(present).getByTestId('semester-present-progress')).toHaveTextContent('Section 12 of 12');
+    // The notes are text on the wall, not a box; nothing to change or delete.
+    expect(within(present).queryByTestId('semester-meeting-editor-m-review')).toBeNull();
+    expect(within(within(present).getByTestId('semester-meeting-notes-m-review')).getByText('Keep').tagName).toBe('STRONG');
+    expect(within(present).queryByRole('button', { name: 'Delete meeting notes' })).toBeNull();
+    expect(within(present).queryByLabelText('Title')).toBeNull();
+    expect(within(present).getByRole('link', { name: /Source/ })).toHaveAttribute('href', 'https://docs.google.com/document/d/abc');
+  });
+
+  it('leaves the meetings out of the frozen Board page', async () => {
+    seed(review);
+    renderPage();
+    await screen.findByText('Sam Rivera');
+    fireEvent.click(screen.getByRole('button', { name: /Freeze to Board/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Freeze it' }));
+    await waitFor(() => expect(freezeReviewToBoard).toHaveBeenCalledTimes(1));
+    const [, page] = freezeReviewToBoard.mock.calls[0];
+    expect(page.md).not.toContain('Team Review Dec 8');
+    expect(page.md).not.toContain('Keep');
   });
 });
 

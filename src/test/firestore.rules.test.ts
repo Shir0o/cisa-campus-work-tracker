@@ -2804,7 +2804,8 @@ describeRules('Firestore Security Rules', () => {
       await assertSucceeds(getDoc(ref));
       await assertSucceeds(getDocs(collection(admin, 'semester_reviews', 'fall-2026', 'meetings')));
       // The link is optional.
-      const { sourceUrl: _link, ...noLink } = meeting('admin1');
+      const noLink: Record<string, unknown> = { ...meeting('admin1') };
+      delete noLink.sourceUrl;
       await assertSucceeds(setDoc(doc(admin, 'semester_reviews', 'fall-2026', 'meetings', 'm2'), noLink));
       // A later edit stamps who and when, and may drop the link.
       await assertSucceeds(

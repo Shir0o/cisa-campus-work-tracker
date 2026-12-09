@@ -62,6 +62,7 @@ export default function SectionNotesEditor({
   placeholder,
   label,
   testId,
+  max = SECTION_NOTES_MAX,
 }: {
   /** The saved Markdown for this term's section. */
   value: string;
@@ -70,6 +71,9 @@ export default function SectionNotesEditor({
   /** What the editor writes: the section's name, for the toolbar's controls. */
   label: string;
   testId?: string;
+  /** The longest Markdown the page may save; a meeting's notes run longer than
+   *  a section's. */
+  max?: number;
 }) {
   const { t } = useLanguage();
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
@@ -134,7 +138,7 @@ export default function SectionNotesEditor({
       if (!transaction.docChanged) return;
       const md = editorMarkdown(ed);
       // Markdown's own parsers may pad; an empty document is no note at all.
-      schedule(ed.isEmpty ? '' : md.slice(0, SECTION_NOTES_MAX));
+      schedule(ed.isEmpty ? '' : md.slice(0, max));
     },
   });
 
