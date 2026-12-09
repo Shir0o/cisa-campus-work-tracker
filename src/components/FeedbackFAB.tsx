@@ -15,6 +15,9 @@ import { FeedbackKind } from '../types';
 
 export default function FeedbackFAB() {
   const { user, role } = useAuth();
+  // The Semester review is a full-screen overlay at z-60; lift the FAB over it
+  // (but below Present at z-70) so the page keeps the same feedback entry point.
+  const overSemesterReview = window.location.pathname === '/semester-review';
   const [isOpen, setIsOpen] = useState(false);
   const [tuckedAway, setTuckedAway] = useState(false);
   const tuckedRef = useRef(false);
@@ -272,7 +275,7 @@ export default function FeedbackFAB() {
         id="feedback-fab-btn"
         onClick={() => (isOpen ? close() : openFresh())}
         onFocus={() => setTucked(false)}
-        className={`fixed right-4 z-40 w-12 h-12 rounded-full shadow-lg active:scale-95 transition-all duration-200 motion-reduce:transition-none flex items-center justify-center border-none cursor-pointer ${
+        className={`fixed right-4 ${overSemesterReview ? 'z-[65]' : 'z-40'} w-12 h-12 rounded-full shadow-lg active:scale-95 transition-all duration-200 motion-reduce:transition-none flex items-center justify-center border-none cursor-pointer ${
           tucked ? 'opacity-0 translate-y-2 pointer-events-none' : 'opacity-100 translate-y-0'
         } bottom-20 lg:bottom-6 lg:right-6 ${
           isOpen
