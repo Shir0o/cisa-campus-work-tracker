@@ -28,8 +28,10 @@ covers the page's layout and navigation.
   switcher, "n of m sections written" progress, Present, Print, Freeze to Board.
   Left rail: Review (Numbers, Students, Not on the list) and Team sections, each
   with a written / not-started dot. Main column: section header with
-  Previous/Next, the notes editor, and a facts column (what the app knows, last
-  term's notes with "Read side by side" and "Start from these").
+  Previous/Next, the notes as sub-sections (each a `## Title` block of the
+  section's Markdown; add, edit, delete with undo), and a side column with two
+  tabs: what the app knows, and last term's notes as sub-sections, each with
+  "Start a {term} section from this", plus "Copy all" and Compare.
 - **B: meeting mode** opens from Present: one section at a time, large type, a
   stepper of sections and a previous/next footer. Same data as A.
 
