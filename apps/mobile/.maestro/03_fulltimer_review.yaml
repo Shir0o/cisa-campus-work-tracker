@@ -33,15 +33,19 @@ appId: com.cisa.campus
 # More Tab
 # #1800, ADR 0047: The Journey is People's Step pills now, not a More row — the
 # old assertion outlived the row and is what turned this flow red on
-# 2026-10-25. So FT_MORE's real rows are named, and the row that left is
-# asserted absent.
+# 2026-10-25. #2050, #2049: the cut-or-keep pass then took the phone Gatherings
+# screen, the FT prayer log, The Board and "How this works" off More, and the
+# block that named them is what turned this flow red on 2026-11-19. So the
+# rows the screen really has are named, and every row that left is asserted
+# absent — a re-add then has to be deliberate.
 - tapOn: "More"
-- assertVisible: "Gatherings"
-- assertVisible: "Prayer log"
-- assertVisible: "The Board"
-- assertNotVisible: "Outreach"
+- assertVisible: "To ask"
 - assertVisible: "Sign-up form"
-- assertVisible: "How this works"
+- assertNotVisible: "Gatherings"
+- assertNotVisible: "Prayer log"
+- assertNotVisible: "The Board"
+- assertNotVisible: "How this works"
+- assertNotVisible: "Outreach"
 - assertNotVisible: "The Journey"
 - scrollUntilVisible:
     element:
@@ -51,3 +55,4 @@ appId: com.cisa.campus
     element:
       text: "See it as they do"
     direction: DOWN
+- assertVisible: "Report a problem or idea"

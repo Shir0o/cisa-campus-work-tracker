@@ -34,11 +34,17 @@ appId: com.cisa.campus
 # #1800, ADR 0047: People is the one door for a Trainee too — The Journey is
 # People narrowed by Step, so the drawer carries no row for it. The old line
 # outlived the row and is what turned this flow red on 2026-10-25.
+# #2050: Messages (cut-or-keep §20) and "How this works" (§16) have since left
+# the drawer, so the rows that remain are named and the ones that left are
+# asserted absent.
 - tapOn:
     id: "open-drawer"
 - assertVisible: "The queue is the app. Everything else lives here."
 - assertVisible: "People"
-- assertVisible: "Messages"
-- assertNotVisible: "Ask a Full-timer"
 - assertVisible: "Sign-up form"
+- assertVisible: "Your app"
+- assertVisible: "Report a problem or idea"
+- assertNotVisible: "Messages"
+- assertNotVisible: "Ask a Full-timer"
+- assertNotVisible: "How this works"
 - assertNotVisible: "The Journey"
