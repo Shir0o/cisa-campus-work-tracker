@@ -1262,3 +1262,104 @@ describe('gathering writes', () => {
     await expect(call(backend, 'delete_gathering', { gatheringId: occasionId })).rejects.toThrow(/No gathering/);
   });
 });
+
+describe('create_rhythm', () => {
+  async function occasionsOf(backend: FirestoreBackend, rhythmId: string) {
+    return (await backend.listCollection('events', { limit: 100 }))
+      .filter((event) => event.data.rhythmId === rhythmId)
+      .sort((left, right) => String(left.data.date).localeCompare(String(right.data.date)))
+      .map((event) => [event.data.date, event.data.order]);
+  }
+
+  it('creates a weekly Rhythm and its term of occasions, and audits once', async () => {
+    const backend = new MemoryBackend();
+    const res = await call(backend, 'create_rhythm', {
+      name: '  Singing ',
+      cadence: { type: 'weekly', days: [3] },
+      location: 'JSC/Library',
+      roster: ['ada', 'ada', 'ben'],
+      termStart: '2026-09-09',
+      termEnd: '2026-09-30',
+      createdById: 'uid-1',
+    });
+
+    expect(res.isError).toBeUndefined();
+    expect(res.body.ok).toBe(true);
+    expect(res.body.rhythm).toMatchObject({
+      id: res.body.rhythmId,
+      name: 'Singing',
+      cadence: { type: 'weekly', days: [3] },
+      location: 'JSC/Library',
+      roster: ['ada', 'ben'],
+      termStart: '2026-09-09',
+      termEnd: '2026-09-30',
+      createdById: 'uid-1',
+    });
+    expect(res.body.occurrenceCount).toBe(4);
+
+    const stored = await backend.getDoc(`rhythms/${res.body.rhythmId}`);
+    expect(stored?.data.createdAt).toEqual(expect.any(String));
+    expect(await occasionsOf(backend, res.body.rhythmId)).toEqual([
+      ['2026-09-09', 0],
+      ['2026-09-16', 1],
+      ['2026-09-23', 2],
+      ['2026-09-30', 3],
+    ]);
+    for (const event of await backend.listCollection('events', { limit: 100 })) {
+      expect(event.data.name).toBe('Singing');
+    }
+
+    const log = await audits(backend);
+    expect(log).toHaveLength(1);
+    expect(log[0].data).toMatchObject({
+      actor: 'test',
+      tool: 'create_rhythm',
+      action: 'create',
+      targetType: 'rhythm',
+      targetId: res.body.rhythmId,
+    });
+  });
+
+  it('follows a monthly cadence by day-of-month and by nth weekday', async () => {
+    const sameDayBackend = new MemoryBackend();
+    const sameDay = await call(sameDayBackend, 'create_rhythm', {
+      name: 'College meeting',
+      cadence: { type: 'monthly', days: [9] },
+      termStart: '2026-09-09',
+      termEnd: '2026-11-30',
+    });
+    expect(await occasionsOf(sameDayBackend, sameDay.body.rhythmId)).toEqual([
+      ['2026-09-09', 0],
+      ['2026-10-09', 1],
+      ['2026-11-09', 2],
+    ]);
+
+    const relativeBackend = new MemoryBackend();
+    const relative = await call(relativeBackend, 'create_rhythm', {
+      name: 'Second Wednesday',
+      cadence: { type: 'monthly', days: [3], monthlyType: 'relative-day' },
+      termStart: '2026-09-09',
+      termEnd: '2026-11-30',
+    });
+    expect(await occasionsOf(relativeBackend, relative.body.rhythmId)).toEqual([
+      ['2026-09-09', 0],
+      ['2026-10-14', 1],
+      ['2026-11-11', 2],
+    ]);
+  });
+
+  it('refuses a term end before its start and writes nothing', async () => {
+    const backend = new MemoryBackend();
+    await expect(
+      call(backend, 'create_rhythm', {
+        name: 'Backwards',
+        cadence: { type: 'weekly', days: [3] },
+        termStart: '2026-09-09',
+        termEnd: '2026-09-01',
+      })
+    ).rejects.toThrow(/termEnd/);
+    expect(await backend.listCollection('rhythms')).toHaveLength(0);
+    expect(await backend.listCollection('events')).toHaveLength(0);
+    expect(await audits(backend)).toHaveLength(0);
+  });
+});

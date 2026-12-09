@@ -1844,20 +1844,19 @@ function nthWeekdayUtc(year: number, month: number, weekday: number, nth: number
   return out;
 }
 
-/** Cadence dates strictly after `after` and strictly before `before`. */
-function cadenceDatesBetween(cadence: unknown, anchorDate: string, after: string, before: string): string[] {
+/** Every cadence date from `fromDate` to `toDate` inclusive, anchored to
+ *  `anchorDate` so a monthly cadence knows which weekday/day-of-month it means. */
+function cadenceDates(cadence: unknown, anchorDate: string, fromDate: string, toDate: string): string[] {
   const c = (cadence && typeof cadence === 'object' ? cadence : {}) as {
     type?: unknown;
     days?: unknown;
     monthlyType?: unknown;
   };
   const days = Array.isArray(c.days) ? c.days.filter((d): d is number => typeof d === 'number') : [];
-  const from = utcDay(after);
-  from.setUTCDate(from.getUTCDate() + 1);
-  const to = utcDay(before);
-  to.setUTCDate(to.getUTCDate() - 1);
+  const from = utcDay(fromDate);
+  const to = utcDay(toDate);
   if (to < from) return [];
-  const anchor = utcDay(DATE_PATTERN.test(anchorDate) ? anchorDate : after);
+  const anchor = utcDay(DATE_PATTERN.test(anchorDate) ? anchorDate : fromDate);
   const out: string[] = [];
 
   if (c.type !== 'monthly') {
@@ -1888,6 +1887,15 @@ function cadenceDatesBetween(cadence: unknown, anchorDate: string, after: string
     }
   }
   return out;
+}
+
+/** Cadence dates strictly after `after` and strictly before `before`. */
+function cadenceDatesBetween(cadence: unknown, anchorDate: string, after: string, before: string): string[] {
+  const from = utcDay(after);
+  from.setUTCDate(from.getUTCDate() + 1);
+  const to = utcDay(before);
+  to.setUTCDate(to.getUTCDate() - 1);
+  return cadenceDates(cadence, anchorDate, ymd(from), ymd(to));
 }
 
 const CreateGatheringInput = z.object({
@@ -2091,6 +2099,80 @@ const renumberRhythm: ToolDef = {
       changes: { renumbered },
     });
     return json({ ok: true, rhythmId: input.rhythmId, renumbered });
+  },
+};
+
+const CadenceInput = z.object({
+  type: z.enum(['weekly', 'monthly']),
+  days: z
+    .array(z.number().int().min(0).max(31))
+    .max(7)
+    .default([])
+    .describe("Weekly: weekday numbers (0=Sunday…6=Saturday). Monthly: ignored — the term start's day anchors it. Empty means the term start's weekday."),
+  monthlyType: z
+    .enum(['same-day', 'relative-day'])
+    .optional()
+    .describe("Monthly only: the same day of the month, or the same nth weekday as the term start."),
+});
+
+const CreateRhythmInput = z.object({
+  name: z.string().trim().min(1).max(128).describe('The Rhythm, e.g. "Singing".'),
+  cadence: CadenceInput,
+  location: z.string().trim().max(128).optional(),
+  roster: z.array(z.string().trim().min(1)).max(200).optional().describe('The standing roster (contact ids).'),
+  termStart: z.string().regex(DATE_PATTERN).describe('The term\'s first day (YYYY-MM-DD); also the cadence anchor.'),
+  termEnd: z.string().regex(DATE_PATTERN).describe('The term\'s last day (YYYY-MM-DD); occasions run through it.'),
+  createdById: z.string().trim().max(128).optional().describe('Firebase uid recorded as its creator; defaults to the acting server.'),
+});
+
+const createRhythm: ToolDef = {
+  name: 'create_rhythm',
+  title: 'Create a Rhythm',
+  description:
+    'Create a recurring gathering (a Rhythm) in the app\'s shape: name, weekly or monthly cadence, optional ' +
+    'location and standing roster, and its term. Generates the term\'s occasions as gatherings, so the ' +
+    'Rhythm is not empty in the calendar. Later weeks are added with create_gathering. ' +
+    'Writes an mcp_audit_logs entry.',
+  inputSchema: CreateRhythmInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = CreateRhythmInput.parse(args);
+    if (input.termEnd < input.termStart) {
+      throw new Error(`termEnd (${input.termEnd}) must be on or after termStart (${input.termStart}).`);
+    }
+
+    const now = new Date().toISOString();
+    const cadence: FirestoreData = { type: input.cadence.type, days: [...new Set(input.cadence.days)] };
+    if (input.cadence.monthlyType) cadence.monthlyType = input.cadence.monthlyType;
+    const rhythm: FirestoreData = {
+      name: input.name.trim(),
+      cadence,
+      roster: [...new Set(input.roster ?? [])],
+      termStart: input.termStart,
+      termEnd: input.termEnd,
+      createdAt: now,
+      createdById: input.createdById?.trim() || ctx.actor,
+    };
+    if (input.location?.trim()) rhythm.location = input.location.trim();
+
+    const rhythmId = await ctx.backend.addDoc('rhythms', rhythm);
+    const dates = cadenceDates(cadence, input.termStart, input.termStart, input.termEnd);
+    for (const [order, date] of dates.entries()) {
+      await ctx.backend.addDoc('events', { name: rhythm.name, date, order, rhythmId, createdAt: now });
+    }
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'create_rhythm',
+      action: 'create',
+      targetType: 'rhythm',
+      targetId: rhythmId,
+      summary:
+        `Created "${asString(rhythm.name)}" with ${dates.length} occasion(s)` +
+        (dates.length ? `, ${dates[0]} to ${dates[dates.length - 1]}` : ''),
+      changes: { ...rhythm, occurrenceCount: dates.length },
+    });
+
+    return json({ ok: true, rhythmId, rhythm: { id: rhythmId, ...asRecord(rhythm) }, occurrenceCount: dates.length });
   },
 };
 
@@ -2723,6 +2805,7 @@ export const TOOLS: readonly ToolDef[] = [
   listGatherings,
   getGathering,
   createGathering,
+  createRhythm,
   updateGathering,
   renumberRhythm,
   setGatheringAttendance,

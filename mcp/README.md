@@ -57,6 +57,7 @@ it. Each entry records the actor, tool, action, target and a short change summar
 | `list_gatherings` | read | Gatherings in a date range, by Rhythm or person; cancelled excluded by default |
 | `get_gathering` | read | One gathering with attendance and its resolved Rhythm |
 | `create_gathering` | write | Add a Rhythm occasion for a missing week (moves the term end when later, keeps the Rhythm's order in date order) or a one-off; audits |
+| `create_rhythm` | write | Create a recurring gathering (weekly/monthly cadence, roster, term) and generate its term's occasions; audits |
 | `update_gathering` | write | Change date, name or location, or call the week off / undo; audits |
 | `renumber_rhythm` | write | Put a Rhythm's occasion order numbers back in date order (only `order` changes); audits |
 | `set_gathering_attendance` | write | Mark people present or absent, or clear their mark; others keep theirs; stamps `lastSeen` only forward; audits |
