@@ -48,6 +48,7 @@ import { contactVisibilityConstraints } from '../lib/contactQueries';
 import { boardDocsQuery } from '../lib/data/board';
 import {
   allInteractionsQuery,
+  allPrayersQuery,
   allThreadsQuery,
   freezeReviewToBoard,
   moveContactCarer,
@@ -216,6 +217,15 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
           createdAt: `${day}T00:00:00.000Z`,
         });
       }
+
+      // A prayer the Community saints facts read this term (#2149).
+      await seedDoc(db, 'prayers/p-recover', {
+        contactId: 'c-mine',
+        date: '2026-09-20',
+        burden: 'Recover',
+        status: 'pending',
+        updatedAt: '2026-09-20T09:00:00.000Z',
+      });
 
       // Subcollections behind c-mine / c-theirs for the touches + threads reads.
       await seedDoc(db, 'contacts/c-mine/interactions/i-mine', {
@@ -716,6 +726,10 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     // (#2145); a Trainee may not list it.
     const threads = await assertSucceeds(getDocs(allThreadsQuery(db)));
     expect(threads.docs.map((d) => d.id)).toContain('t-nudge');
+    // The Community saints facts read the prayers the team carries (#2149):
+    // the same approved-user list the Prayer page makes.
+    const prayers = await assertSucceeds(getDocs(allPrayersQuery(db)));
+    expect(prayers.docs.map((d) => d.id)).toContain('p-recover');
     await expect(
       saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'Read John', howItWent: '' }, { uid: ADMIN, name: 'Admin' }),
     ).resolves.toBeUndefined();

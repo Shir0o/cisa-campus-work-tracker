@@ -12,7 +12,7 @@ import {
   type SectionInput,
 } from '../lib/semesterReviewSections';
 import en from '../locales/en.json';
-import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../types';
+import type { Contact, Gathering, Interaction, PrayerRecord, Rhythm, Stage } from '../types';
 
 const strings = en.semester_review as Record<string, string>;
 const t = (key: string) => strings[key.replace('semester_review.', '')] ?? key;
@@ -565,6 +565,157 @@ describe('the Church life section (#2147)', () => {
       '- 1 students on the list in no small group',
       '- 1 joined the church life this semester',
       '- Students in the church life: Avery Stone',
+      '',
+    ]);
+  });
+});
+
+describe('the Community saints section (#2149)', () => {
+  const prayer = (id: string, contactId: string, date: string, over: Partial<PrayerRecord> = {}): PrayerRecord =>
+    ({
+      id,
+      contactId,
+      date,
+      burden: `burden ${id}`,
+      status: 'pending',
+      updatedAt: date,
+      ...over,
+    }) as PrayerRecord;
+
+  const visit = (contactId: string, day: string, userId: string, id: string, groupId?: string): Interaction =>
+    ({ ...touch(contactId, day, userId, 'visit'), id, ...(groupId ? { groupId } : {}) }) as Interaction;
+
+  it("folds this term's visits to local saints into one row per moment, with who went", () => {
+    const facts = buildSectionFacts(
+      input({
+        interactions: [
+          visit('saint-c', '2026-09-12', 'u-ft', 'v1', 'g-v1'),
+          // One household visit: a student and a local saint, one moment.
+          visit('saint-c', '2026-10-03', 'u-tr1', 'v2', 'g-v2'),
+          visit('stu-a', '2026-10-03', 'u-tr1', 'v3', 'g-v2'),
+          // Someone outside the church life, and a visit from last term.
+          visit('friend-d', '2026-09-20', 'u-ft', 'v4'),
+          visit('saint-c', '2026-06-01', 'u-ft', 'v5'),
+        ],
+      }),
+    );
+    expect(facts.communityVisits).toEqual([
+      { id: 'g-v2', day: '2026-10-03', people: [{ id: 'saint-c', name: 'Casey Hollow' }], by: 'Rowan' },
+      { id: 'g-v1', day: '2026-09-12', people: [{ id: 'saint-c', name: 'Casey Hollow' }], by: 'Morgan' },
+    ]);
+  });
+
+  it('lists the local saints with no visit this term, and never a student or a contact', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('stu-a', { name: 'Avery Stone', isStudent: true, inChurchLife: true }),
+          contact('saint-c', { name: 'Casey Hollow', isStudent: false, inChurchLife: true }),
+          contact('saint-e', { name: 'Eden Cross', isStudent: false, inChurchLife: true }),
+          contact('friend-d', { name: 'Drew Pike', isStudent: false }),
+        ],
+        interactions: [visit('saint-c', '2026-09-12', 'u-ft', 'v1', 'g-v1')],
+      }),
+    );
+    expect(facts.saintsNotVisited).toEqual([{ id: 'saint-e', name: 'Eden Cross' }]);
+  });
+
+  it("brings this term's prayer burdens and answers for local saints, and nobody else's", () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('stu-a', { name: 'Avery Stone', isStudent: true, inChurchLife: true }),
+          contact('saint-c', { name: 'Casey Hollow', isStudent: false, inChurchLife: true }),
+          contact('saint-e', { name: 'Eden Cross', isStudent: false, inChurchLife: true }),
+          contact('friend-d', { name: 'Drew Pike', isStudent: false }),
+        ],
+        prayers: [
+          prayer('p1', 'saint-c', '2026-09-20', {
+            status: 'answered',
+            answeredAt: '2026-10-15T09:00:00.000Z',
+            answer: 'Healed',
+          }),
+          prayer('p2', 'saint-e', '2026-10-01'),
+          // A student, someone outside the church life, and two old burdens:
+          // one answered this term, one still unanswered.
+          prayer('p3', 'stu-a', '2026-09-21'),
+          prayer('p4', 'friend-d', '2026-09-21'),
+          prayer('p5', 'saint-c', '2026-03-01', {
+            burden: 'Old burden',
+            status: 'answered',
+            answeredAt: '2026-09-30T09:00:00.000Z',
+            answer: 'Provided',
+          }),
+          prayer('p6', 'saint-c', '2026-03-01', { burden: 'Old unanswered' }),
+        ],
+      }),
+    );
+    expect(facts.communityPrayers).toEqual([
+      {
+        id: 'p2',
+        contactId: 'saint-e',
+        name: 'Eden Cross',
+        burden: 'burden p2',
+        day: '2026-10-01',
+        raisedThisTerm: true,
+        answeredOn: null,
+        answeredThisTerm: false,
+        answer: '',
+      },
+      {
+        id: 'p1',
+        contactId: 'saint-c',
+        name: 'Casey Hollow',
+        burden: 'burden p1',
+        day: '2026-09-20',
+        raisedThisTerm: true,
+        answeredOn: '2026-10-15',
+        answeredThisTerm: true,
+        answer: 'Healed',
+      },
+      {
+        id: 'p5',
+        contactId: 'saint-c',
+        name: 'Casey Hollow',
+        burden: 'Old burden',
+        day: '2026-03-01',
+        raisedThisTerm: false,
+        answeredOn: '2026-09-30',
+        answeredThisTerm: true,
+        answer: 'Provided',
+      },
+    ]);
+  });
+
+  it('writes the visits, the saints not visited and the prayers into the Board page', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('saint-c', { name: 'Casey Hollow', isStudent: false, inChurchLife: true }),
+          contact('saint-e', { name: 'Eden Cross', isStudent: false, inChurchLife: true }),
+        ],
+        interactions: [visit('saint-c', '2026-09-12', 'u-ft', 'v1', 'g-v1')],
+        prayers: [
+          prayer('p1', 'saint-c', '2026-09-20', {
+            burden: 'Recover',
+            status: 'answered',
+            answeredAt: '2026-10-15T09:00:00.000Z',
+            answer: 'Healed',
+          }),
+        ],
+      }),
+    );
+    expect(sectionMarkdown('community', facts, undefined, t)).toEqual([
+      '## Community saints',
+      '',
+      '- 1 visits to 1 saints this semester',
+      '- by Morgan',
+      '- 1 saints not visited this semester',
+      '- Casey Hollow: 1 contacts (by Morgan)',
+      '- 1 prayer burdens for 1 saints this semester',
+      '- 1 answered this semester',
+      '- Casey Hollow: Recover (answered 2026-10-15)',
+      '  - Healed',
       '',
     ]);
   });

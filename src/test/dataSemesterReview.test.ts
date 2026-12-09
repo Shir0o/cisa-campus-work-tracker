@@ -82,7 +82,9 @@ describe('loadReviewData', () => {
           { id: 't1', data: { from: 'u1', kind: 'nudge', body: 'ask', at: '2026-09-01T10:00:00' }, path: 'contacts/c1/threads/t1' },
           { id: 't2', data: { from: 'u1', kind: 'comment', body: 'team', at: '2026-09-02T10:00:00', scope: 'team' }, path: 'contacts/c1/threads/t2' },
         ]),
-      );
+      )
+      // The prayers, read once for the Community saints facts (#2149).
+      .mockResolvedValueOnce(snap([{ id: 'p1', data: { contactId: 'c1', burden: 'Recover' } }]));
     const data = await loadReviewData(db);
     expect(data.contacts).toEqual([{ id: 'c1', name: 'A' }]);
     expect(data.interactions).toEqual([{ id: 'i1', type: 'call', contactId: 'c1' }]);
@@ -93,6 +95,7 @@ describe('loadReviewData', () => {
     // not a signal about a person, so it stays out (#2145).
     expect(data.threads).toHaveLength(1);
     expect(data.threads[0]).toMatchObject({ id: 't1', contactId: 'c1', kind: 'nudge', body: 'ask' });
+    expect(data.prayers).toEqual([{ id: 'p1', contactId: 'c1', burden: 'Recover' }]);
   });
 });
 
