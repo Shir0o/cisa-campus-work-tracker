@@ -1110,3 +1110,55 @@ describe('Club Rush report (#2144)', () => {
     expect(within(block).getAllByRole('listitem')).toHaveLength(2);
   });
 });
+
+/**
+ * #2147: the Church life facts — each small group's Fridays and each listed
+ * student's share of them, who is in no group, and who joined the church life
+ * this term. A service is a note, not a row of numbers.
+ */
+describe('Church life small groups (#2147)', () => {
+  const FRIDAY_1 = at(4);
+  const FRIDAY_2 = at(11);
+
+  beforeEach(() => {
+    for (const key of Object.keys(sectionStore)) delete sectionStore[key];
+    reviewDataset = {
+      ...baseDataset,
+      contacts: [
+        ...baseDataset.contacts.map((c) =>
+          c.id === 's3' ? { ...c, inChurchLife: true, kindSetAt: `${at(20)}T09:00:00` } : c,
+        ),
+        { id: 's4', name: 'Nina Booth', stage: 'Regular', tags: [baseTag], isStudent: true },
+      ],
+      gatherings: [
+        ...baseDataset.gatherings,
+        { id: 'sg1', name: 'Friday Small Group A', date: FRIDAY_1, attendance: { present: ['s1', 's3'], absent: [] } },
+        { id: 'sg2', name: 'Friday Small Group A', date: FRIDAY_2, attendance: { present: ['s1'], absent: [] } },
+        { id: 'svc', name: "Lord's Day Service", date: FRIDAY_1, attendance: { present: ['s2'], absent: [] } },
+      ],
+    } as ReviewDataset;
+  });
+  afterEach(() => {
+    reviewDataset = baseDataset;
+  });
+
+  it("counts each student's Fridays in their group, and names who is in none", async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Church life');
+    const facts = screen.getByTestId('semester-facts-churchLife');
+    const group = await within(facts).findByTestId('semester-small-group');
+    expect(group).toHaveTextContent('Friday Small Group A: 2 Fridays · 2 students');
+    expect(group).toHaveTextContent('Sam Rivera: 2 of 2');
+    expect(group).toHaveTextContent('Ola Penn: 1 of 2');
+    // The service is not one of the numbers.
+    expect(within(facts).queryByText(/Lord's Day Service/)).toBeNull();
+    expect(within(facts).getByText('1 students on the list in no small group')).toBeInTheDocument();
+    expect(within(facts).getByText('1 joined the church life this semester')).toBeInTheDocument();
+
+    // Each count opens the people behind it.
+    fireEvent.click(within(facts).getByRole('button', { name: '1 students on the list in no small group' }));
+    expect(await screen.findByTestId('semester-detail')).toHaveTextContent('Nina Booth');
+  });
+});

@@ -6,7 +6,7 @@ import { saveReviewSection } from '../../lib/data/semesterReview';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
 import { insightSentence } from '../../lib/semesterReviewInsights';
-import type { Insight, MeetingArea, OneOffSection, SectionFacts, SectionKey, TodoRow } from '../../lib/semesterReviewSections';
+import type { Insight, OneOffSection, SectionFacts, SectionKey, TodoRow } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import SectionNotesEditor from './SectionNotesEditor';
@@ -80,26 +80,6 @@ export default function ReviewSection({
     new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const rowButton =
     'w-full text-left rounded-[12px] px-3 py-2 text-sm text-on-surface hover:bg-on-surface/[0.06] transition-colors';
-
-  const meetingRows = (area: MeetingArea) => {
-    const list = facts.meetings.filter((m) => m.area === area);
-    if (!list.length) return <p className="text-sm text-on-surface-variant px-3">{t('semester_review.no_meetings')}</p>;
-    return list.map((m) => (
-      <button
-        key={m.name}
-        type="button"
-        className={rowButton}
-        onClick={() => onShow({ kind: 'meetings', title: m.name, subtitle: termLabel(term), meetings: m.meetings })}
-      >
-        {fill(t('semester_review.meeting_line'), {
-          name: m.name,
-          n: m.meetings.length,
-          people: m.attendees,
-          avg: m.averagePerMeeting ?? 0,
-        })}
-      </button>
-    ));
-  };
 
   // Each regular campus event, with what its numbers add up to (#2143): a
   // Rhythm the term held with no attendance is a gap to flag, never zeros.
@@ -415,9 +395,78 @@ export default function ReviewSection({
       </>
     );
   } else if (sectionKey === 'churchLife') {
+    // The small groups' Fridays and each listed student's share of them, then
+    // who is in no group and who joined the church life this term (#2147).
+    // Services, prophesying and prayer meetings are the section's notes.
     known = (
       <>
-        {meetingRows('churchLife')}
+        <p className="px-3 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+          {t('semester_review.small_groups_heading')}
+        </p>
+        {facts.smallGroups.length ? (
+          facts.smallGroups.map((group) => (
+            <div key={group.name} className="py-0.5" data-testid="semester-small-group">
+              <button
+                type="button"
+                className={rowButton}
+                onClick={() =>
+                  onShow({ kind: 'meetings', title: group.name, subtitle: termLabel(term), meetings: group.meetings })
+                }
+              >
+                {fill(t('semester_review.small_group_line'), {
+                  name: group.name,
+                  n: group.meetings.length,
+                  students: group.students.length,
+                })}
+              </button>
+              {group.students.length > 0 && (
+                <ul className="space-y-0.5 px-3 text-xs text-on-surface-variant">
+                  {group.students.map((student) => (
+                    <li key={student.id}>
+                      {fill(t('semester_review.small_group_student_line'), {
+                        name: student.name,
+                        came: student.came,
+                        of: student.of,
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))
+        ) : (
+          <p className="px-3 text-sm text-on-surface-variant">{t('semester_review.no_small_groups')}</p>
+        )}
+        {facts.smallGroups.length > 0 && (
+          <button
+            type="button"
+            className={rowButton}
+            onClick={() =>
+              onShow({
+                kind: 'people',
+                title: t('semester_review.church_no_group'),
+                subtitle: termLabel(term),
+                people: facts.studentsInNoGroup,
+              })
+            }
+          >
+            {fill(t('semester_review.church_no_group'), { n: facts.studentsInNoGroup.length })}
+          </button>
+        )}
+        <button
+          type="button"
+          className={rowButton}
+          onClick={() =>
+            onShow({
+              kind: 'people',
+              title: t('semester_review.church_joined'),
+              subtitle: termLabel(term),
+              people: facts.churchLifeJoins,
+            })
+          }
+        >
+          {fill(t('semester_review.church_joined'), { n: facts.churchLifeJoins.length })}
+        </button>
         {oneOffRows('churchLife')}
         <button
           type="button"
