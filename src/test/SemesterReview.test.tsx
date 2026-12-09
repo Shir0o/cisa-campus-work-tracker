@@ -1310,6 +1310,98 @@ describe('pinned chips: order, full text, and where they landed (#2177)', () => 
 });
 
 /**
+ * #2183: the pins strip named a pin by looking it up in the section's cards,
+ * which are capped at three. A pin saved while it led its section has to keep
+ * reading there once the term's numbers push it to fourth — otherwise the team
+ * can neither see nor unpin what the frozen page still prints.
+ *
+ * Four campus Rhythms move by different amounts, so the section holds four
+ * trend insights and only its three strongest become cards; the slowest one is
+ * the pin that slipped.
+ */
+function fourTrendDataset() {
+  const students = ['s1', 's2', 's3', 's5', 's6', 's7'];
+  const early = [at(30), at(37)];
+  const midIndex = Math.floor(
+    (Date.parse(`${baseWindow.end}T00:00:00Z`) - Date.parse(`${baseWindow.start}T00:00:00Z`)) / 2 / 86400000,
+  );
+  const late = [at(midIndex + 15), at(midIndex + 22)];
+  // Eight at each early meeting; the late ones thin out by a different amount,
+  // so the four trends rank in a known order.
+  const full = [...students, 'e1', 'e2'];
+  const rhythms = [
+    { id: 'r-table', name: 'Gospel Table', late: ['s1', 's3'] },
+    { id: 'r-night', name: 'Gospel Night', late: ['s1', 's2', 's3', 's5'] },
+    { id: 'r-walk', name: 'Gospel Walk', late: ['s1', 's2', 's3', 's5', 's6'] },
+    { id: 'r-study', name: 'Gospel Study', late: ['s1', 's2', 's3', 's5', 's6', 's7', 'e1'] },
+  ];
+  const nameOf: Record<string, string> = {
+    s1: 'Sam Rivera',
+    s2: 'Tia Moss',
+    s3: 'Ola Penn',
+    s5: 'Rae Knox',
+    s6: 'Ivy Lane',
+    s7: 'Jon Pace',
+  };
+  return {
+    contacts: [
+      ...students.map((id) => ({ id, name: nameOf[id], stage: 'Regular', tags: [baseTag], isStudent: true, metVia: 'Outreach' })),
+      { id: 'p4', name: 'Uma Reyes', stage: '', tags: [], isStudent: false },
+    ],
+    interactions: students.flatMap((id, n) =>
+      early.map((day, k) => ({ id: `r-${id}-${k}`, contactId: id, dateTime: `${day}T10:00:0${n}`, type: 'meeting', userId: 'u-kevin' })),
+    ),
+    gatherings: rhythms.flatMap((rhythm) => [
+      { id: `${rhythm.id}-1`, name: rhythm.name, date: early[0], rhythmId: rhythm.id, attendance: { present: full, absent: [] } },
+      { id: `${rhythm.id}-2`, name: rhythm.name, date: early[1], rhythmId: rhythm.id, attendance: { present: full, absent: [] } },
+      { id: `${rhythm.id}-3`, name: rhythm.name, date: late[0], rhythmId: rhythm.id, attendance: { present: rhythm.late, absent: [] } },
+      { id: `${rhythm.id}-4`, name: rhythm.name, date: late[1], rhythmId: rhythm.id, attendance: { present: rhythm.late, absent: [] } },
+    ]),
+    rhythms: rhythms.map((rhythm) => ({
+      id: rhythm.id,
+      name: rhythm.name,
+      cadence: { type: 'weekly', days: [2] },
+      location: 'Library',
+      roster: [],
+    })),
+    stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
+  };
+}
+
+describe('a pin that slips out of its section\'s top three (#2183)', () => {
+  const SLIPPED_ID = 'trend:campus:Gospel Study';
+  const SLIPPED = 'Gospel Study attendance fell from 8 to 7 after midterms.';
+
+  beforeEach(() => {
+    for (const key of Object.keys(sectionStore)) delete sectionStore[key];
+    reviewDataset = fourTrendDataset();
+    saveReviewSection.mockClear();
+  });
+  afterEach(() => {
+    reviewDataset = baseDataset;
+  });
+
+  it('keeps its chip, with an Unpin, above the notes', async () => {
+    sectionStore[nowKey] = { campus: { notes: 'Singing grew', pins: [SLIPPED_ID] } };
+    renderPage();
+    openSection('Campus');
+
+    // The cards stay the section's three strongest; the pin has slipped to
+    // fourth, so it is no longer one of them.
+    const cards = await screen.findByTestId('semester-insights-campus');
+    expect(within(cards).queryByTestId(`semester-insight-${SLIPPED_ID}`)).toBeNull();
+    expect(within(cards).getAllByTestId(/^semester-insight-/)).toHaveLength(3);
+
+    // The chip still reads the pin, so the team can see and unpin it.
+    const chips = await screen.findByTestId('semester-pins-campus');
+    expect(chips).toHaveTextContent(SLIPPED);
+    fireEvent.click(within(chips).getByRole('button', { name: `Unpin: ${SLIPPED}` }));
+    await waitFor(() => expect(saveReviewSection).toHaveBeenCalledTimes(1));
+    expect(saveReviewSection.mock.calls[0][3]).toEqual({ notes: 'Singing grew', pins: [] });
+  });
+});
+
+/**
  * #2144: each Club Rush day's table, in the Campus facts. The seed enters the
  * sign-ups on the day (the creation day is the link) and tags them Club Rush;
  * one entered the next day still belongs to that table (#2170).

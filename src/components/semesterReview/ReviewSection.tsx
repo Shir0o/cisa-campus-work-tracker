@@ -52,6 +52,7 @@ export default function ReviewSection({
   notes,
   pins,
   insights,
+  pinnable,
   lastNotes,
   by,
   onShow,
@@ -71,6 +72,9 @@ export default function ReviewSection({
   pins: readonly string[];
   /** The insights this section's numbers hold, strongest first. */
   insights: readonly Insight[];
+  /** Every insight the section holds, uncapped, so a pin keeps its chip after
+   *  it slips out of the cards' top three (#2183). */
+  pinnable: readonly Insight[];
   lastNotes: string | undefined;
   by: By;
   onShow: (detail: ReviewDetailContent) => void;
@@ -93,9 +97,11 @@ export default function ReviewSection({
   // The Coordination timeline folds after ten rows until the team asks (#2175).
   const [showAllOneOffs, setShowAllOneOffs] = React.useState(false);
   // The chips read in the order the team pinned them, not the cards' ranking,
-  // so the strip and the frozen page say the same thing (#2177).
+  // so the strip and the frozen page say the same thing (#2177). They resolve
+  // against the section's whole list, so a pin outlives its place in the top
+  // three (#2183).
   const pinned = pins
-    .map((id) => insights.find((insight) => insight.id === id))
+    .map((id) => pinnable.find((insight) => insight.id === id))
     .filter((insight): insight is Insight => Boolean(insight));
 
   const dayLabel = (day: string) =>

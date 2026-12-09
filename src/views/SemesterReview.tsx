@@ -621,6 +621,7 @@ export default function SemesterReview() {
         notes={sectionNotes[key]?.notes}
         pins={sectionNotes[key]?.pins ?? []}
         insights={insights.filter((insight) => insight.section === key)}
+        pinnable={everyInsight.filter((insight) => insight.section === key)}
         lastNotes={sections[lastTermKey]?.[key]?.notes}
         by={by}
         onShow={showDetail}
