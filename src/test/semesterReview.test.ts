@@ -368,6 +368,8 @@ describe('buildSemesterReview — the YP pane', () => {
     expect(burdenSectionOf({ year: 'Sophomore', isStudent: false })).toBe('students');
     expect(burdenSectionOf({ year: 'Sophomore', isStudent: true })).toBe('students');
     expect(burdenSectionOf({})).toBe('students');
+    // A person a Full-timer put on the YP list by hand is a young person too.
+    expect(burdenSectionOf({}, true)).toBe('yp');
   });
 
   it('lists a high-school person under YP, not College students, whatever isStudent says', () => {
@@ -427,6 +429,31 @@ describe('buildSemesterReview — the YP pane', () => {
     const review = buildSemesterReview(input({ contacts, fullTimers: new Set(['u-kevin', 'u-tony']) }));
     expect(review.ypGroups.flatMap((g) => g.rows.map((r) => r.id))).toEqual(['y1']);
     expect(review.servedByOthers).toEqual([]);
+  });
+
+  it('lists a person a Full-timer added by hand under YP, whatever their year says (#2215)', () => {
+    const contacts = [
+      contact('y1', { name: 'Yara', tags: ['Fall 2026'], year: 'High school senior' }),
+      // A young person whose school year was never recorded.
+      contact('y2', { name: 'Yuri', isStudent: true }),
+      // A college student the team put on the YP list by hand.
+      contact('y3', { name: 'Yves', year: 'Sophomore' }),
+    ];
+    const review = buildSemesterReview(input({ contacts, manual: { added: [], removed: [], ypAdded: ['y2', 'y3'] } }));
+    expect(review.ypGroups.map((g) => [g.grade, g.rows.map((r) => r.id)])).toEqual([
+      ['seniors', ['y1']],
+      ['ungraded', ['y2', 'y3']],
+    ]);
+    // Neither hand-added person is counted under the students.
+    expect(review.groups.flatMap((g) => g.rows.map((r) => r.id))).toEqual([]);
+    expect(review.ypGroups.flatMap((g) => g.rows).filter((r) => r.addedByHand).map((r) => r.id)).toEqual(['y2', 'y3']);
+  });
+
+  it('takes a hand-added young person off the list by hand (#2215)', () => {
+    const contacts = [contact('y2', { year: 'High school senior' })];
+    const review = buildSemesterReview(input({ contacts, manual: { added: [], removed: ['y2'], ypAdded: ['y2'] } }));
+    expect(review.ypGroups).toEqual([]);
+    expect(review.removed.map((r) => r.id)).toEqual(['y2']);
   });
 });
 

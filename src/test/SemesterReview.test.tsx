@@ -307,7 +307,7 @@ vi.mock('../lib/data/semesterReview', () => ({
     return () => {};
   }),
   subscribeReviewList: vi.fn((_db, _termId, cb) => {
-    cb({ added: [], removed: [] });
+    cb({ added: [], removed: [], ypAdded: [] });
     return () => {};
   }),
   subscribeReviewSections: vi.fn((_db, termKey: string, cb) => {
@@ -581,13 +581,27 @@ describe('Semester review page', () => {
     fireEvent.change(within(pane).getByLabelText('Search people by name'), { target: { value: 'Nadia' } });
     fireEvent.click(within(within(pane).getByTestId('semester-add-yp')).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(1));
-    expect(saveReviewList.mock.calls[0][2]).toEqual({ added: ['y5'], removed: [] });
+    expect(saveReviewList.mock.calls[0][2]).toEqual({ added: [], removed: [], ypAdded: ['y5'] });
 
     const yara = within(pane).getAllByTestId('semester-student').find((card) => card.textContent?.includes('Yara Senior'))!;
     fireEvent.click(within(yara).getByRole('button', { name: /Take off the list/ }));
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Take off the list' })).getByRole('button', { name: 'Take off' }));
     await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(2));
-    expect(saveReviewList.mock.calls[1][2]).toEqual({ added: [], removed: ['y1'] });
+    expect(saveReviewList.mock.calls[1][2]).toEqual({ added: [], removed: ['y1'], ypAdded: [] });
+  });
+
+  it('finds anyone in People when a Full-timer adds a YP by hand (#2215)', async () => {
+    renderPage();
+    openSection('YP');
+    const pane = await screen.findByTestId('semester-pane-yp');
+
+    fireEvent.click(within(pane).getByRole('button', { name: 'Add YP' }));
+    // Sam Rivera has no school year: the picker still finds them.
+    fireEvent.change(within(pane).getByLabelText('Search people by name'), { target: { value: 'Sam' } });
+    fireEvent.click(within(within(pane).getByTestId('semester-add-yp')).getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(1));
+    expect(saveReviewList.mock.calls[0][2]).toEqual({ added: [], removed: [], ypAdded: ['s1'] });
   });
 
   it('leaves a high-schooler out of College students (#2146)', async () => {
@@ -828,7 +842,7 @@ describe('Semester review page', () => {
     fireEvent.change(screen.getByLabelText('Search people by name'), { target: { value: 'uma' } });
     fireEvent.click(within(screen.getByTestId('semester-add-student')).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(1));
-    expect(saveReviewList.mock.calls[0][2]).toEqual({ added: ['p4'], removed: [] });
+    expect(saveReviewList.mock.calls[0][2]).toEqual({ added: ['p4'], removed: [], ypAdded: [] });
 
     const sam = await findStudent('Sam Rivera');
     fireEvent.click(within(sam).getByRole('button', { name: /Take off the list/ }));
@@ -837,7 +851,7 @@ describe('Semester review page', () => {
     expect(dialog).toHaveTextContent('Their saved notes stay');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Take off' }));
     await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(2));
-    expect(saveReviewList.mock.calls[1][2]).toEqual({ added: [], removed: ['s1'] });
+    expect(saveReviewList.mock.calls[1][2]).toEqual({ added: [], removed: ['s1'], ypAdded: [] });
   });
 
   it('shows who a number counts, under who serves them, with how it compares', async () => {

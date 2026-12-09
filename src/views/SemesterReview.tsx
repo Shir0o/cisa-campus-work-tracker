@@ -233,12 +233,12 @@ export default function SemesterReview() {
         db,
         id,
         (list) => setListFor({ termId: id, list }),
-        () => setListFor({ termId: id, list: { added: [], removed: [] } }),
+        () => setListFor({ termId: id, list: { added: [], removed: [], ypAdded: [] } }),
       ),
     [id],
   );
   const list = useMemo(
-    () => (listFor?.termId === id ? listFor.list : { added: [], removed: [] }),
+    () => (listFor?.termId === id ? listFor.list : { added: [], removed: [], ypAdded: [] }),
     [listFor, id],
   );
 
@@ -368,14 +368,28 @@ export default function SemesterReview() {
     changeList({
       added: [...list.added.filter((x) => x !== contactId), contactId],
       removed: list.removed.filter((x) => x !== contactId),
+      // Adding them as a student takes them back out of the YP list.
+      ypAdded: list.ypAdded.filter((x) => x !== contactId),
+    });
+  const addYp = (contactId: string) =>
+    changeList({
+      added: list.added.filter((x) => x !== contactId),
+      removed: list.removed.filter((x) => x !== contactId),
+      ypAdded: [...list.ypAdded.filter((x) => x !== contactId), contactId],
     });
   const removeStudent = (contactId: string) =>
     changeList({
       added: list.added.filter((x) => x !== contactId),
       removed: [...list.removed.filter((x) => x !== contactId), contactId],
+      // `ypAdded` stays, so Put back returns a hand-added young person to YP.
+      ypAdded: list.ypAdded,
     });
   const putBack = (contactId: string) =>
-    changeList({ added: list.added, removed: list.removed.filter((x) => x !== contactId) });
+    changeList({
+      added: list.added,
+      removed: list.removed.filter((x) => x !== contactId),
+      ypAdded: list.ypAdded,
+    });
 
   const moveStudent = async (contactId: string, targetUid: string) => {
     if (!by) throw new Error('No signed-in Full-timer');
@@ -398,6 +412,13 @@ export default function SemesterReview() {
   const listedIds = useMemo(
     () => new Set(review?.groups.flatMap((g) => g.rows.map((r) => r.id)) ?? []),
     [review],
+  );
+
+  // Everyone in People the Students picker may add: not a young person by
+  // `year`, and not on the YP list by hand (#2215).
+  const studentsPicker = useMemo(
+    () => (data?.contacts ?? []).filter((c) => !ypGradeOf(c) && !list.ypAdded.includes(c.id)),
+    [data, list],
   );
 
   // The numbers the doc's other sections are about, from the same review data.
@@ -431,8 +452,9 @@ export default function SemesterReview() {
   );
 
   const burdensOf = useCallback(
-    (written: Record<string, ReviewNote> | undefined): BurdenRow[] =>
-      Object.entries(written ?? {}).flatMap(([id, note]) => {
+    (written: Record<string, ReviewNote> | undefined): BurdenRow[] => {
+      const onYpList = new Set(review?.ypGroups.flatMap((group) => group.rows.map((row) => row.id)) ?? []);
+      return Object.entries(written ?? {}).flatMap(([id, note]) => {
         const burden = note.burden?.trim();
         if (!burden) return [];
         const contact = data?.contacts.find((c) => c.id === id);
@@ -440,12 +462,13 @@ export default function SemesterReview() {
           {
             id,
             name: contact?.name ?? id,
-            section: contact ? burdenSectionOf(contact) : 'students',
+            section: contact ? burdenSectionOf(contact, onYpList.has(id)) : 'students',
             burden,
           },
         ];
-      }),
-    [data],
+      });
+    },
+    [data, review],
   );
 
   // The gospel-partner pairings, live, so the Trainees facts read the same
@@ -926,7 +949,7 @@ export default function SemesterReview() {
       )}
       {adding && !presenting && (
         <AddStudent
-          contacts={(data?.contacts ?? []).filter((c) => !ypGradeOf(c))}
+          contacts={studentsPicker}
           listed={listedIds}
           onAdd={addStudent}
           onClose={() => setAdding(false)}
@@ -966,8 +989,11 @@ export default function SemesterReview() {
     () => new Set(review?.ypGroups.flatMap((group) => group.rows.map((row) => row.id)) ?? []),
     [review],
   );
+  // Everyone in People who is not on the YP list yet, so a Full-timer can put a
+  // young person on it by hand even when their school year was never recorded
+  // (#2215).
   const ypCandidates = useMemo(
-    () => (data?.contacts ?? []).filter((contact) => ypGradeOf(contact) !== null && !ypListed.has(contact.id)),
+    () => (data?.contacts ?? []).filter((contact) => !ypListed.has(contact.id)),
     [data, ypListed],
   );
 
@@ -1001,7 +1027,7 @@ export default function SemesterReview() {
           listed={ypListed}
           testId="semester-add-yp"
           onAdd={(contactId) => {
-            addStudent(contactId);
+            addYp(contactId);
             setAddingYp(false);
           }}
           onClose={() => setAddingYp(false)}
