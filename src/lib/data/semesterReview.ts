@@ -8,6 +8,8 @@
 import {
   collection,
   collectionGroup,
+  deleteDoc,
+  deleteField,
   doc,
   getDocs,
   onSnapshot,
@@ -330,4 +332,103 @@ export async function saveReviewSection(
     updatedBy: by.uid,
     ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
   });
+}
+
+/** The most a meeting's notes may hold. Gemini's notes for a long meeting run
+ *  past a section's box, so this matches the Board page's `md` ceiling, which
+ *  the rules allow the same. */
+export const MEETING_NOTES_MAX = 100000;
+export const MEETING_TITLE_MAX = 200;
+export const MEETING_SOURCE_MAX = 2000;
+
+/** One meeting's notes for a term (Google Meet / Gemini, pasted or written):
+ *  what the "Meeting notes" rail group lists. */
+export interface ReviewMeeting {
+  id: string;
+  title: string;
+  /** yyyy-MM-dd. */
+  date: string;
+  notes: string;
+  /** Where the notes came from, e.g. the Google Doc; empty when none. */
+  sourceUrl: string;
+}
+
+/** A term's meetings, oldest first. `date` is a required field of every meeting
+ *  the rules accept, so ordering on it drops none. */
+export function reviewMeetingsQuery(database: Firestore, termId: string) {
+  return query(collection(database, 'semester_reviews', termId, 'meetings'), orderBy('date', 'asc'));
+}
+
+/** The term's meetings, live. */
+export function subscribeReviewMeetings(
+  database: Firestore,
+  termId: string,
+  cb: (meetings: ReviewMeeting[]) => void,
+  onError?: (e: unknown) => void,
+): () => void {
+  return onSnapshot(
+    reviewMeetingsQuery(database, termId),
+    (snap) => {
+      cb(
+        snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            title: String(data.title ?? ''),
+            date: String(data.date ?? ''),
+            notes: String(data.notes ?? ''),
+            sourceUrl: String(data.sourceUrl ?? ''),
+          };
+        }),
+      );
+    },
+    (e) => (onError ? onError(e) : console.error('semester review meetings subscription error', e)),
+  );
+}
+
+/** Adds an empty meeting and returns its id. */
+export async function createReviewMeeting(
+  database: Firestore,
+  termId: string,
+  meeting: { title: string; date: string },
+  by: { uid: string; name?: string | null },
+): Promise<string> {
+  const ref = doc(collection(database, 'semester_reviews', termId, 'meetings'));
+  await setDoc(ref, {
+    title: meeting.title.slice(0, MEETING_TITLE_MAX),
+    date: meeting.date,
+    notes: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    updatedBy: by.uid,
+    ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
+  });
+  return ref.id;
+}
+
+/** Changes only the fields given, so the title, the date, the link and the
+ *  notes each save on their own without carrying the others' stale values. An
+ *  empty `sourceUrl` removes the link. */
+export async function saveReviewMeeting(
+  database: Firestore,
+  termId: string,
+  meetingId: string,
+  patch: Partial<Pick<ReviewMeeting, 'title' | 'date' | 'notes' | 'sourceUrl'>>,
+  by: { uid: string; name?: string | null },
+): Promise<void> {
+  await updateDoc(doc(database, 'semester_reviews', termId, 'meetings', meetingId), {
+    ...(patch.title !== undefined ? { title: patch.title.slice(0, MEETING_TITLE_MAX) } : {}),
+    ...(patch.date !== undefined ? { date: patch.date } : {}),
+    ...(patch.notes !== undefined ? { notes: patch.notes.slice(0, MEETING_NOTES_MAX) } : {}),
+    ...(patch.sourceUrl !== undefined
+      ? { sourceUrl: patch.sourceUrl ? patch.sourceUrl.slice(0, MEETING_SOURCE_MAX) : deleteField() }
+      : {}),
+    updatedAt: serverTimestamp(),
+    updatedBy: by.uid,
+    ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
+  });
+}
+
+export async function deleteReviewMeeting(database: Firestore, termId: string, meetingId: string): Promise<void> {
+  await deleteDoc(doc(database, 'semester_reviews', termId, 'meetings', meetingId));
 }

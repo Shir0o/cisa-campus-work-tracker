@@ -1216,6 +1216,33 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // The term's meeting notes (Google Meet / Gemini, pasted or written): one doc
+    // per meeting at semester_reviews/{termId}/meetings/{meetingId}, shown in the
+    // review's "Meeting notes" rail group. Full-timers only, like the sections.
+    // `notes` may hold what a Board page's `md` may, since the notes of a long
+    // meeting run past a section's box. `createdAt` is stamped on creation and
+    // never moves.
+    match /semester_reviews/{termId}/meetings/{meetingId} {
+      function isValidReviewMeeting(data) {
+        return data.keys().hasOnly(['title', 'date', 'notes', 'sourceUrl', 'createdAt', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+               data.keys().hasAll(['title', 'date', 'notes', 'createdAt', 'updatedAt', 'updatedBy']) &&
+               data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+               data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+               data.notes is string && data.notes.size() <= 100000 &&
+               (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 2000)) &&
+               data.updatedAt == request.time &&
+               data.updatedBy == request.auth.uid &&
+               (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
+      }
+
+      allow get, list: if isAdmin();
+      allow create: if isValidId(termId) && isValidId(meetingId) && isAdmin() &&
+                      isValidReviewMeeting(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(termId) && isValidId(meetingId) && isAdmin() &&
+                      isValidReviewMeeting(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin();
+    }
+
     // 14. The Board — dated Markdown pages (one running doc per gathering)
     match /board_docs/{docId} {
       function isValidBoardDoc(data) {
