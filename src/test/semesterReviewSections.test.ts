@@ -454,6 +454,14 @@ describe('one-off calendar events (#2141)', () => {
     expect(oneOffSection('Newsletter')).toBe('misc');
   });
 
+  it('files tabling and a standalone gospel title under Campus, but not Gospel inside another title', () => {
+    expect(oneOffSection('Welcome Week Tabling')).toBe('campus');
+    expect(oneOffSection('Gospel')).toBe('campus');
+    expect(oneOffSection('Church Gospel')).toBe('campus');
+    expect(oneOffSection('[Church life] Gospel')).toBe('churchLife');
+    expect(oneOffSection('Gospel choir rehearsal')).toBe('misc');
+  });
+
   it("keeps this term's one-offs only, in day order, each in its section and without its tag", () => {
     const facts = buildSectionFacts(
       input({

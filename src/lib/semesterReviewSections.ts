@@ -103,7 +103,8 @@ function oneOffTitle(title: string): string {
 /** Titles the team uses without a tag, which still name the campus: it runs
  *  these events, so an untagged one is a campus one-off rather than
  *  Miscellaneous. A tag stays the override (#2172). */
-const ONE_OFF_CAMPUS_TITLE = /\b(?:club\s*rush|bfa|college\s+conference)\b/i;
+const ONE_OFF_CAMPUS_TITLE =
+  /\b(?:club\s*rush|bfa|college\s+conference|tabling)\b|^\s*(?:church\s+)?gospel\s*$/i;
 
 /** The section a one-off belongs in: its title's tag first, then a known
  *  untagged campus title; anything else is Miscellaneous. */

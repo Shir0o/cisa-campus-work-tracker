@@ -372,7 +372,16 @@ export default function SemesterReview() {
   // The burdens the team writes for a term are carried by the next term's
   // review, so they are read back here as facts rather than as notes.
   const { rawEvents: calendarEvents } = useCalendarSync();
-  const oneOffs = useMemo(() => calOneOffs(calendarEvents), [calendarEvents]);
+  // Recurring calendar events that are not Rhythms are expanded over this and
+  // last term, the two the sections read.
+  const oneOffs = useMemo(
+    () =>
+      calOneOffs(calendarEvents, data?.rhythms.map((r) => r.name) ?? [], {
+        from: new Date(`${termWindow(lastTerm).start}T00:00:00`),
+        to: new Date(`${termWindow(term).end}T23:59:59`),
+      }),
+    [calendarEvents, data, lastTerm, term],
+  );
 
   // The to-dos still open, live: ticking one writes it completed and the
   // subscription drops it from Coordination (#2142).
