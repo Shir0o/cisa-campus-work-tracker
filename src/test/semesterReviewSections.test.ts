@@ -309,7 +309,7 @@ describe('the Campus section (#2143)', () => {
             createdAt: { toDate: () => new Date('2026-09-10T17:00:00Z') } as unknown as string,
             createdBy: 'u-tr1',
           }),
-          // Entered the next day, so it belongs to no table.
+          // Entered the next day, inside the table's grace window.
           contact('rush-4', { name: 'Sid Mohr', tags: ['Club Rush'], createdAt: '2026-08-28T09:00:00' }),
           // On the day, but never tagged Club Rush.
           contact('stu-b', { name: 'Blake Fern', isStudent: true, createdAt: '2026-08-27T17:00:00' }),
@@ -330,7 +330,7 @@ describe('the Campus section (#2143)', () => {
 
     expect(facts.clubRush.map((r) => r.day)).toEqual(['2026-08-27', '2026-09-10']);
     const [first, second] = facts.clubRush;
-    expect(first.signedUp.map((p) => p.id)).toEqual(['rush-1', 'rush-2']);
+    expect(first.signedUp.map((p) => p.id)).toEqual(['rush-1', 'rush-2', 'rush-4']);
     // Nora was called again and came to a study; Omar was never reached again.
     expect(first.second.map((p) => p.id)).toEqual(['rush-1']);
     expect(first.came.map((p) => p.id)).toEqual(['rush-1']);
@@ -344,13 +344,47 @@ describe('the Campus section (#2143)', () => {
     expect(facts.meetings.map((m) => m.name)).toEqual(['Bible Study']);
     // The frozen page carries the same line.
     expect(sectionMarkdown('campus', facts, undefined, t)).toContain(
-      '- Club Rush · 2026-08-27 · 2 signed up, 1 contacted again, 1 came to an event · table: Kevin, Quinn',
+      '- Club Rush · 2026-08-27 · 3 signed up, 1 contacted again, 1 came to an event · table: Kevin, Quinn',
     );
   });
 
   it('has no Club Rush days when the term held none', () => {
     const facts = buildSectionFacts(input());
     expect(facts.clubRush).toEqual([]);
+  });
+
+  it('reads an untagged "Club Rush @ SAC" one-off as the table, and the next days\' sign-ups as its own (#2170)', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('rush-1', { name: 'Nora Vale', tags: ['Club Rush'], createdAt: '2026-09-29T16:00:00' }),
+          // Entered the day after the last table, which is still its sign-up.
+          contact('rush-2', { name: 'Omar Pike', tags: ['club-rush'], createdAt: '2026-10-01T09:00:00' }),
+          // Too late for any table's grace window.
+          contact('rush-3', { name: 'Pia Lane', tags: ['Club Rush'], createdAt: '2026-10-05T09:00:00' }),
+        ],
+        oneOffs: [
+          { id: 'rush-sac-1', title: 'Club Rush @ SAC', day: '2026-09-29', location: 'SAC' },
+          { id: 'rush-sac-2', title: '[Campus] Club Rush @ SAC', day: '2026-09-30', location: 'SAC' },
+        ],
+      }),
+    );
+
+    expect(facts.clubRush.map((r) => r.day)).toEqual(['2026-09-29', '2026-09-30']);
+    expect(facts.clubRush[0].signedUp.map((p) => p.id)).toEqual(['rush-1']);
+    // Oct 1 is nearest to the Sep 30 table.
+    expect(facts.clubRush[1].signedUp.map((p) => p.id)).toEqual(['rush-2']);
+    // The tag is the record of how they met, so the gospel funnel is not empty.
+    expect(facts.gospel.met.map((p) => p.id)).toEqual(['rush-1', 'rush-2', 'rush-3']);
+  });
+
+  it('counts a BFA-tagged contact as met on the gospel with no how-we-met value (#2170)', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [contact('bfa-1', { name: 'Ada Reed', tags: ['BFA'], createdAt: '2026-09-20T12:00:00' })],
+      }),
+    );
+    expect(facts.gospel.met.map((p) => p.id)).toEqual(['bfa-1']);
   });
 
   it('writes the campus numbers, gaps and gospel funnel on the frozen page', () => {

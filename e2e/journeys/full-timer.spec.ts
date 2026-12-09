@@ -1302,7 +1302,8 @@ test.describe('Full-timer journey — semester review Club Rush (#2144)', () => 
       createdByName,
     });
     await Promise.all([
-      // Three entered at the table, and one the day after — not its sign-up.
+      // Three entered at the table, and one the day after — still its sign-up
+      // inside the grace window (#2170).
       db.doc('contacts/e2e-rush-1').set(signUp('e2e-rush-1', 'Rush Nora', RUSH_DAY, 'Kevin')),
       db.doc('contacts/e2e-rush-2').set(signUp('e2e-rush-2', 'Rush Omar', RUSH_DAY, 'Tony')),
       db.doc('contacts/e2e-rush-3').set(signUp('e2e-rush-3', 'Rush Pia', RUSH_DAY, 'Kevin')),
@@ -1344,10 +1345,10 @@ test.describe('Full-timer journey — semester review Club Rush (#2144)', () => 
     await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Campus/ }).click();
     const facts = page.getByTestId('semester-facts-campus');
     const rush = facts.getByTestId('semester-club-rush');
-    // Three signed up at the table, two were called again, one came to the study.
-    await expect(rush).toContainText('3 signed up, 2 contacted again, 1 came to an event', { timeout: 15_000 });
+    // Four signed up at the table, two were called again, one came to the study.
+    await expect(rush).toContainText('4 signed up, 2 contacted again, 1 came to an event', { timeout: 15_000 });
     await expect(rush).toContainText('table: Kevin, Tony');
-    // The day-after sign-up belongs to no table.
+    // One table, with the day-after sign-up still counted as its own.
     await expect(rush.getByRole('listitem')).toHaveCount(1);
     // The one-off table is the report's subject, not a regular campus event.
     await expect(facts).not.toContainText('Club Rush: held');

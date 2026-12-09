@@ -138,7 +138,8 @@ export interface MeetingDay extends BibleStudyMeeting {
 export interface PersonFacts extends PersonRef {
   isStudent: boolean;
   inChurchLife: boolean;
-  /** How we met is "Outreach": they met the team on the gospel (#2143). */
+  /** How we met is "Outreach", or they were tagged at a campus table (#2143,
+   *  #2170). */
   metOnGospel: boolean;
   /** Distinct days contacted this term, oldest first. */
   days: string[];
@@ -146,8 +147,9 @@ export interface PersonFacts extends PersonRef {
   attended: string[];
 }
 
-/** The gospel follow-through: people whose how-we-met is Outreach and whom the
- *  term reached, and how far each stage carried them (#2143). */
+/** The gospel follow-through: people who met the team on the gospel — Outreach,
+ *  or a campus table's tag — and whom the term reached, and how far each stage
+ *  carried them (#2143, #2170). */
 export interface GospelFunnel {
   met: PersonRef[];
   /** Contacted again on another day. */
@@ -159,13 +161,14 @@ export interface GospelFunnel {
 }
 
 /** One Club Rush day and the people who signed up at its table (#2144). A
- *  sign-up is a person tagged Club Rush, entered on the day the team was out:
- *  ADR 0042 has the staffer's device enter it, so the creation day is the
- *  link and `createdBy` says who worked the table. */
+ *  sign-up is a person tagged Club Rush, entered on the day the team was out or
+ *  within the few days after while the cards were typed in: ADR 0042 has the
+ *  staffer's device enter it, so the creation day is the link and `createdBy`
+ *  says who worked the table (#2170). */
 export interface ClubRushReport {
   /** ISO yyyy-mm-dd of the Club Rush. */
   day: string;
-  /** Tagged Club Rush and entered that day. */
+  /** Tagged Club Rush and entered that day, or up to three days after it. */
   signedUp: PersonRef[];
   /** Of those, the ones reached again on a later day this term. */
   second: PersonRef[];
@@ -388,8 +391,10 @@ export interface SectionInput {
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
 /** A Club Rush title, whether the shared calendar tagged it `[Campus] Club
- *  Rush` or a one-off gathering carries it as its name (#2144). */
-const CLUB_RUSH = /^club\s*rush$/i;
+ *  Rush` or a one-off gathering carries it as its name (#2144). The team names
+ *  the real events after the campus ("Club Rush @ SAC"), so the title only has
+ *  to open with it (#2170). */
+const CLUB_RUSH = /^club\s*rush\b/i;
 
 /** The team's day for an instant: sign-ups stamp a UTC time, so it is read
  *  back as the local day it landed on, the way `todayISO` names a day. */
@@ -420,6 +425,43 @@ function createdDay(contact: Contact): string {
 /** Whether a person carries the Club Rush intake tag, however it was spelled. */
 function signedUpAtClubRush(contact: Contact): boolean {
   return (contact.tags ?? []).some((tag) => normalizeTag(tag) === 'Club Rush');
+}
+
+/** The tags the team puts on a person it met at its own table: Club Rush and
+ *  BFA. `normalizeTag` only fixes the spellings it knows, so the comparison is
+ *  lower case. */
+const GOSPEL_TAGS = new Set(['club rush', 'bfa']);
+
+/** Whether a person was tagged at a campus table, which records how they met
+ *  the team even when "How we met" was never filled in (#2170). */
+function metAtCampusEvent(contact: Contact): boolean {
+  return (contact.tags ?? []).some((tag) => GOSPEL_TAGS.has(normalizeTag(tag).toLowerCase()));
+}
+
+/** Whether a person met the team on the gospel: they signed up at a table the
+ *  team worked, or "How we met" says Outreach (#2143, #2170). */
+function metOnTheGospel(contact: Contact | undefined): boolean {
+  if (!contact) return false;
+  return (contact.metVia ?? '').trim().toLowerCase() === 'outreach' || metAtCampusEvent(contact);
+}
+
+/** A sign-up entered this many days after a table still counts as that day's:
+ *  the team types the cards in a day or two later (#2170). */
+const CLUB_RUSH_GRACE_DAYS = 3;
+
+const DAY_MS = 86_400_000;
+
+/** The Club Rush day a person belongs to: the nearest table on or before the
+ *  day they were entered, within the grace window; null when no table is. */
+function clubRushDayOf(entered: string, rushDays: readonly string[]): string | null {
+  if (!entered) return null;
+  let best: string | null = null;
+  for (const day of rushDays) {
+    if (day > entered) continue;
+    const gap = (Date.parse(`${entered}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / DAY_MS;
+    if (gap <= CLUB_RUSH_GRACE_DAYS && (!best || day > best)) best = day;
+  }
+  return best;
 }
 
 /** A one-off Club Rush gathering is the report's own subject, never a regular
@@ -909,7 +951,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
       name: nameOf(id),
       isStudent: contactById.get(id)?.isStudent === true,
       inChurchLife: contactById.get(id)?.inChurchLife === true,
-      metOnGospel: (contactById.get(id)?.metVia ?? '').trim().toLowerCase() === 'outreach',
+      metOnGospel: metOnTheGospel(contactById.get(id)),
       days: [],
       attended: [],
     };
@@ -921,6 +963,14 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     peopleById.set(id, person);
   }
   for (const id of attendedBy.keys()) peopleById.set(id, personOf(id));
+  // Someone tagged at a campus table met the team there even before anyone
+  // logged a contact this term, so the gospel funnel counts them (#2170).
+  for (const c of input.contacts) {
+    if (peopleById.has(c.id) || !metAtCampusEvent(c)) continue;
+    const entered = createdDay(c);
+    if (!entered || !between(entered, start, end)) continue;
+    peopleById.set(c.id, personOf(c.id));
+  }
   const people = [...peopleById.values()]
     .map((p) => ({ ...p, attended: (attendedBy.get(p.id) ?? []).sort() }))
     .sort(byName);
@@ -956,12 +1006,18 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     if (name && clubRushGathering(g, name)) clubRushDays.add(g.date);
   }
   for (const ev of oneOffs) {
-    if (ev.section === 'campus' && CLUB_RUSH.test(ev.title)) clubRushDays.add(ev.day);
+    // A real table is often on the calendar untagged ("Club Rush @ SAC"), so
+    // its title decides, not its section tag (#2170).
+    if (CLUB_RUSH.test(ev.title)) clubRushDays.add(ev.day);
   }
+  const rushDays = [...clubRushDays].sort();
   const personById = new Map(people.map((p) => [p.id, p]));
-  const clubRush: ClubRushReport[] = [...clubRushDays].sort().map((day) => {
-    // Signed up at this day's table: tagged Club Rush and entered that day.
-    const signUps = input.contacts.filter((c) => signedUpAtClubRush(c) && createdDay(c) === day);
+  const clubRush: ClubRushReport[] = rushDays.map((day) => {
+    // Signed up at this day's table: tagged Club Rush and entered on the day,
+    // or within the few days after it while the team typed the cards in.
+    const signUps = input.contacts.filter(
+      (c) => signedUpAtClubRush(c) && clubRushDayOf(createdDay(c), rushDays) === day,
+    );
     const signedUp = signUps.map((c) => ({ id: c.id, name: c.name })).sort(byName);
     const after = (days: readonly string[]) => days.some((d) => d > day);
     const helped = [
