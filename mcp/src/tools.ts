@@ -2788,6 +2788,120 @@ const createCoordinationDoc: ToolDef = {
   },
 };
 
+
+// ─── Semester review (plain section notes) ──────────────────────────────────
+
+const SEMESTER_SECTION_KEYS = ['coordination', 'campus', 'trainees', 'churchLife', 'community', 'misc', 'report'] as const;
+const SemesterSectionKey = z.enum(SEMESTER_SECTION_KEYS);
+const SemesterTermId = z.string().trim().regex(/^(spring|fall)-\d{4}$/, 'Use a term id such as fall-2026.');
+
+const GetSemesterReviewInput = z.object({
+  termId: SemesterTermId.describe('Term id, e.g. fall-2026.'),
+  section: SemesterSectionKey.optional().describe('One section; omit to read every section.'),
+});
+
+const UpdateSemesterReviewInput = z.object({
+  termId: SemesterTermId,
+  section: SemesterSectionKey,
+  notes: z.string().max(20000).describe('The section notes as plain Markdown text.'),
+  expectedUpdatedAt: z
+    .string()
+    .describe("The section's current updatedAt from get_semester_review; use an empty string to create a section that does not exist yet."),
+});
+
+interface SemesterSectionView {
+  section: string;
+  notes: string;
+  pins: string[];
+  updatedAt: string | null;
+  updatedBy: string | null;
+  updatedByName: string | null;
+}
+
+function semesterSectionView(key: string, doc: FirestoreDoc | null): SemesterSectionView {
+  const data = asRecord(doc?.data);
+  return {
+    section: key,
+    notes: asString(data.notes),
+    pins: asStringArray(data.pins),
+    updatedAt: doc ? asString(serialize(data.updatedAt)) || null : null,
+    updatedBy: asString(data.updatedBy) || null,
+    updatedByName: asString(data.updatedByName) || null,
+  };
+}
+
+const getSemesterReview: ToolDef = {
+  name: 'get_semester_review',
+  title: 'Get semester review notes',
+  description:
+    "Read the Semester review sections for one term. Returns each section's plain Markdown notes and pinned insight ids. " +
+    "These are the team's narrative notes, not the computed figures; use the app for the numbers.",
+  inputSchema: GetSemesterReviewInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = GetSemesterReviewInput.parse(args);
+    if (input.section) {
+      const doc = await ctx.backend.getDoc(`semester_reviews/${input.termId}/sections/${input.section}`);
+      return json({ termId: input.termId, sections: [semesterSectionView(input.section, doc)] });
+    }
+    const docs = await ctx.backend.listCollection(`semester_reviews/${input.termId}/sections`, { limit: 20 });
+    const found = new Map(docs.map((doc) => [doc.id, doc]));
+    return json({
+      termId: input.termId,
+      sections: SEMESTER_SECTION_KEYS.map((key) => semesterSectionView(key, found.get(key) ?? null)),
+    });
+  },
+};
+
+const updateSemesterReview: ToolDef = {
+  name: 'update_semester_review',
+  title: 'Update semester review notes',
+  description:
+    "Edit one Semester review section's plain Markdown notes. Requires the section's current updatedAt; a stale value is refused so two writers cannot silently overwrite each other. " +
+    'Pinned insight chips are left in place. Writes an mcp_audit_logs entry.',
+  inputSchema: UpdateSemesterReviewInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = UpdateSemesterReviewInput.parse(args);
+    const path = `semester_reviews/${input.termId}/sections/${input.section}`;
+    const updatedAt = ctx.backend.serverTimestamp();
+    const result = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      const actualUpdatedAt = current ? asString(serialize(current.data.updatedAt)) : '';
+      if (actualUpdatedAt !== input.expectedUpdatedAt) {
+        throw new Error(
+          `Semester review section changed since it was read. Re-read get_semester_review; expected ${input.expectedUpdatedAt || 'no section'}, found ${actualUpdatedAt || 'no section'}.`
+        );
+      }
+      const pins = current ? asStringArray(current.data.pins) : [];
+      const patch: FirestoreData = {
+        notes: input.notes.slice(0, 20000),
+        pins,
+        updatedAt,
+        updatedBy: ctx.actor,
+        updatedByName: ctx.actor.slice(0, 128),
+      };
+      if (current) tx.update(path, patch);
+      else tx.set(path, patch);
+      return { merged: { ...(current?.data ?? {}), ...patch }, created: current == null };
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'update_semester_review',
+      action: result.created ? 'create' : 'update',
+      targetType: 'semester_review_section',
+      targetId: `${input.termId}/${input.section}`,
+      summary: `Edited ${input.section} notes for ${input.termId}`,
+      changes: { notes: true },
+    });
+
+    return json({
+      ok: true,
+      section: semesterSectionView(input.section, { id: input.section, data: result.merged }),
+    });
+  },
+};
+
 // ─── Registration ───────────────────────────────────────────────────────────
 
 export const TOOLS: readonly ToolDef[] = [
@@ -2826,6 +2940,8 @@ export const TOOLS: readonly ToolDef[] = [
   getCoordinationDoc,
   createCoordinationDoc,
   updateCoordinationDoc,
+  getSemesterReview,
+  updateSemesterReview,
 ];
 
 export function createMcpServer(backend: FirestoreBackend, actor = DEFAULT_ACTOR): McpServer {

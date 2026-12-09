@@ -73,9 +73,17 @@ it. Each entry records the actor, tool, action, target and a short change summar
 | `get_coordination_doc` | read | One Board page with its full Markdown body |
 | `create_coordination_doc` | write | Adds a dated Board page in the app's shape; private to the team unless an audience is given |
 | `update_coordination_doc` | write | Replaces Markdown/metadata only with the page's current `updatedAt`; stale writes and Trash pages are refused |
+| `get_semester_review` | read | One term's section notes as plain Markdown, or one named section |
+| `update_semester_review` | write | Replaces one section's plain notes with its current `updatedAt`; stale writes are refused and pins stay |
 
 Interaction types match the app: `chat`, `email`, `call`, `meeting`. Absent
 `teamPrayer` means the team carries a prayer, exactly as the app reads it.
+
+Semester-review edits are the app's `semester_reviews/{termId}/sections/{section}`
+documents. Read with `get_semester_review`, then pass that section's `updatedAt`
+back to `update_semester_review`; an empty `updatedAt` creates a section that
+does not exist yet. Notes are plain Markdown, pins are preserved unless the app
+changes them.
 
 Coordination-doc edits are Firestore writes, not Yjs merges. Pass the exact
 `updatedAt` returned by `get_coordination_doc`; the server refuses the write if
