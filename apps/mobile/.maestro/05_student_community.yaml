@@ -1,5 +1,10 @@
 appId: com.cisa.campus
 ---
+# #2050: the Student (operator) and Community (viewer) roles are cut, so both
+# accounts read as no role — or as an unapproved Trainee after the legacy-role
+# downgrade — and the access gate holds them instead of letting either land in
+# the Full-timer shell. This flow is the device-level proof of that hold; the
+# two shells that remain are covered by 03 (Full-timer) and 04 (Trainee).
 - launchApp:
     clearState: true
 - assertVisible: "Sign in"
@@ -12,31 +17,16 @@ appId: com.cisa.campus
 - tapOn:
     id: "sign-in-submit"
 
-# A release note ("A few things are different") covers the first screen of
-# every fresh install; `clearState` makes every flow a fresh install.
-- runFlow:
-    when:
-      visible: "Carry on"
-    commands:
-      - tapOn: "Carry on"
-
-# Student View
+# No role, no shell: "Access Restricted" is the phone's counterpart to the web's
+# gate, and the tabs never render behind it.
 - extendedWaitUntil:
-    visible: "Today"
+    visible: "Access Restricted"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "Bring someone with you"
-    direction: DOWN
-- tapOn: "Prayer"
-- assertVisible: "Ask the team to pray"
-- tapOn: "You"
-- scrollUntilVisible:
-    element:
-      text: "Who to reach"
-    direction: DOWN
+- assertVisible: "Pending approval"
+- assertNotVisible: "Today"
+- assertNotVisible: "More"
 
-# Community View Sign in
+# The Community account takes the same gate.
 - launchApp:
     clearState: true
 - assertVisible: "Sign in"
@@ -48,26 +38,9 @@ appId: com.cisa.campus
 - inputText: ${COMMUNITY_PASSWORD}
 - tapOn:
     id: "sign-in-submit"
-- runFlow:
-    when:
-      visible: "Carry on"
-    commands:
-      - tapOn: "Carry on"
-
-# Community Hospitality Offer
 - extendedWaitUntil:
-    visible: "What's on"
+    visible: "Access Restricted"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "Open your home"
-    direction: DOWN
-- scrollUntilVisible:
-    element:
-      text: "Offer to host"
-    direction: DOWN
-- tapOn: "Prayer"
-- scrollUntilVisible:
-    element:
-      text: "Names, not cases. Thank you for carrying them."
-    direction: DOWN
+- assertVisible: "Pending approval"
+- assertNotVisible: "Today"
+- assertNotVisible: "More"
