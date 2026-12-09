@@ -257,6 +257,26 @@ export interface CommunityRow extends PersonRef {
   by: string[];
 }
 
+/** One listed student's Fridays in a small group (#2147). */
+export interface SmallGroupStudent extends PersonRef {
+  /** The group's meetings they came to this term. */
+  came: number;
+  /** The group's meetings held, with attendance taken, this term. */
+  of: number;
+}
+
+/** One small group this term: its Fridays, and the listed students who came
+ *  (#2147). A small group is a Rhythm the team named as one; services,
+ *  prophesying and prayer meetings are the section's notes, not numbers. */
+export interface SmallGroupRow {
+  name: string;
+  meetings: MeetingDay[];
+  students: SmallGroupStudent[];
+}
+
+/** A small group by its name; anything else in the church life stays notes. */
+const SMALL_GROUP = /small\s*group/i;
+
 export interface SectionFacts {
   window: { start: string; end: string };
   /** The term as the review names it, e.g. "Fall '26". */
@@ -267,6 +287,13 @@ export interface SectionFacts {
   traineePairs: TraineePairRow[];
   /** The weekly checks moved from Coordination (#2145). */
   traineeWeekly: TraineeWeeklyChecks;
+  /** This term's small groups, with each listed student's Fridays (#2147). */
+  smallGroups: SmallGroupRow[];
+  /** Listed students who came to no small group this term (#2147). */
+  studentsInNoGroup: PersonRef[];
+  /** Listed students whose kind was set in the church life inside the term
+   *  (#2147). */
+  churchLifeJoins: PersonRef[];
   /** Students on this term's list who are in the church life. */
   churchStudents: PersonRef[];
   /** Saints in the church life who aren't students, reached this term. */
@@ -562,6 +589,33 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   }
   meetings.sort((a, b) => b.meetings.length - a.meetings.length || byName(a, b));
 
+  // ── Church life: the small groups' Fridays, and each listed student's share
+  //    of them (#2147). A service or a prayer meeting is the section's notes,
+  //    never a row of numbers.
+  const smallGroups: SmallGroupRow[] = meetings
+    .filter((m) => m.area === 'churchLife' && SMALL_GROUP.test(m.name))
+    .map((m) => {
+      const came = new Map<string, number>();
+      for (const day of m.meetings) {
+        for (const p of day.present) {
+          if (!input.studentIds.has(p.id)) continue;
+          came.set(p.id, (came.get(p.id) ?? 0) + 1);
+        }
+      }
+      return {
+        name: m.name,
+        meetings: m.meetings,
+        students: [...came.entries()]
+          .map(([id, count]) => ({ id, name: nameOf(id), came: count, of: m.meetings.length }))
+          .sort(byName),
+      };
+    });
+  const inAGroup = new Set(smallGroups.flatMap((g) => g.students.map((s) => s.id)));
+  const studentsInNoGroup: PersonRef[] = [...input.studentIds]
+    .filter((id) => !inAGroup.has(id))
+    .map((id) => ({ id, name: nameOf(id) }))
+    .sort(byName);
+
   // ── Contacts this term, for the Trainees and the community saints ──
   const inWindow = input.interactions
     .map((row) => ({ row, day: dayOf(row.dateTime) }))
@@ -701,6 +755,19 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     .map((c) => ({ id: c.id, name: c.name }))
     .sort(byName);
 
+  // Who joined the church life this term (#2147): the kind stamp a Full-timer's
+  // decision writes, or, for someone entered already in the church life, the
+  // day they were entered. The app keeps no separate "joined" date.
+  const churchLifeJoins: PersonRef[] = [...input.studentIds]
+    .map((id) => contactById.get(id))
+    .filter((c): c is Contact => c?.inChurchLife === true)
+    .filter((c) => {
+      const stamp = c.kindSetAt ? dayOf(c.kindSetAt) : createdDay(c);
+      return Boolean(stamp) && between(stamp, start, end);
+    })
+    .map((c) => ({ id: c.id, name: c.name }))
+    .sort(byName);
+
   const communityById = new Map<string, CommunityRow>();
   const communityItems: ContactItem[] = [];
   for (const { row, day } of inWindow) {
@@ -825,6 +892,9 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     trainees,
     traineePairs,
     traineeWeekly,
+    smallGroups,
+    studentsInNoGroup,
+    churchLifeJoins,
     churchStudents,
     community,
     communityItems,
@@ -1182,8 +1252,28 @@ export function sectionMarkdown(
     }
   }
   if (key === 'churchLife') {
-    for (const m of facts.meetings.filter((x) => x.area === 'churchLife')) {
-      add(fill('semester_review.meeting_line', { name: m.name, n: m.meetings.length, people: m.attendees, avg: m.averagePerMeeting ?? 0 }));
+    // Each small group's Fridays, then each student's share of them; then the
+    // two lists the section exists for — who is in no group, and who joined the
+    // church life this term (#2147).
+    for (const group of facts.smallGroups) {
+      add(
+        fill('semester_review.small_group_line', {
+          name: group.name,
+          n: group.meetings.length,
+          students: group.students.length,
+        }),
+      );
+      for (const student of group.students) {
+        lines.push(
+          `  - ${fill('semester_review.small_group_student_line', { name: student.name, came: student.came, of: student.of })}`,
+        );
+      }
+    }
+    if (facts.smallGroups.length && facts.studentsInNoGroup.length) {
+      add(fill('semester_review.church_no_group', { n: facts.studentsInNoGroup.length }));
+    }
+    if (facts.churchLifeJoins.length) {
+      add(fill('semester_review.church_joined', { n: facts.churchLifeJoins.length }));
     }
   }
   if (key === 'churchLife' && facts.churchStudents.length) {

@@ -475,6 +475,101 @@ describe('the Board page', () => {
   });
 });
 
+describe('the Church life section (#2147)', () => {
+  it("counts each listed student's Fridays in their small group, and leaves the service out", () => {
+    const facts = buildSectionFacts(
+      input({
+        gatherings: [
+          meeting('g1', 'Friday Small Group A', '2026-09-04', ['stu-a', 'stu-b']),
+          meeting('g2', 'Friday Small Group A', '2026-09-11', ['stu-a']),
+          meeting('g3', "Lord's Day Service", '2026-09-06', ['stu-a', 'stu-b']),
+          meeting('g4', 'Prayer Meeting', '2026-09-09', ['stu-b']),
+        ],
+      }),
+    );
+    expect(facts.smallGroups.map((row) => row.name)).toEqual(['Friday Small Group A']);
+    expect(facts.smallGroups[0].meetings).toHaveLength(2);
+    expect(facts.smallGroups[0].students).toEqual([
+      { id: 'stu-a', name: 'Avery Stone', came: 2, of: 2 },
+      { id: 'stu-b', name: 'Blake Fern', came: 1, of: 2 },
+    ]);
+    expect(facts.studentsInNoGroup).toEqual([]);
+  });
+
+  it('lists the students on the term list who are in no small group', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('stu-a', { name: 'Avery Stone', isStudent: true, inChurchLife: true }),
+          contact('stu-b', { name: 'Blake Fern', isStudent: true }),
+          contact('stu-c', { name: 'Cleo Vane', isStudent: true }),
+          contact('friend-d', { name: 'Drew Pike', isStudent: false }),
+        ],
+        studentIds: new Set(['stu-a', 'stu-b', 'stu-c']),
+        gatherings: [meeting('g1', 'Friday Small Group A', '2026-09-04', ['stu-b', 'friend-d'])],
+      }),
+    );
+    expect(facts.studentsInNoGroup).toEqual([
+      { id: 'stu-a', name: 'Avery Stone' },
+      { id: 'stu-c', name: 'Cleo Vane' },
+    ]);
+  });
+
+  it('lists the listed students whose kind was stamped in the church life this term', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('stu-a', { name: 'Avery Stone', isStudent: true, inChurchLife: true, kindSetAt: '2026-05-01T09:00:00.000Z' }),
+          contact('stu-b', { name: 'Blake Fern', isStudent: true, inChurchLife: true, kindSetAt: '2026-09-20T09:00:00.000Z' }),
+          contact('stu-c', { name: 'Cleo Vane', isStudent: true, inChurchLife: false, kindSetAt: '2026-09-21T09:00:00.000Z' }),
+        ],
+        studentIds: new Set(['stu-a', 'stu-b', 'stu-c']),
+      }),
+    );
+    expect(facts.churchLifeJoins).toEqual([{ id: 'stu-b', name: 'Blake Fern' }]);
+  });
+
+  it('falls back to the entry day when a person was entered in the church life without a stamp', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('stu-b', {
+            name: 'Blake Fern',
+            isStudent: true,
+            inChurchLife: true,
+            createdAt: '2026-09-20T09:00:00.000Z',
+          }),
+        ],
+        studentIds: new Set(['stu-b']),
+      }),
+    );
+    expect(facts.churchLifeJoins).toEqual([{ id: 'stu-b', name: 'Blake Fern' }]);
+  });
+
+  it('writes the groups, the students in none and the newcomers into the Board page', () => {
+    const facts = buildSectionFacts(
+      input({
+        contacts: [
+          contact('stu-a', { name: 'Avery Stone', isStudent: true, inChurchLife: true, kindSetAt: '2026-09-20T09:00:00.000Z' }),
+          contact('stu-b', { name: 'Blake Fern', isStudent: true }),
+        ],
+        studentIds: new Set(['stu-a', 'stu-b']),
+        gatherings: [meeting('g1', 'Friday Small Group A', '2026-09-04', ['stu-a'])],
+      }),
+    );
+    expect(sectionMarkdown('churchLife', facts, undefined, t)).toEqual([
+      '## Church life',
+      '',
+      '- Friday Small Group A: 1 Fridays · 1 students',
+      '  - Avery Stone: 1 of 1',
+      '- 1 students on the list in no small group',
+      '- 1 joined the church life this semester',
+      '- Students in the church life: Avery Stone',
+      '',
+    ]);
+  });
+});
+
 describe('buildInsights', () => {
   const render = (i: Insight) =>
     Object.entries(i.values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), t(i.key));
