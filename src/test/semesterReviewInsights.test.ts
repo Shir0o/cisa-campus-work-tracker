@@ -23,6 +23,7 @@ const change: Insight = {
   values: { name: 'Bible Study', avg: 6, last: 3, term: "Spring '26" },
   evidence: ['g1', 'g2'],
   size: 3,
+  score: 1,
 };
 
 const quiet: Insight = {
@@ -33,6 +34,7 @@ const quiet: Insight = {
   values: { n: 3 },
   evidence: ['stu-a', 'stu-b', 'stu-c'],
   size: 3,
+  score: 0.6,
 };
 
 const concentration: Insight = {
@@ -43,6 +45,7 @@ const concentration: Insight = {
   values: { n: 8, total: 12 },
   evidence: ['u-rowan'],
   size: 8,
+  score: 0.67,
 };
 
 describe('insight sentences and labels (#2140)', () => {

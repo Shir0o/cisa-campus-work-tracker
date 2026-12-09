@@ -153,6 +153,8 @@ function insightDataset(direction: 'down' | 'up') {
         stage: 'Regular',
         tags: [baseTag],
         isStudent: true,
+        // Met the team on the gospel, so the Campus funnel counts them.
+        metVia: 'Outreach',
         ...(id === 's3' ? { inChurchLife: true } : {}),
       })),
       { id: 'p4', name: names.p4, stage: '', tags: [], isStudent: false },
@@ -1012,12 +1014,13 @@ describe('insight cards and live chips (#2140)', () => {
     renderPage();
     const top = await screen.findByTestId('semester-top-insights');
 
-    // Strongest first: the funnel, the trend, then the quiet regulars.
+    // Strongest first by the normalised score (#2171): the quiet regulars,
+    // the trend, then the funnel's largest step.
     const cards = within(top).getAllByTestId(/^semester-insight-/);
     expect(cards.map((card) => card.getAttribute('data-testid'))).toEqual([
-      'semester-insight-dropOff:campus:church',
-      `semester-insight-${TREND_ID}`,
       'semester-insight-quiet:students',
+      `semester-insight-${TREND_ID}`,
+      'semester-insight-dropOff:campus:came',
     ]);
     // Each card names its kind, says the sentence and the comparison line.
     expect(within(top).getByText('In-term trend')).toBeInTheDocument();
@@ -1036,11 +1039,10 @@ describe('insight cards and live chips (#2140)', () => {
 
     const cards = within(screen.getByTestId('semester-insights-campus')).getAllByTestId(/^semester-insight-/);
     expect(cards.map((card) => card.getAttribute('data-testid'))).toEqual([
-      'semester-insight-dropOff:campus:church',
       `semester-insight-${TREND_ID}`,
-      'semester-insight-dropOff:campus:regular',
+      'semester-insight-dropOff:campus:came',
     ]);
-    expect(within(cards[0]).getByText('Of 7 met this semester, 1 are in the church life.')).toBeInTheDocument();
+    expect(within(cards[1]).getByText('Of 6 met this semester, 2 came to a meeting.')).toBeInTheDocument();
 
     fireEvent.click(within(campusCard(TREND_ID)).getByRole('button', { name: 'See the meetings' }));
     const detail = await screen.findByTestId('semester-detail');
