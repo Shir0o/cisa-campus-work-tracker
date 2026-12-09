@@ -36,11 +36,6 @@ interface TodoDoneAction {
 const fill = (text: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), text);
 
-// Sections whose numbers read as a table or a matrix lead with them full width:
-// insights, then the facts, then the notes (#2175). The rest keep the facts in
-// the side column.
-const FACTS_FIRST: ReadonlySet<SectionKey> = new Set<SectionKey>(['campus', 'trainees', 'churchLife', 'community']);
-
 /** The Coordination timeline reads this many rows before it folds. */
 const ONE_OFF_LIMIT = 10;
 
@@ -919,7 +914,6 @@ export default function ReviewSection({
     notesState.append(sections).catch(() => setCopyState('failed'));
   };
 
-  const factsFirst = FACTS_FIRST.has(sectionKey);
   const insightsBlock = insights.length > 0 && (
     <div className="mb-4" data-testid={`semester-insights-${sectionKey}`}>
       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
@@ -1139,33 +1133,25 @@ export default function ReviewSection({
       <h2 id={`semester-section-${sectionKey}`} className="text-xl font-semibold text-on-surface mb-3">
         {title}
       </h2>
-      {factsFirst ? (
-        <>
+      {/* The notes, with the insights above them, and beside them the facts
+          and last term's notes; the side column widens to the design's
+          ~440px where the screen allows. */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,27.5rem)]">
+        <div className="min-w-0">
           {insightsBlock}
-          <div className="mb-5">{factsBlock}</div>
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-            <div className="min-w-0">{notesBlock}</div>
-            <aside className="min-w-0 space-y-3">{lastBlock}</aside>
-          </div>
-        </>
-      ) : (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-          <div className="min-w-0">
-            {insightsBlock}
-            {notesBlock}
-          </div>
-          <aside className="min-w-0 space-y-3">
-            {last && !foldLast ? (
-              besideTabs
-            ) : (
-              <>
-                {factsBlock}
-                {lastBlock}
-              </>
-            )}
-          </aside>
+          {notesBlock}
         </div>
-      )}
+        <aside className="min-w-0 space-y-3">
+          {last && !foldLast ? (
+            besideTabs
+          ) : (
+            <>
+              {factsBlock}
+              {lastBlock}
+            </>
+          )}
+        </aside>
+      </div>
     </section>
   );
 }

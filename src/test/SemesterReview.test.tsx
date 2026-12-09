@@ -1019,24 +1019,30 @@ describe('Semester review page', () => {
     );
   });
 
-  it('leads tabular facts full width: insights, then the numbers, then the notes (#2175)', async () => {
+  it('keeps every section\'s facts in the side column beside the notes, insights above the notes', async () => {
     reviewDataset = insightDataset('down');
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
+    // The facts read as tiles, bars and cards that fit the side column, so
+    // Campus, Trainees, Church life and Community sit beside the notes too.
+    for (const [name, key] of [
+      ['Campus', 'campus'],
+      ['Trainees', 'trainees'],
+      ['Church life', 'churchLife'],
+      ['Community saints', 'community'],
+      ['Coordination', 'coordination'],
+    ] as const) {
+      openSection(name);
+      expect(screen.getByTestId(`semester-facts-${key}`).closest('aside')).not.toBeNull();
+      expect(screen.getByTestId(`semester-editor-${key}`).closest('aside')).toBeNull();
+    }
+
     openSection('Campus');
     const insights = screen.getByTestId('semester-insights-campus');
-    const facts = screen.getByTestId('semester-facts-campus');
     const editor = screen.getByTestId('semester-editor-campus');
-    // The numbers are no longer squeezed into the side column: the canvas
-    // order is insights, the fact block full width, then the team's notes.
-    expect(facts.closest('aside')).toBeNull();
-    expect(insights.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(facts.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    // Coordination keeps its facts beside the notes.
-    openSection('Coordination');
-    expect(screen.getByTestId('semester-facts-coordination').closest('aside')).not.toBeNull();
+    expect(insights.closest('aside')).toBeNull();
+    expect(insights.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('groups the one-off timelines by month and folds them after ten rows (#2175)', async () => {
@@ -1123,17 +1129,19 @@ describe('Semester review page', () => {
     expect(screen.getByTestId('semester-facts-coordination')).toBeVisible();
   });
 
-  it('copies every last-term sub-section not already in this term (facts-first section)', async () => {
+  it('copies every last-term sub-section not already in this term', async () => {
     sectionStore[nowKey] = { campus: notesOf('## lunch\n\nPatio') };
     sectionStore[lastKey] = { campus: notesOf('## Lunch\n\nLibrary room\n\n## Bible study\n\nThursday') };
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
     openSection('Campus');
+    // Last term's cards wait behind their tab in the side column, beside the facts.
+    fireEvent.click(
+      within(screen.getByTestId('semester-section-campus')).getByRole('tab', { name: `${termLabel(lastTerm)} notes · 2` }),
+    );
     const last = screen.getByTestId('semester-last-campus');
-    // Campus leads with its facts, so the side column holds only last term's cards.
     expect(last.closest('aside')).not.toBeNull();
-    expect(within(screen.getByTestId('semester-section-campus')).queryByRole('tablist')).toBeNull();
     expect(within(last).getByText(`In ${termLabel(nowTerm)} ✓`)).toBeInTheDocument();
 
     fireEvent.click(within(last).getByRole('button', { name: 'Copy all' }));
