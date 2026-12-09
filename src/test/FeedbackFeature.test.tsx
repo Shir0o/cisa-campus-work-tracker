@@ -95,6 +95,17 @@ describe('User Feedback Feature', () => {
       });
     });
 
+    it('lifts above the Semester review overlay only on that route', () => {
+      render(<FeedbackFAB />);
+      expect(document.querySelector('#feedback-fab-btn')).toHaveClass('z-40');
+
+      window.history.pushState({}, '', '/semester-review');
+      render(<FeedbackFAB />);
+      const buttons = document.querySelectorAll('#feedback-fab-btn');
+      expect(buttons[1]).toHaveClass('z-[65]');
+      window.history.pushState({}, '', '/');
+    });
+
     it('renders the feedback FAB button with a message-square-plus icon, morphing to close when open', async () => {
       const userAct = userEvent.setup();
       render(<FeedbackFAB />);

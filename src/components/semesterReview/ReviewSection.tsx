@@ -13,7 +13,6 @@ import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import { CurrentNotes, LastNotes, useNotesSections } from './NotesSections';
 import { parseLastNotesSections } from '../../lib/notesSections';
-import CompareView from './CompareView';
 
 // One section of the review doc after the students. The main column is the
 // team's notes, as sub-sections, with the insights the numbers hold above them
@@ -161,7 +160,6 @@ export default function ReviewSection({
   const title = t(`semester_review.section_${sectionKey}`);
   // The side column shows the facts or last term's notes, one tab at a time.
   const [besideTab, setBesideTab] = React.useState<'facts' | 'last'>('facts');
-  const [comparing, setComparing] = React.useState(false);
   const [pinState, setPinState] = React.useState<'idle' | 'failed'>('idle');
   // The Coordination timeline folds after ten rows until the team asks (#2175).
   const [showAllOneOffs, setShowAllOneOffs] = React.useState(false);
@@ -197,7 +195,7 @@ export default function ReviewSection({
     const head = TABLE_HEAD;
     const numCell = 'px-2 py-2 text-right tabular-nums';
     return (
-      <div className="overflow-x-auto rounded-[12px] bg-background">
+      <div className="quiet-x-scroll rounded-[12px] bg-background">
         <table className="w-full min-w-[28rem] text-sm" data-testid="semester-campus-table">
           <thead>
             <tr className="text-left">
@@ -553,7 +551,7 @@ export default function ReviewSection({
   const traineeTable = () => (
     <FactGroup heading={t('semester_review.trainees_by_heading')}>
       {facts.trainees.some((r) => r.contacts) ? (
-        <div className="overflow-x-auto rounded-[12px] bg-background">
+        <div className="quiet-x-scroll rounded-[12px] bg-background">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left">
@@ -1032,15 +1030,6 @@ export default function ReviewSection({
           <p className="text-sm font-semibold text-on-surface">{lastTitle}</p>
           <p className="text-[11px] text-on-surface-variant">{t('semester_review.section_last_sub')}</p>
         </div>
-        {!presenting && (
-          <button
-            type="button"
-            onClick={() => setComparing(true)}
-            className="h-8 shrink-0 px-3 rounded-[12px] border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-variant"
-          >
-            {t('semester_review.compare')}
-          </button>
-        )}
       </div>
       {copyState === 'failed' && (
         <p className="text-[11px] text-error" role="alert">
@@ -1109,20 +1098,6 @@ export default function ReviewSection({
       ))}
     </>
   );
-
-  if (comparing && last && !presenting) {
-    return (
-      <CompareView
-        sectionTitle={title}
-        currentLabel={termLabel(term)}
-        previousLabel={termLabel(lastTerm)}
-        current={notes}
-        previous={last}
-        onCopy={save}
-        onBack={() => setComparing(false)}
-      />
-    );
-  }
 
   return (
     <section

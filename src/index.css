@@ -553,6 +553,32 @@
   scrollbar-width: none;
 }
 
+/* Wide tables on the Semester review: a quiet 6px horizontal bar, so the
+   table's bottom edge does not grow a full-size OS scrollbar. */
+.quiet-x-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+}
+.quiet-x-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.quiet-x-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.quiet-x-scroll::-webkit-scrollbar-thumb {
+  background: var(--outline-variant);
+  border-radius: 999px;
+}
+
+/* Present owns the screen; the review page's feedback FAB steps aside. */
+body.semester-present-open #feedback-fab-btn {
+  display: none;
+}
+
 .custom-scrollbar {
   scrollbar-width: thin;
   scrollbar-gutter: stable;
@@ -643,10 +669,15 @@
 [data-present] .text-\[12px\] { font-size: 1rem; }
 [data-present] .text-\[13px\] { font-size: 1.0625rem; }
 [data-present] .text-\[15px\] { font-size: 1.25rem; }
-.bdoc-prose h1 { font-family: var(--font-serif); font-size: 27px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.2; margin: 4px 0 10px; }
-.bdoc-prose h2 { font-family: var(--font-serif); font-size: 21px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.25; margin: 26px 0 8px; }
-.bdoc-prose h3 { font-family: var(--font-serif); font-size: 17px; font-weight: 600; margin: 20px 0 6px; }
-.bdoc-prose p { margin: 0 0 12px; text-wrap: pretty; }
+.bdoc-prose h1,
+.bdoc-prose-viewer h1 { font-family: var(--font-serif); font-size: 27px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.2; margin: 4px 0 10px; }
+.bdoc-prose h2,
+.bdoc-prose-viewer h2 { font-family: var(--font-serif); font-size: 21px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.25; margin: 26px 0 8px; }
+.bdoc-prose h3,
+.bdoc-prose-viewer h3 { font-family: var(--font-serif); font-size: 17px; font-weight: 600; margin: 20px 0 6px; }
+.bdoc-prose p,
+.bdoc-prose-viewer p { margin: 0 0 12px; text-wrap: pretty; }
+.bdoc-prose-viewer > :first-child { margin-top: 0; }
 .bdoc-prose ul, .bdoc-prose ol,
 .bdoc-prose-viewer ul, .bdoc-prose-viewer ol {
   margin: 0 0 14px;

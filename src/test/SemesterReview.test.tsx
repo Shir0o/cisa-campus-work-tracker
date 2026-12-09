@@ -1291,37 +1291,6 @@ describe('Semester review page', () => {
     expect(within(pane).queryByRole('status')).toBeNull();
   });
 
-  it("compares a section with last term's notes, copies a block across and goes back", async () => {
-    renderPage();
-    await screen.findByRole('heading', { name: 'This semester in numbers' });
-
-    openSection('Miscellaneous');
-    fireEvent.click(screen.getByRole('tab', { name: `${termLabel(lastTerm)} notes · 1` }));
-    fireEvent.click(within(screen.getByTestId('semester-last-misc')).getByRole('button', { name: 'Compare' }));
-
-    const compare = screen.getByTestId('semester-compare');
-    expect(within(compare).getByRole('heading', { name: 'Miscellaneous · compare terms' })).toBeInTheDocument();
-    expect(within(compare).getByText(`${termLabel(lastTerm)} · read only`)).toBeInTheDocument();
-    expect(within(compare).getByText('Spring trip and newsletter')).toBeInTheDocument();
-    // This term has nothing there yet.
-    expect(within(compare).getByText(/Not written yet for/)).toBeInTheDocument();
-
-    fireEvent.click(within(compare).getByRole('button', { name: /^Copy into / }));
-    await waitFor(() =>
-      expect(saveReviewSection).toHaveBeenCalledWith(
-        {},
-        expect.any(String),
-        'misc',
-        { notes: 'Spring trip and newsletter', pins: [] },
-        expect.objectContaining({ uid: 'u-tony' }),
-      ),
-    );
-
-    fireEvent.click(within(compare).getByRole('button', { name: 'Back to review' }));
-    expect(screen.queryByTestId('semester-compare')).toBeNull();
-    expect(screen.getByTestId('semester-last-misc')).toBeInTheDocument();
-  });
-
   it('presents one section at a time from Present, opening on the section the page is on (#2138)', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
@@ -1392,9 +1361,11 @@ describe('Semester review page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Present' }));
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     expect(screen.getByTestId('semester-present')).toBeInTheDocument();
+    expect(document.body).toHaveClass('semester-present-open');
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('semester-present')).toBeNull();
+    expect(document.body).not.toHaveClass('semester-present-open');
     // Back on Campus, not on the section the meeting ended on.
     expect(within(rail()).getByRole('button', { name: /^Campus/ })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByTestId('semester-pane-campus')).not.toHaveAttribute('hidden');
