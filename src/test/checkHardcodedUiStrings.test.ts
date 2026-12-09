@@ -7,6 +7,7 @@ import {
   resolvesKey,
   findMissingMobileKeys,
   checkMobileI18n,
+  findViolations,
 } from "../../scripts/check-hardcoded-ui-strings";
 
 const tempDirs: string[] = [];
@@ -88,5 +89,21 @@ describe("check-hardcoded-ui-strings — findMissingMobileKeys", () => {
 describe("check-hardcoded-ui-strings — checkMobileI18n", () => {
   it("every t('…') key in apps/mobile/src exists in the mobile locales", () => {
     expect(checkMobileI18n()).toEqual([]);
+  });
+});
+
+describe("check-hardcoded-ui-strings — findViolations", () => {
+  it("ignores TypeScript arrow return types in .tsx files", () => {
+    expect(findViolations("const fn = (): () => Promise<void> => async () => {};", "src/components/A.tsx", 10)).toEqual([]);
+  });
+
+  it("ignores comparison operators in .ts files", () => {
+    expect(findViolations("if (a > end) || (r.termEnd && r.termEnd < x) {}", "src/lib/semesterReviewSections.ts", 328)).toEqual([]);
+  });
+
+  it("flags raw English JSX text in .tsx files", () => {
+    expect(findViolations("<span>Hello world</span>", "src/components/A.tsx", 5)).toEqual([
+      'src/components/A.tsx:5: JSX text "Hello world"',
+    ]);
   });
 });
