@@ -1683,3 +1683,59 @@ test.describe('Full-timer journey — semester review Present mode (#2176)', () 
     await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
   });
 });
+
+/**
+ * Meeting notes sit in the review's own rail ("Meeting notes" group), one pane
+ * per meeting of the term. A Full-timer adds one from the rail, types in the
+ * same rich-text editor the team sections use, and the notes are still there
+ * after a reload. A meeting held in another term is not in this term's rail.
+ */
+test.describe('Full-timer journey — semester review meeting notes', () => {
+  const TITLE = `E2E Team Review ${Date.now()}`;
+  const OTHER_TERM_TITLE = 'E2E Meeting From Long Ago';
+  const NOTES = 'Decided to keep Tuesday meetings';
+
+  async function seedOtherTermMeeting() {
+    if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
+    await adminFS().doc('semester_reviews/fall-2019/meetings/e2e-old').set({
+      title: OTHER_TERM_TITLE,
+      date: '2019-12-01',
+      notes: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'e2e-seed',
+    });
+  }
+
+  test('adds meeting notes from the rail, types in them, and finds them after a reload', async ({ page }) => {
+    await seedOtherTermMeeting();
+    await signInAs(page, 'fulltimer');
+    await page.goto('/semester-review');
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+
+    const rail = page.getByRole('navigation', { name: 'Sections' });
+    await rail.getByRole('button', { name: 'Add meeting notes' }).click();
+    await rail.getByLabel('Title').fill(TITLE);
+    await rail.getByRole('button', { name: 'Add', exact: true }).click();
+
+    // The new meeting opens in its own pane, with the editor to type in.
+    await expect(page.getByRole('heading', { name: TITLE })).toBeVisible({ timeout: 15_000 });
+    const editor = page.locator('[data-testid^="semester-meeting-editor-"] .ProseMirror');
+    await editor.click();
+    await page.keyboard.type(NOTES);
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible({ timeout: 15_000 });
+
+    await page.reload();
+    await waitForShell(page);
+    await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
+    await rail.getByRole('button', { name: new RegExp(`^${TITLE}`) }).click();
+    await expect(page.locator('[data-testid^="semester-meeting-editor-"] .ProseMirror')).toContainText(NOTES, {
+      timeout: 15_000,
+    });
+
+    // Negative: another term's meeting is not in this term's rail.
+    await expect(rail.getByRole('button', { name: new RegExp(`^${OTHER_TERM_TITLE}`) })).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Missing or insufficient permissions');
+  });
+});

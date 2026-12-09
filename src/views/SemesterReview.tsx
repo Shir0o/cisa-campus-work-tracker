@@ -33,6 +33,7 @@ import {
   type WeekLoad,
 } from '../lib/semesterReview';
 import {
+  createReviewMeeting,
   freezeReviewToBoard,
   loadReviewData,
   moveContactCarer,
@@ -41,10 +42,12 @@ import {
   saveReviewSection,
   subscribeOpenTodos,
   subscribeReviewList,
+  subscribeReviewMeetings,
   subscribeReviewNotes,
   subscribeReviewSections,
   type ReviewData,
   type ReviewList,
+  type ReviewMeeting,
   type SectionNotes,
 } from '../lib/data/semesterReview';
 import {
@@ -72,6 +75,7 @@ import {
 } from '../lib/semesterReviewSources';
 import ReviewDetail, { KIND_KEY, type DetailPerson, type ReviewDetailContent } from '../components/semesterReview/ReviewDetail';
 import ReviewSection from '../components/semesterReview/ReviewSection';
+import MeetingNotes, { AddMeeting } from '../components/semesterReview/MeetingNotes';
 import InsightCard from '../components/semesterReview/InsightCard';
 
 // Semester review (Full-timers only): how the semester went with the
@@ -96,8 +100,14 @@ const HISTORY_TERMS = 2;
 
 /** The rail's sections, in doc order: the review's own four (the students, then
  *  the YP), then the team's. */
-type Position = 'numbers' | 'students' | 'yp' | 'notOnList' | SectionKey;
-const POSITIONS: Position[] = ['numbers', 'students', 'yp', 'notOnList', ...SECTION_KEYS];
+type MeetingPosition = `meeting:${string}`;
+type Position = 'numbers' | 'students' | 'yp' | 'notOnList' | SectionKey | MeetingPosition;
+/** The review's own sections: what the written count and the Board page freeze
+ *  count. The term's meeting notes follow them in the rail, Present and Print,
+ *  but are not sections of the review. */
+const POSITIONS: Exclude<Position, MeetingPosition>[] = ['numbers', 'students', 'yp', 'notOnList', ...SECTION_KEYS];
+const meetingPosition = (meetingId: string): MeetingPosition => `meeting:${meetingId}`;
+const isMeetingPosition = (position: Position): position is MeetingPosition => position.startsWith('meeting:');
 
 const KIND_ORDER: (keyof Omit<WeekLoad, 'weekStart'>)[] = ['inPerson', 'messages', 'calls', 'other'];
 // Ink shades, darkest first: the kinds are not people or steps, so they stay
@@ -159,6 +169,7 @@ export default function SemesterReview() {
   const [pastNotes, setPastNotes] = useState<Record<string, Record<string, ReviewNote>>>({});
   const [sections, setSections] = useState<Record<string, Partial<Record<SectionKey, SectionNotes>>>>({});
   const [boardPages, setBoardPages] = useState<BoardDoc[]>([]);
+  const [meetingsFor, setMeetingsFor] = useState<{ termId: string; meetings: ReviewMeeting[] } | null>(null);
   const [adding, setAdding] = useState(false);
   const [addingYp, setAddingYp] = useState(false);
   const [adminFilter, setAdminFilter] = useState('all');
@@ -246,6 +257,26 @@ export default function SemesterReview() {
     return () => stops.forEach((stop) => stop());
   }, [id, lastTermKey]);
   const sectionNotes = sections[id] ?? {};
+
+  // The term's meeting notes, oldest first (the query orders them).
+  useEffect(
+    () =>
+      subscribeReviewMeetings(
+        db,
+        id,
+        (meetings) => setMeetingsFor({ termId: id, meetings }),
+        () => setMeetingsFor({ termId: id, meetings: [] }),
+      ),
+    [id],
+  );
+  const meetings = useMemo(() => (meetingsFor?.termId === id ? meetingsFor.meetings : []), [meetingsFor, id]);
+  const positions = useMemo<Position[]>(
+    () => [...POSITIONS, ...meetings.map((meeting) => meetingPosition(meeting.id))],
+    [meetings],
+  );
+  // A meeting that is gone (deleted here or by a teammate, or on the other
+  // term) leaves the page on the numbers rather than on an empty pane.
+  const shown = positions.includes(activePosition) ? activePosition : 'numbers';
 
   // The terms before this one, newest first, each with the app's saved notes.
   const historyTerms = useMemo(() => {
@@ -650,6 +681,26 @@ export default function SemesterReview() {
       />
     ) : null;
 
+  // A meeting's pane: its notes beside the sections', read-only in meeting mode.
+  const meetingPane = (position: MeetingPosition, presenting = false) => {
+    const meeting = meetings.find((row) => meetingPosition(row.id) === position);
+    return meeting ? (
+      <MeetingNotes
+        key={meeting.id}
+        termId={id}
+        meeting={meeting}
+        by={by}
+        onDeleted={() => setActivePosition('numbers')}
+        presenting={presenting}
+      />
+    ) : null;
+  };
+  const addMeeting = async (fields: { title: string; date: string }) => {
+    if (!by) throw new Error('not signed in');
+    const meetingId = await createReviewMeeting(db, id, fields, by);
+    setActivePosition(meetingPosition(meetingId));
+  };
+
   const adminLabels = review
     ? review.groups.flatMap((group) => (group.label ? [group.label] : []))
     : [];
@@ -679,10 +730,16 @@ export default function SemesterReview() {
   for (const key of SECTION_KEYS) {
     writtenStates[key] = Boolean(sectionNotes[key]?.notes.trim());
   }
+  // Meeting notes show their dot too, but are not counted below.
+  for (const meeting of meetings) {
+    writtenStates[meetingPosition(meeting.id)] = Boolean(meeting.notes.trim());
+  }
   const writtenCount = POSITIONS.filter((position) => writtenStates[position]).length;
 
   const positionLabel = (position: Position) =>
-    position === 'numbers'
+    isMeetingPosition(position)
+      ? meetingLabel(meetings.find((meeting) => meetingPosition(meeting.id) === position))
+      : position === 'numbers'
       ? t('semester_review.numbers')
       : position === 'students'
         ? t('semester_review.students')
@@ -692,8 +749,13 @@ export default function SemesterReview() {
             ? t('semester_review.not_on_list')
             : t(`semester_review.section_${position}`);
 
+  const meetingLabel = (meeting: ReviewMeeting | undefined) =>
+    meeting
+      ? `${meeting.title || t('semester_review.meeting_untitled')} · ${shortDate(meeting.date, language)}`
+      : '';
+
   const railItem = (position: Position) => {
-    const here = position === activePosition;
+    const here = position === shown;
     const done = writtenStates[position];
     return (
       <li key={position}>
@@ -999,16 +1061,16 @@ export default function SemesterReview() {
     </section>
   );
 
-  const order = Math.max(0, POSITIONS.indexOf(activePosition));
-  const previous = order > 0 ? POSITIONS[order - 1] : null;
-  const next = order < POSITIONS.length - 1 ? POSITIONS[order + 1] : null;
+  const order = Math.max(0, positions.indexOf(shown));
+  const previous = order > 0 ? positions[order - 1] : null;
+  const next = order < positions.length - 1 ? positions[order + 1] : null;
 
   // Meeting mode: open on the section the page is on, step with the footer or
   // the arrow keys, and Esc or Exit returns the page to where it opened. The
   // page's own position never moves while presenting, so leaving is just
   // closing the overlay.
   const present = () => {
-    setPresentAt(activePosition);
+    setPresentAt(shown);
     setPresenting(true);
   };
   const exitPresent = () => setPresenting(false);
@@ -1029,21 +1091,21 @@ export default function SemesterReview() {
       const el = e.target as HTMLElement | null;
       // A notes box keeps the arrow keys for moving the caret.
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-      const at = POSITIONS.indexOf(presentAt);
-      if (e.key === 'ArrowRight' && at < POSITIONS.length - 1) {
+      const at = positions.indexOf(presentAt);
+      if (e.key === 'ArrowRight' && at < positions.length - 1) {
         e.preventDefault();
-        setPresentAt(POSITIONS[at + 1]);
+        setPresentAt(positions[at + 1]);
       } else if (e.key === 'ArrowLeft' && at > 0) {
         e.preventDefault();
-        setPresentAt(POSITIONS[at - 1]);
+        setPresentAt(positions[at - 1]);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [presenting, presentAt]);
-  const presentOrder = POSITIONS.indexOf(presentAt);
-  const presentPrevious = presentOrder > 0 ? POSITIONS[presentOrder - 1] : null;
-  const presentNext = presentOrder < POSITIONS.length - 1 ? POSITIONS[presentOrder + 1] : null;
+  }, [presenting, presentAt, positions]);
+  const presentOrder = positions.indexOf(presentAt);
+  const presentPrevious = presentOrder > 0 ? positions[presentOrder - 1] : null;
+  const presentNext = presentOrder < positions.length - 1 ? positions[presentOrder + 1] : null;
   const presentBody =
     presentAt === 'numbers'
       ? numbersBody
@@ -1053,7 +1115,9 @@ export default function SemesterReview() {
           ? ypBody
           : presentAt === 'notOnList'
             ? notOnListBody
-            : section(presentAt, true, true);
+            : isMeetingPosition(presentAt)
+              ? meetingPane(presentAt, true)
+              : section(presentAt, true, true);
 
   return (
     <div
@@ -1175,6 +1239,17 @@ export default function SemesterReview() {
             </p>
             <ul className="flex gap-1 md:flex-col md:gap-0.5">{SECTION_KEYS.map(railItem)}</ul>
           </div>
+          <div className="min-w-0">
+            <p className="hidden px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant md:block">
+              {t('semester_review.meeting_group')}
+            </p>
+            <ul className="flex gap-1 md:flex-col md:gap-0.5">
+              {meetings.map((meeting) => railItem(meetingPosition(meeting.id)))}
+              <li>
+                <AddMeeting onAdd={addMeeting} />
+              </li>
+            </ul>
+          </div>
           <p
             className="hidden px-2 text-xs text-on-surface-variant md:mt-auto md:block print:hidden"
             data-testid="semester-moved-note"
@@ -1201,7 +1276,7 @@ export default function SemesterReview() {
             <>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <p className="text-xs font-medium uppercase tracking-wide text-on-surface-variant">
-                  {fill(t('semester_review.position_of'), { n: order + 1, m: POSITIONS.length })}
+                  {fill(t('semester_review.position_of'), { n: order + 1, m: positions.length })}
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -1226,10 +1301,10 @@ export default function SemesterReview() {
               </div>
 
               {/* One section at a time; printing shows them all, in doc order. */}
-              {POSITIONS.map((position) => (
+              {positions.map((position) => (
                 <div
                   key={position}
-                  hidden={position !== activePosition}
+                  hidden={position !== shown}
                   // `!` overrides the `hidden` attribute Tailwind makes !important, so
                   // every section still prints.
                   className="print:block!"
@@ -1243,7 +1318,9 @@ export default function SemesterReview() {
                         ? ypBody
                         : position === 'notOnList'
                           ? notOnListBody
-                          : section(position)}
+                          : isMeetingPosition(position)
+                            ? meetingPane(position)
+                            : section(position)}
                 </div>
               ))}
             </>
@@ -1278,7 +1355,7 @@ export default function SemesterReview() {
             aria-label={t('semester_review.present_stepper')}
             className="flex flex-wrap items-center gap-1 border-b border-outline-variant px-3 py-2 sm:px-4"
           >
-            {POSITIONS.map((position) => {
+            {positions.map((position) => {
               const here = position === presentAt;
               const done = writtenStates[position];
               return (
@@ -1326,7 +1403,7 @@ export default function SemesterReview() {
               {t('semester_review.previous')}
             </button>
             <p className="text-sm tabular-nums text-on-surface-variant" role="status" data-testid="semester-present-progress">
-              {fill(t('semester_review.position_of'), { n: presentOrder + 1, m: POSITIONS.length })}
+              {fill(t('semester_review.position_of'), { n: presentOrder + 1, m: positions.length })}
             </p>
             <button
               type="button"

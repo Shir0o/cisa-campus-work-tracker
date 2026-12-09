@@ -26,7 +26,7 @@ covers the page's layout and navigation.
 
 - **A: the overlay with a section rail** is the page. Top bar: close, term
   switcher, "n of m sections written" progress, Present, Print, Freeze to Board.
-  Left rail: Review (Numbers, Students, Not on the list) and Team sections, each
+  Left rail: Review (Numbers, Students, Not on the list), Team sections and Meeting notes (below), each
   with a written / not-started dot. Main column: section header with
   Previous/Next, the notes as sub-sections (each a `## Title` block of the
   section's Markdown; add, edit, delete with undo), and a side column with two
@@ -98,6 +98,37 @@ received it ("Pinned to Campus notes") and opens it.
 | Community saints | With the visitation page back: visits this term, homes visited, who went; listed saints not visited this term; saints reached by contacts and by whom; prayer burdens and answers; community one-offs | Gospel prayer burden, way forward |
 | Miscellaneous | One-off calendar events not in another section | Spring break trip, newsletter, activities of the month, National College Training |
 | Report | Linked to a Claude doc: "Update figures from tracker" refreshes linked figures only; drafts a summary from the ticked top insights only while nobody has edited the wording; "Bring into review" copies the doc into the section | Final wording |
+
+## Meeting notes
+
+The team holds review meetings each term (e.g. "Team Review Dec 8, 2026 Tue AM")
+and keeps their Google Meet / Gemini notes. They live in the review so the notes
+and the numbers are read together.
+
+- **Layout.** A third rail group, "Meeting notes", after Team: one item per
+  meeting of the selected term, oldest first, labelled with its title and a short
+  date (written / not-started dot like a section), and "Add meeting notes" last.
+  The button opens a small form for a title and a date (today to start) and
+  opens the meeting it creates. A meeting's pane has its title, date and an
+  optional Source link (e.g. the Google Doc), the notes in the same rich-text
+  Markdown editor the team sections use (saved the same way, up to 100000
+  characters since a long meeting runs past a section's box), and a delete
+  action behind a confirm. A Full-timer adds, edits and deletes, like the review
+  itself.
+- **Not sections.** Meetings are not counted in "n of m sections written" and are
+  not in Freeze to Board; the frozen page is unchanged. Previous/Next, Present
+  and Print step through them after the team sections; in Present the notes
+  read as Markdown with no editor, delete or field to change.
+- **Data.** `semester_reviews/{termId}/meetings/{meetingId}`: `title` (≤ 200),
+  `date` (`yyyy-MM-dd`), `notes` (Markdown, ≤ 100000, the Board page's ceiling),
+  optional `sourceUrl` (≤ 2000), `createdAt` and `updatedAt` (server time),
+  `updatedBy`, optional `updatedByName`. Full-timers only, like the sections;
+  `createdAt` is set once. The page keeps a live listener on the term's meetings.
+- **MCP.** `list_semester_review_meetings`, `get_semester_review_meeting`,
+  `create_semester_review_meeting` (refuses a second meeting with the same title
+  and date in the term, so a backfill is not added twice) and
+  `update_semester_review_meeting` (needs the meeting's current `updatedAt`,
+  like `update_semester_review`).
 
 ## Data to set up
 

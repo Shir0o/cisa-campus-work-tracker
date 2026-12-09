@@ -50,12 +50,18 @@ import {
   allInteractionsQuery,
   allPrayersQuery,
   allThreadsQuery,
+  createReviewMeeting,
+  deleteReviewMeeting,
   freezeReviewToBoard,
   moveContactCarer,
+  reviewMeetingsQuery,
   reviewNotesQuery,
   saveReviewList,
+  saveReviewMeeting,
   saveReviewNote,
   subscribeOpenTodos,
+  subscribeReviewMeetings,
+  type ReviewMeeting,
 } from '../lib/data/semesterReview';
 import type { TodoRow } from '../lib/semesterReviewSections';
 import {
@@ -757,6 +763,46 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     ).resolves.toBeUndefined();
     const saved = await getDocs(reviewNotesQuery(db, 'fall-2026'));
     expect(saved.docs.find((d) => d.id === 'c-mine')?.data().notes).toBe('needs a ride');
+  });
+
+  it('semester review — a Full-timer adds, lists, edits and deletes meeting notes, oldest first', async () => {
+    const db = dbFor(ADMIN);
+    const by = { uid: ADMIN, name: 'Admin' };
+    const later = await createReviewMeeting(db, 'fall-2026', { title: 'Team Review Dec 8, 2026 Tue AM', date: '2026-12-08' }, by);
+    const earlier = await createReviewMeeting(db, 'fall-2026', { title: 'Kickoff', date: '2026-09-02' }, by);
+    await expect(
+      saveReviewMeeting(db, 'fall-2026', later, { notes: '## Gemini\n- Keep Tuesdays', sourceUrl: 'https://docs.google.com/document/d/abc' }, by),
+    ).resolves.toBeUndefined();
+    await expect(saveReviewMeeting(db, 'fall-2026', later, { sourceUrl: '' }, by)).resolves.toBeUndefined();
+
+    const res = await awaitSnapshot<ReviewMeeting[]>(
+      (cb, onError) => subscribeReviewMeetings(db, 'fall-2026', cb, onError),
+      (meetings) => meetings.length >= 2,
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.map((m) => m.id)).toEqual([earlier, later]);
+      expect(res.value[1]).toMatchObject({ title: 'Team Review Dec 8, 2026 Tue AM', notes: '## Gemini\n- Keep Tuesdays', sourceUrl: '' });
+    }
+    // Another term's meetings are another list.
+    const other = await getDocs(reviewMeetingsQuery(db, 'spring-2027'));
+    expect(other.empty).toBe(true);
+
+    await assertSucceeds(deleteReviewMeeting(db, 'fall-2026', earlier));
+    const left = await getDocs(reviewMeetingsQuery(db, 'fall-2026'));
+    expect(left.docs.map((d) => d.id)).toEqual([later]);
+  });
+
+  it('semester review — a Trainee lists no meeting notes and writes none (negative)', async () => {
+    const trainee = dbFor(TRAINEE);
+    await assertFails(getDocs(reviewMeetingsQuery(trainee, 'fall-2025')));
+    const res = await awaitSnapshot<ReviewMeeting[]>((cb, onError) => subscribeReviewMeetings(trainee, 'fall-2025', cb, onError));
+    expect(res.ok).toBe(false);
+    await assertFails(createReviewMeeting(trainee, 'fall-2025', { title: 'Mine', date: '2026-12-08' }, { uid: TRAINEE, name: 'Tr' }));
+    const admin = dbFor(ADMIN);
+    const id = await createReviewMeeting(admin, 'fall-2025', { title: 'Theirs', date: '2026-12-09' }, { uid: ADMIN, name: 'Admin' });
+    await assertFails(saveReviewMeeting(trainee, 'fall-2025', id, { notes: 'x' }, { uid: TRAINEE, name: 'Tr' }));
+    await assertFails(deleteReviewMeeting(trainee, 'fall-2025', id));
   });
 
   it('semester review — Coordination reads the open to-dos live, pending only (#2142)', async () => {

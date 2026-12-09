@@ -2785,6 +2785,65 @@ describeRules('Firestore Security Rules', () => {
       // The same list of ids still writes.
       await assertSucceeds(setDoc(ref, pinned(Array.from({ length: 12 }, (_, i) => `pin-${i}`))));
     });
+
+    it('SR10: a Full-timer keeps a term\'s meeting notes; a Trainee and a signed-out visitor cannot, and the shape is checked', async () => {
+      await seedRoles();
+      const meeting = (uid: string) => ({
+        title: 'Team Review Dec 8, 2026 Tue AM',
+        date: '2026-12-08',
+        notes: '## Gemini notes\n\n- Keep Tuesday meetings.',
+        sourceUrl: 'https://docs.google.com/document/d/abc',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+        updatedByName: 'Tony',
+      });
+      const admin = getFirestore({ uid: 'admin1' });
+      const ref = doc(admin, 'semester_reviews', 'fall-2026', 'meetings', 'm1');
+      await assertSucceeds(setDoc(ref, meeting('admin1')));
+      await assertSucceeds(getDoc(ref));
+      await assertSucceeds(getDocs(collection(admin, 'semester_reviews', 'fall-2026', 'meetings')));
+      // The link is optional.
+      const noLink: Record<string, unknown> = { ...meeting('admin1') };
+      delete noLink.sourceUrl;
+      await assertSucceeds(setDoc(doc(admin, 'semester_reviews', 'fall-2026', 'meetings', 'm2'), noLink));
+      // A later edit stamps who and when, and may drop the link.
+      await assertSucceeds(
+        updateDoc(ref, { notes: 'Edited', sourceUrl: deleteField(), updatedAt: serverTimestamp(), updatedBy: 'admin1' }),
+      );
+      // Bad shapes: an extra key, notes past the ceiling, a title that is empty
+      // or too long, a date that is not a day, a link too long, a stamp that is
+      // not the caller's.
+      const other = doc(admin, 'semester_reviews', 'fall-2026', 'meetings', 'm3');
+      await assertFails(setDoc(other, { ...meeting('admin1'), extra: true }));
+      await assertFails(setDoc(other, { ...meeting('admin1'), notes: 'x'.repeat(100001) }));
+      await assertFails(setDoc(other, { ...meeting('admin1'), title: '' }));
+      await assertFails(setDoc(other, { ...meeting('admin1'), title: 'x'.repeat(201) }));
+      await assertFails(setDoc(other, { ...meeting('admin1'), date: 'Dec 8' }));
+      await assertFails(setDoc(other, { ...meeting('admin1'), sourceUrl: 'x'.repeat(2001) }));
+      await assertFails(setDoc(other, { ...meeting('admin1'), updatedBy: 'someone-else' }));
+      await assertFails(setDoc(other, { ...meeting('admin1'), createdAt: '2026-12-08' }));
+      // None of those left a document behind, so the ceiling itself still fits.
+      await assertSucceeds(setDoc(other, { ...meeting('admin1'), notes: 'x'.repeat(100000) }));
+      // The first write's createdAt stays: an edit may not move it.
+      await assertFails(updateDoc(ref, { createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: 'admin1' }));
+      // A Full-timer deletes a meeting.
+      await assertSucceeds(deleteDoc(doc(admin, 'semester_reviews', 'fall-2026', 'meetings', 'm2')));
+
+      const trainee = getFirestore({ uid: 'manager1' });
+      const theirs = doc(trainee, 'semester_reviews', 'fall-2026', 'meetings', 'm1');
+      await assertFails(getDoc(theirs));
+      await assertFails(getDocs(collection(trainee, 'semester_reviews', 'fall-2026', 'meetings')));
+      await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026', 'meetings', 'm4'), meeting('manager1')));
+      await assertFails(updateDoc(theirs, { notes: 'Mine', updatedAt: serverTimestamp(), updatedBy: 'manager1' }));
+      await assertFails(deleteDoc(theirs));
+
+      const anon = getFirestore();
+      await assertFails(getDoc(doc(anon, 'semester_reviews', 'fall-2026', 'meetings', 'm1')));
+      await assertFails(getDocs(collection(anon, 'semester_reviews', 'fall-2026', 'meetings')));
+      await assertFails(setDoc(doc(anon, 'semester_reviews', 'fall-2026', 'meetings', 'm5'), meeting('admin1')));
+      await assertFails(deleteDoc(doc(anon, 'semester_reviews', 'fall-2026', 'meetings', 'm1')));
+    });
   });
 
   describe('Tasks (team to-dos)', () => {
