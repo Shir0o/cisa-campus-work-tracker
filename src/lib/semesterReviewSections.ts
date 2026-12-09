@@ -985,12 +985,16 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   }
   for (const id of attendedBy.keys()) peopleById.set(id, personOf(id));
   // Someone tagged at a campus table met the team there even before anyone
-  // logged a contact this term, so the gospel funnel counts them (#2170).
+  // logged a contact this term, so the gospel funnel counts them (#2170). The
+  // table is also their first contact day: one follow-up after it is a second
+  // contact, the way the Club Rush report reads it (#2186).
+  const tableDayById = new Map<string, string>();
   for (const c of input.contacts) {
-    if (peopleById.has(c.id) || !metAtCampusEvent(c)) continue;
+    if (!metAtCampusEvent(c)) continue;
     const entered = createdDay(c);
     if (!entered || !between(entered, start, end)) continue;
-    peopleById.set(c.id, personOf(c.id));
+    tableDayById.set(c.id, entered);
+    if (!peopleById.has(c.id)) peopleById.set(c.id, personOf(c.id));
   }
   const people = [...peopleById.values()]
     .map((p) => ({ ...p, attended: (attendedBy.get(p.id) ?? []).sort() }))
@@ -1000,9 +1004,14 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
   const allMeetingDays = [...new Set(meetings.flatMap((m) => m.meetings.map((day) => day.date)))].sort();
   const refOf = (p: PersonFacts): PersonRef => ({ id: p.id, name: p.name });
   const onGospel = people.filter((p) => p.metOnGospel);
+  // Their logged contacts, plus the day they signed up at a campus table.
+  const contactDays = (p: PersonFacts): string[] => {
+    const tableDay = tableDayById.get(p.id);
+    return tableDay && !p.days.includes(tableDay) ? [...p.days, tableDay] : p.days;
+  };
   const gospel: GospelFunnel = {
     met: onGospel.map(refOf),
-    second: onGospel.filter((p) => p.days.length >= 2).map(refOf),
+    second: onGospel.filter((p) => contactDays(p).length >= 2).map(refOf),
     came: onGospel.filter((p) => p.attended.length > 0).map(refOf),
     regular: onGospel.filter((p) => cameRegularly(allMeetingDays, p.attended)).map(refOf),
   };
