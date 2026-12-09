@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildSemesterReview,
+  burdenSectionOf,
   isBibleStudy,
   previousTerm,
   recentTerms,
@@ -9,6 +10,7 @@ import {
   termId,
   termTag,
   termWindow,
+  ypGradeOf,
   type ReviewInput,
 } from '../lib/semesterReview';
 import type { Contact, Gathering, Interaction, Rhythm, Stage } from '../types';
@@ -293,6 +295,116 @@ describe('reviewMarkdown', () => {
     expect(md).toContain('**Sam**');
     expect(md).toContain('Read John together');
     expect(md).toContain('Came twice');
+  });
+
+  it('writes the YP pane, one heading per grade, with each person and their burden', () => {
+    const contacts = [
+      contact('y1', { name: 'Yara', tags: ['Fall 2026'], year: 'High school senior', carers: ['u-kevin'] }),
+      contact('y2', { name: 'Yuki', tags: ['Fall 2026'], year: 'High school junior' }),
+    ];
+    const review = buildSemesterReview(input({ contacts }));
+    const md = reviewMarkdown(
+      review,
+      {
+        y1: { burden: 'Come to the YP meeting', howItWent: 'Came once' },
+        y2: { burden: 'Read Mark 1', howItWent: '' },
+      },
+      (key) => key,
+    );
+    expect(md).toContain('## semester_review.yp');
+    expect(md).toContain('### semester_review.yp_grade_seniors');
+    expect(md).toContain('### semester_review.yp_grade_juniors');
+    expect(md).toContain('**Yara**');
+    expect(md).toContain('Come to the YP meeting');
+    expect(md).toContain('**Yuki**');
+    expect(md).toContain('Read Mark 1');
+  });
+});
+
+describe('buildSemesterReview — the YP pane', () => {
+  it('bands a year into the four grades', () => {
+    expect(ypGradeOf({ year: 'High school senior' })).toBe('seniors');
+    expect(ypGradeOf({ year: 'High school junior' })).toBe('juniors');
+    expect(ypGradeOf({ year: 'High school sophomore' })).toBe('younger');
+    expect(ypGradeOf({ year: '8th grade' })).toBe('younger');
+    expect(ypGradeOf({ year: 'middle school' })).toBe('younger');
+  });
+
+  it('puts a college year in college age only when the person is not a student of ours', () => {
+    expect(ypGradeOf({ year: 'Sophomore', isStudent: false })).toBe('collegeAge');
+    expect(ypGradeOf({ year: 'Graduate', isStudent: false })).toBe('collegeAge');
+    expect(ypGradeOf({ year: 'Sophomore', isStudent: true })).toBeNull();
+    expect(ypGradeOf({ year: 'High school senior', isStudent: true })).toBe('seniors');
+    expect(ypGradeOf({})).toBeNull();
+    expect(ypGradeOf({ year: 'Other' })).toBeNull();
+    expect(ypGradeOf({ year: 'Working' })).toBeNull();
+  });
+
+  it('stamps a burden by the section it belongs to, so the check names YP', () => {
+    expect(burdenSectionOf({ year: 'High school senior' })).toBe('yp');
+    expect(burdenSectionOf({ year: 'Sophomore', isStudent: false })).toBe('yp');
+    expect(burdenSectionOf({ year: 'Sophomore', isStudent: true })).toBe('students');
+    expect(burdenSectionOf({})).toBe('students');
+  });
+
+  it('lists a high-school person under YP, not College students, whatever isStudent says', () => {
+    const contacts = [
+      contact('senior', { tags: ['Fall 2026'], isStudent: true, year: 'High school senior', carers: ['u-kevin'] }),
+      contact('college', { tags: ['Fall 2026'], isStudent: true, year: 'Sophomore', carers: ['u-kevin'] }),
+    ];
+    const review = buildSemesterReview(input({ contacts }));
+    expect(review.groups.flatMap((g) => g.rows.map((r) => r.id))).toEqual(['college']);
+    expect(review.ypGroups.map((g) => [g.grade, g.rows.map((r) => r.id)])).toEqual([['seniors', ['senior']]]);
+    expect(review.report.students).toBe(1);
+  });
+
+  it('groups YP by grade in the doc order and skips a grade nobody is in', () => {
+    const contacts = [
+      contact('younger', { tags: ['Fall 2026'], year: 'High school freshman' }),
+      contact('junior', { tags: ['Fall 2026'], year: 'High school junior' }),
+      contact('age', { tags: ['Fall 2026'], year: 'Junior', isStudent: false }),
+      contact('senior', { tags: ['Fall 2026'], year: 'High school senior' }),
+    ];
+    const review = buildSemesterReview(input({ contacts }));
+    expect(review.ypGroups.map((g) => [g.grade, g.rows.map((r) => r.id)])).toEqual([
+      ['collegeAge', ['age']],
+      ['seniors', ['senior']],
+      ['juniors', ['junior']],
+      ['younger', ['younger']],
+    ]);
+    const onlySeniors = buildSemesterReview(input({ contacts: [contacts[3]] }));
+    expect(onlySeniors.ypGroups.map((g) => g.grade)).toEqual(['seniors']);
+  });
+
+  it('gives a YP person the facts and the term filter a student gets', () => {
+    const rhythms = [{ id: 'r-wed', name: 'Bible Study' }] as Rhythm[];
+    const gatherings = [gathering('g1', '2026-09-02', ['y1', 'y2'], { rhythmId: 'r-wed' })];
+    const contacts = [
+      contact('y1', { name: 'Yara', tags: ['Fall 2026'], year: 'High school senior', stage: 'Regular' }),
+      // Reached this term but carrying no tag: still on this term's YP list.
+      contact('y2', { name: 'Yuki', year: 'High school junior' }),
+      // Nobody reached them this term and no tag: not on the list.
+      contact('y3', { name: 'Yves', year: 'High school junior' }),
+    ];
+    const interactions = [touch('y1', '2026-09-01'), touch('y1', '2026-10-01'), touch('y2', '2026-09-08')];
+    const review = buildSemesterReview(input({ contacts, interactions, gatherings, rhythms }));
+    const rows = review.ypGroups.flatMap((g) => g.rows);
+    expect(rows.map((r) => r.id).sort()).toEqual(['y1', 'y2']);
+    expect(rows.find((r) => r.id === 'y1')).toMatchObject({
+      stage: 'Regular',
+      contacts: 2,
+      lastContact: '2026-10-01',
+      steady: false,
+      quietDays: 67,
+      bibleStudy: [{ weekday: 3, attended: 1, of: 1 }],
+    });
+  });
+
+  it('keeps a high-schooler in YP even when only someone other than a Full-timer serves them', () => {
+    const contacts = [contact('y1', { tags: ['Fall 2026'], year: 'High school senior', carers: ['u-trainee'] })];
+    const review = buildSemesterReview(input({ contacts, fullTimers: new Set(['u-kevin', 'u-tony']) }));
+    expect(review.ypGroups.flatMap((g) => g.rows.map((r) => r.id))).toEqual(['y1']);
+    expect(review.servedByOthers).toEqual([]);
   });
 });
 

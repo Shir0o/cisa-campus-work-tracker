@@ -14,6 +14,7 @@ import { calOneOffs, useCalendarSync } from '../lib/calendar/calendarSync';
 import { cn } from '../lib/utils';
 import {
   buildSemesterReview,
+  burdenSectionOf,
   previousTerm,
   recentTerms,
   reviewMarkdown,
@@ -22,6 +23,7 @@ import {
   termLabel,
   termTag,
   termWindow,
+  ypGradeOf,
   type ReviewNote,
   type ReviewStats,
   type SemesterReview as Review,
@@ -90,9 +92,10 @@ import InsightCard from '../components/semesterReview/InsightCard';
 /** How many terms back a student's history reaches. */
 const HISTORY_TERMS = 2;
 
-/** The rail's sections, in doc order: the review's own three, then the team's. */
-type Position = 'numbers' | 'students' | 'notOnList' | SectionKey;
-const POSITIONS: Position[] = ['numbers', 'students', 'notOnList', ...SECTION_KEYS];
+/** The rail's sections, in doc order: the review's own four (the students, then
+ *  the YP), then the team's. */
+type Position = 'numbers' | 'students' | 'yp' | 'notOnList' | SectionKey;
+const POSITIONS: Position[] = ['numbers', 'students', 'yp', 'notOnList', ...SECTION_KEYS];
 
 const KIND_ORDER: (keyof Omit<WeekLoad, 'weekStart'>)[] = ['inPerson', 'messages', 'calls', 'other'];
 // Ink shades, darkest first: the kinds are not people or steps, so they stay
@@ -389,7 +392,15 @@ export default function SemesterReview() {
       Object.entries(written ?? {}).flatMap(([id, note]) => {
         const burden = note.burden?.trim();
         if (!burden) return [];
-        return [{ id, name: data?.contacts.find((c) => c.id === id)?.name ?? id, section: 'students' as const, burden }];
+        const contact = data?.contacts.find((c) => c.id === id);
+        return [
+          {
+            id,
+            name: contact?.name ?? id,
+            section: contact ? burdenSectionOf(contact) : 'students',
+            burden,
+          },
+        ];
       }),
     [data],
   );
@@ -475,6 +486,10 @@ export default function SemesterReview() {
       const rows = new Map<string, { row: StudentRow; group: string }>();
       for (const group of review.groups) {
         for (const row of group.rows) rows.set(row.id, { row, group: group.label ?? t('semester_review.nobody_yet') });
+      }
+      for (const group of review.ypGroups) {
+        const label = t(`semester_review.yp_grade_${group.grade}`);
+        for (const row of group.rows) rows.set(row.id, { row, group: label });
       }
       const stageOf = new Map(data.contacts.map((c) => [c.id, c.stage]));
       return people.map((person) => {
@@ -622,11 +637,15 @@ export default function SemesterReview() {
   );
 
   // Whether each section has something in it yet: the app's own two are always
-  // written, Students once every card is, and a team section once the team has
-  // written in it. The rail's dots and the top bar's count both read this.
+  // written, Students and YP once every card is, and a team section once the
+  // team has written in it. The rail's dots and the top bar's count both read
+  // this.
+  const everyRowWritten = (groups: { rows: StudentRow[] }[]) =>
+    groups.every((group) => group.rows.every((row) => written(notes[row.id])));
   const writtenStates: Record<Position, boolean> = {
     numbers: Boolean(review),
-    students: Boolean(review) && review.groups.every((group) => group.rows.every((row) => written(notes[row.id]))),
+    students: Boolean(review) && everyRowWritten(review?.groups ?? []),
+    yp: Boolean(review) && everyRowWritten(review?.ypGroups ?? []),
     notOnList: Boolean(review),
   } as Record<Position, boolean>;
   for (const key of SECTION_KEYS) {
@@ -639,9 +658,11 @@ export default function SemesterReview() {
       ? t('semester_review.numbers')
       : position === 'students'
         ? t('semester_review.students')
-        : position === 'notOnList'
-          ? t('semester_review.not_on_list')
-          : t(`semester_review.section_${position}`);
+        : position === 'yp'
+          ? t('semester_review.yp')
+          : position === 'notOnList'
+            ? t('semester_review.not_on_list')
+            : t(`semester_review.section_${position}`);
 
   const railItem = (position: Position) => {
     const here = position === activePosition;
@@ -790,7 +811,7 @@ export default function SemesterReview() {
       )}
       {adding && (
         <AddStudent
-          contacts={data?.contacts ?? []}
+          contacts={(data?.contacts ?? []).filter((c) => !ypGradeOf(c))}
           listed={listedIds}
           onAdd={addStudent}
           onClose={() => setAdding(false)}
@@ -804,61 +825,60 @@ export default function SemesterReview() {
       {visibleGroups.length === 0 && (
         <p className="text-sm text-on-surface-variant">{t('semester_review.no_students')}</p>
       )}
-      <div className="space-y-4">
-        {visibleGroups.map((group) => {
-          const key = group.label ?? '';
-          const label = group.label ?? t('semester_review.nobody_yet');
-          const done = group.rows.filter((r) => written(notes[r.id])).length;
-          const open = !foldedGroups[key];
-          return (
-            <div key={key || 'nobody'} className="rounded-[20px] bg-surface-variant break-inside-avoid" data-testid="semester-group">
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-controls={`semester-group-${key || 'nobody'}`}
-                onClick={() => setFoldedGroups((groups) => ({ ...groups, [key]: open }))}
-                className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-[20px] px-4 py-3 text-left transition-colors hover:bg-on-surface/[0.04]"
-              >
-                <ChevronRight
-                  className={cn('h-4 w-4 shrink-0 text-on-surface-variant transition-transform', open && 'rotate-90')}
-                  aria-hidden="true"
-                />
-                <h3 className="text-base font-semibold text-on-surface">{label}</h3>
-                <span className="text-sm text-on-surface-variant">
-                  {fill(t('semester_review.n_students'), { n: group.rows.length })}
-                </span>
-                <span className="ml-auto flex items-center gap-2 text-xs text-on-surface-variant">
-                  {fill(t('semester_review.n_written'), { n: done, m: group.rows.length })}
-                  <span className="h-1.5 w-16 overflow-hidden rounded-full bg-background" aria-hidden>
-                    <span
-                      className="block h-full rounded-full bg-primary"
-                      style={{ width: `${group.rows.length ? Math.round((done / group.rows.length) * 100) : 0}%` }}
-                    />
-                  </span>
-                </span>
-              </button>
-              {open && (
-                <ul id={`semester-group-${key || 'nobody'}`} className="space-y-1 px-2 pb-2">
-                  {group.rows.map((row) => (
-                    <StudentCard
-                      key={row.id}
-                      row={row}
-                      note={notes[row.id]}
-                      termKey={id}
-                      term={term}
-                      by={by}
-                      history={historyOf(row.id)}
-                      onRemove={() => removeStudent(row.id)}
-                      moveTargets={moveTargets}
-                      onMove={(targetUid) => moveStudent(row.id, targetUid)}
-                    />
-                  ))}
-                </ul>
-              )}
-            </div>
-          );
-        })}
+      <PeopleGroups
+        groups={visibleGroups.map((group) => ({
+          key: group.label ?? '',
+          label: group.label ?? t('semester_review.nobody_yet'),
+          rows: group.rows,
+        }))}
+        foldPrefix="semester"
+        folded={foldedGroups}
+        onToggle={(key, open) => setFoldedGroups((groups) => ({ ...groups, [key]: open }))}
+        notes={notes}
+        termKey={id}
+        term={term}
+        by={by}
+        historyOf={historyOf}
+        onRemove={(contactId) => removeStudent(contactId)}
+        moveTargets={moveTargets}
+        onMove={(contactId, targetUid) => moveStudent(contactId, targetUid)}
+      />
+    </section>
+  );
+
+  // The YP pane: the same cards as the students, grouped by grade from `year`
+  // and read from the roster, so there is nothing to add, move or remove
+  // (#2146).
+  const ypBody = (
+    <section className="mb-8" data-testid="semester-section-yp">
+      <div className="mb-3">
+        <h2 className="text-xl font-semibold text-on-surface">{t('semester_review.yp')}</h2>
+        <p className="text-sm text-on-surface-variant">
+          {fill(t('semester_review.yp_summary'), {
+            n: review?.ypGroups.reduce((sum, group) => sum + group.rows.length, 0) ?? 0,
+            written:
+              review?.ypGroups.reduce((sum, group) => sum + group.rows.filter((row) => written(notes[row.id])).length, 0) ?? 0,
+          })}
+        </p>
       </div>
+      {(review?.ypGroups.length ?? 0) === 0 && (
+        <p className="text-sm text-on-surface-variant">{t('semester_review.no_yp')}</p>
+      )}
+      <PeopleGroups
+        groups={(review?.ypGroups ?? []).map((group) => ({
+          key: group.grade,
+          label: t(`semester_review.yp_grade_${group.grade}`),
+          rows: group.rows,
+        }))}
+        foldPrefix="yp"
+        folded={foldedGroups}
+        onToggle={(key, open) => setFoldedGroups((groups) => ({ ...groups, [key]: open }))}
+        notes={notes}
+        termKey={id}
+        term={term}
+        by={by}
+        historyOf={historyOf}
+      />
     </section>
   );
 
@@ -941,9 +961,11 @@ export default function SemesterReview() {
       ? numbersBody
       : presentAt === 'students'
         ? studentsBody
-        : presentAt === 'notOnList'
-          ? notOnListBody
-          : section(presentAt, true);
+        : presentAt === 'yp'
+          ? ypBody
+          : presentAt === 'notOnList'
+            ? notOnListBody
+            : section(presentAt, true);
 
   return (
     <div
@@ -1056,7 +1078,7 @@ export default function SemesterReview() {
               {t('semester_review.review_group')}
             </p>
             <ul className="flex gap-1 md:flex-col md:gap-0.5">
-              {(['numbers', 'students', 'notOnList'] as const).map(railItem)}
+              {(['numbers', 'students', 'yp', 'notOnList'] as const).map(railItem)}
             </ul>
           </div>
           <div className="min-w-0">
@@ -1129,9 +1151,11 @@ export default function SemesterReview() {
                     ? numbersBody
                     : position === 'students'
                       ? studentsBody
-                      : position === 'notOnList'
-                        ? notOnListBody
-                        : section(position)}
+                      : position === 'yp'
+                        ? ypBody
+                        : position === 'notOnList'
+                          ? notOnListBody
+                          : section(position)}
                 </div>
               ))}
             </>
@@ -1538,6 +1562,95 @@ const emptyNote = (note: ReviewNote | undefined): ReviewNote => ({
   notes: note?.notes ?? '',
 });
 
+/** A foldable group of people cards: the students under who serves them, and
+ *  the young people under their grade (#2146). */
+function PeopleGroups({
+  groups,
+  foldPrefix,
+  folded,
+  onToggle,
+  notes,
+  termKey,
+  term,
+  by,
+  historyOf,
+  onRemove,
+  moveTargets,
+  onMove,
+}: {
+  groups: { key: string; label: string; rows: StudentRow[] }[];
+  foldPrefix: string;
+  folded: Record<string, boolean>;
+  onToggle: (key: string, fold: boolean) => void;
+  notes: Record<string, ReviewNote | undefined>;
+  termKey: string;
+  term: Term;
+  by: { uid: string; name: string | null } | null;
+  historyOf: (contactId: string) => HistoryEntry[];
+  onRemove?: (contactId: string) => void;
+  moveTargets?: { uid: string; name: string }[];
+  onMove?: (contactId: string, targetUid: string) => unknown;
+}) {
+  const { t } = useLanguage();
+  return (
+    <div className="space-y-4">
+      {groups.map((group) => {
+        const foldKey = `${foldPrefix}:${group.key}`;
+        const listId = `${foldPrefix}-group-${group.key || 'nobody'}`;
+        const done = group.rows.filter((row) => written(notes[row.id])).length;
+        const open = !folded[foldKey];
+        return (
+          <div key={foldKey} className="rounded-[20px] bg-surface-variant break-inside-avoid" data-testid="semester-group">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => onToggle(foldKey, open)}
+              className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-[20px] px-4 py-3 text-left transition-colors hover:bg-on-surface/[0.04]"
+            >
+              <ChevronRight
+                className={cn('h-4 w-4 shrink-0 text-on-surface-variant transition-transform', open && 'rotate-90')}
+                aria-hidden="true"
+              />
+              <h3 className="text-base font-semibold text-on-surface">{group.label}</h3>
+              <span className="text-sm text-on-surface-variant">
+                {fill(t('semester_review.n_students'), { n: group.rows.length })}
+              </span>
+              <span className="ml-auto flex items-center gap-2 text-xs text-on-surface-variant">
+                {fill(t('semester_review.n_written'), { n: done, m: group.rows.length })}
+                <span className="h-1.5 w-16 overflow-hidden rounded-full bg-background" aria-hidden>
+                  <span
+                    className="block h-full rounded-full bg-primary"
+                    style={{ width: `${group.rows.length ? Math.round((done / group.rows.length) * 100) : 0}%` }}
+                  />
+                </span>
+              </span>
+            </button>
+            {open && (
+              <ul id={listId} className="space-y-1 px-2 pb-2">
+                {group.rows.map((row) => (
+                  <StudentCard
+                    key={row.id}
+                    row={row}
+                    note={notes[row.id]}
+                    termKey={termKey}
+                    term={term}
+                    by={by}
+                    history={historyOf(row.id)}
+                    onRemove={onRemove ? () => onRemove(row.id) : undefined}
+                    moveTargets={moveTargets}
+                    onMove={onMove ? (targetUid) => onMove(row.id, targetUid) : undefined}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** A review textarea that grows with its content, so a long note never sits
  *  behind an inner scrollbar. The card, not the field, is what scrolls. */
 function AutoGrowTextarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -1568,9 +1681,10 @@ function StudentCard({
   term: Term;
   by: { uid: string; name: string | null } | null;
   history: HistoryEntry[];
-  onRemove: () => void;
-  moveTargets: { uid: string; name: string }[];
-  onMove: MoveHandler;
+  /** A young person's list is read from `year`: no moving or removing (#2146). */
+  onRemove?: () => void;
+  moveTargets?: { uid: string; name: string }[];
+  onMove?: MoveHandler;
 }) {
   const { t, language } = useLanguage();
   // An unsaved edit; null shows the saved note, so a teammate's save comes in
@@ -1597,13 +1711,15 @@ function StudentCard({
   };
 
   const moveTo = async (targetUid: string) => {
+    const move = onMove;
+    if (!move) return;
     setMoveState('moving');
     if (!(await save())) {
       setMoveState('failed');
       return;
     }
     try {
-      await onMove(targetUid);
+      await move(targetUid);
       setMoveState('idle');
     } catch {
       setMoveState('failed');
@@ -1665,26 +1781,28 @@ function StudentCard({
             {t('semester_review.added_by_hand')}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-2 print:hidden">
-          <MenuSelect
-            value=""
-            options={moveTargets.map((target) => ({ value: target.uid, label: target.name }))}
-            onChange={(targetUid) => void moveTo(targetUid)}
-            ariaLabel={fill(t('semester_review.move_aria'), { name: row.name })}
-            placeholder={t('semester_review.move_to')}
-            disabled={!by || moveTargets.length === 0 || moveState === 'moving'}
-            buttonClassName="h-8 w-auto px-2.5 text-xs rounded-full"
-          />
-          <button
-            type="button"
-            aria-expanded={confirmRemove}
-            onClick={() => setConfirmRemove(true)}
-            className="inline-flex items-center gap-1 text-[12px] text-on-surface-variant hover:text-on-surface"
-          >
-            <X className="w-3.5 h-3.5" />
-            {t('semester_review.remove')}
-          </button>
-        </div>
+        {onRemove && onMove && (
+          <div className="ml-auto flex items-center gap-2 print:hidden">
+            <MenuSelect
+              value=""
+              options={(moveTargets ?? []).map((target) => ({ value: target.uid, label: target.name }))}
+              onChange={(targetUid) => void moveTo(targetUid)}
+              ariaLabel={fill(t('semester_review.move_aria'), { name: row.name })}
+              placeholder={t('semester_review.move_to')}
+              disabled={!by || !moveTargets?.length || moveState === 'moving'}
+              buttonClassName="h-8 w-auto px-2.5 text-xs rounded-full"
+            />
+            <button
+              type="button"
+              aria-expanded={confirmRemove}
+              onClick={() => setConfirmRemove(true)}
+              className="inline-flex items-center gap-1 text-[12px] text-on-surface-variant hover:text-on-surface"
+            >
+              <X className="w-3.5 h-3.5" />
+              {t('semester_review.remove')}
+            </button>
+          </div>
+        )}
       </div>
       <p className="text-[13px] text-on-surface-variant mt-1">{facts.join(' · ')}</p>
       {confirmRemove && (

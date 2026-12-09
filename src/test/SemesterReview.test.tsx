@@ -117,7 +117,10 @@ const baseDataset = {
   stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
 };
 
-type ReviewDataset = typeof baseDataset | ReturnType<typeof insightDataset>;
+type ReviewDataset =
+  | typeof baseDataset
+  | ReturnType<typeof insightDataset>
+  | ReturnType<typeof ypDataset>;
 let reviewDataset: ReviewDataset = baseDataset;
 
 /** A term that gives the page real insights: a Bible study that was full in
@@ -168,6 +171,32 @@ function insightDataset(direction: 'down' | 'up') {
     ],
     rhythms: [{ id: 'r-bs', name: 'Bible Study', cadence: { type: 'weekly', days: [2] }, location: 'Library', roster: [] }],
     stages: [{ id: 'st', label: 'Regular', color: 'bg-board-slate', order: 0 }],
+  };
+}
+
+/** The YP pane's people (#2146): a high-school senior who would otherwise be a
+ *  College student, a junior, a college-age young person out of the college
+ *  work, and a younger one. */
+function ypDataset() {
+  const young = [
+    { id: 'y1', name: 'Yara Senior', stage: 'Regular', tags: [baseTag], isStudent: true, year: 'High school senior', carers: ['u-kevin'] },
+    { id: 'y2', name: 'Yuki Junior', stage: 'First Contact', tags: [baseTag], isStudent: false, year: 'High school junior' },
+    { id: 'y3', name: 'Yves Age', stage: '', tags: [baseTag], isStudent: false, year: 'Sophomore' },
+    { id: 'y4', name: 'Yannis Young', stage: '', tags: [baseTag], isStudent: false, year: 'High school freshman' },
+  ];
+  return {
+    ...baseDataset,
+    contacts: [...baseDataset.contacts, ...young],
+    interactions: [
+      ...baseDataset.interactions,
+      ...young.map((person, index) => ({
+        id: `iy-${index}`,
+        contactId: person.id,
+        dateTime: `${baseDay}T12:00:0${index}`,
+        type: 'call',
+        userId: 'u-kevin',
+      })),
+    ],
   };
 }
 
@@ -270,6 +299,7 @@ describe('Semester review page', () => {
     notesCallback = null;
     openTodos = [];
     todoListeners = [];
+    reviewDataset = baseDataset;
     // The live section-notes store is shared by every test in the file.
     for (const key of Object.keys(sectionStore)) delete sectionStore[key];
   });
@@ -301,6 +331,7 @@ describe('Semester review page', () => {
     expect(names).toEqual([
       'Numbers Written',
       'Students Nothing written yet',
+      'YP Written',
       'Not on the list Written',
       'Coordination Written',
       'Campus Written',
@@ -310,7 +341,7 @@ describe('Semester review page', () => {
       'Miscellaneous Nothing written yet',
       'Report Nothing written yet',
     ]);
-    expect(screen.getByTestId('semester-written-count')).toHaveTextContent('4 of 10 sections written');
+    expect(screen.getByTestId('semester-written-count')).toHaveTextContent('5 of 11 sections written');
   });
 
   it('walks between sections with Previous and Next, and by the rail', async () => {
@@ -339,6 +370,7 @@ describe('Semester review page', () => {
     for (const position of [
       'numbers',
       'students',
+      'yp',
       'notOnList',
       'coordination',
       'campus',
@@ -376,6 +408,88 @@ describe('Semester review page', () => {
     expect(kevin).toHaveTextContent('1 of 1 written');
     expect(screen.getByText('Ola Penn')).toBeInTheDocument();
     expect(screen.getAllByTestId('semester-student')).toHaveLength(2);
+  });
+
+  it('opens a YP pane after the students, grouped by grade (#2146)', async () => {
+    reviewDataset = ypDataset();
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    const railNames = within(rail())
+      .getAllByRole('button')
+      .map((button) => button.textContent ?? '');
+    expect(railNames.findIndex((name) => name.startsWith('Students'))).toBe(1);
+    expect(railNames.findIndex((name) => name.startsWith('YP'))).toBe(2);
+
+    openSection('YP');
+    const pane = screen.getByTestId('semester-pane-yp');
+    expect(within(pane).getByRole('heading', { name: 'YP' })).toBeInTheDocument();
+    const groups = within(pane).getAllByTestId('semester-group');
+    expect(groups.map((group) => within(group).getByRole('heading').textContent)).toEqual([
+      'College age',
+      'Seniors',
+      'Juniors',
+      'Younger',
+    ]);
+    expect(within(groups[1]).getByText('Yara Senior')).toBeInTheDocument();
+    expect(within(groups[2]).getByText('Yuki Junior')).toBeInTheDocument();
+    expect(within(groups[0]).getByText('Yves Age')).toBeInTheDocument();
+    expect(within(groups[3]).getByText('Yannis Young')).toBeInTheDocument();
+    // A young person's list is read from `year`, so there is nothing to add or
+    // remove here, and the Students picker does not offer them either.
+    expect(within(pane).queryByRole('button', { name: /^Add student$/ })).toBeNull();
+    openSection('Students');
+    fireEvent.click(screen.getByRole('button', { name: /^Add student$/ }));
+    fireEvent.change(screen.getByLabelText('Search people by name'), { target: { value: 'Yara' } });
+    expect(screen.getByText('No one by that name.')).toBeInTheDocument();
+  });
+
+  it('leaves a high-schooler out of College students (#2146)', async () => {
+    reviewDataset = ypDataset();
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('Students');
+    const students = screen.getByTestId('semester-pane-students');
+    expect(await within(students).findByText('Sam Rivera')).toBeInTheDocument();
+    expect(within(students).queryByText('Yara Senior')).toBeNull();
+    expect(within(students).queryByText('Yuki Junior')).toBeNull();
+    expect(within(screen.getByTestId('semester-pane-yp')).getByText('Yara Senior')).toBeInTheDocument();
+  });
+
+  it("saves a young person's burden on their own record (#2146)", async () => {
+    reviewDataset = ypDataset();
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('YP');
+    const pane = screen.getByTestId('semester-pane-yp');
+    const card = (await within(pane).findAllByTestId('semester-student')).find((el) =>
+      el.textContent?.includes('Yara Senior'),
+    )!;
+    const burden = within(card).getByLabelText('Burden');
+    fireEvent.change(burden, { target: { value: 'Come to the YP meeting' } });
+    fireEvent.blur(burden);
+    await waitFor(() =>
+      expect(saveReviewNote).toHaveBeenCalledWith(
+        expect.anything(),
+        nowKey,
+        'y1',
+        expect.objectContaining({ burden: 'Come to the YP meeting' }),
+        { uid: 'u-tony', name: 'Tony' },
+      ),
+    );
+  });
+
+  it('freezes the YP pane into the Board page (#2146)', async () => {
+    reviewDataset = ypDataset();
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    fireEvent.click(screen.getByRole('button', { name: /Freeze to Board/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Freeze it' }));
+    await waitFor(() => expect(freezeReviewToBoard).toHaveBeenCalledTimes(1));
+    const [, page] = freezeReviewToBoard.mock.calls[0] as [unknown, { md: string }];
+    expect(page.md).toContain('### YP');
+    expect(page.md).toContain('#### Seniors');
+    expect(page.md).toContain('**Yara Senior**');
   });
 
   it('filters the student groups by Full-timer without touching saved notes', async () => {
@@ -730,6 +844,7 @@ describe('Semester review page', () => {
     ).toEqual([
       'Numbers Written',
       'Students Nothing written yet',
+      'YP Written',
       'Not on the list Written',
       'Coordination Written',
       'Campus Written',
@@ -740,7 +855,7 @@ describe('Semester review page', () => {
       'Report Nothing written yet',
     ]);
     expect(within(stepper).getByRole('button', { name: /^Campus/ })).toHaveAttribute('aria-current', 'page');
-    expect(within(present).getByTestId('semester-present-progress')).toHaveTextContent('Section 5 of 10');
+    expect(within(present).getByTestId('semester-present-progress')).toHaveTextContent('Section 6 of 11');
   });
 
   it('steps sections with the footer and the arrow keys, but not while typing in a notes box (#2138)', async () => {

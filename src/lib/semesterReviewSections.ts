@@ -17,7 +17,8 @@ import {
   contactKind,
   dayOf,
   reacherOf,
-  reviewMarkdown,
+  reviewHeadMarkdown,
+  ypMarkdown,
   type BibleStudyMeeting,
   type ContactItem,
   type PersonRef,
@@ -1242,11 +1243,16 @@ export function fullReviewMarkdown(
   t: (key: string) => string,
   pinned: Partial<Record<SectionKey, readonly string[]>> = {},
 ): string {
-  const [title, ...students] = reviewMarkdown(review, studentNotes, t).trimEnd().split('\n');
+  const [title, ...students] = reviewHeadMarkdown(review, studentNotes, t).join('\n').trimEnd().split('\n');
+  const levelUp = (lines: string[]) => lines.map((line) => (/^#+ /.test(line) ? `#${line}` : line));
   const lines = [title, ''];
   lines.push(...sectionMarkdown('coordination', facts, sectionNotes.coordination, t, pinned.coordination));
   lines.push(`## ${t('semester_review.students')}`);
-  lines.push(...students.map((line) => (line.startsWith('## ') ? `#${line}` : line)), '');
+  lines.push(...levelUp(students), '');
+  // The young people sit straight after the students, before the doc's other
+  // sections (#2146).
+  const yp = ypMarkdown(review, studentNotes, t);
+  if (yp.length) lines.push(...levelUp(yp), '');
   for (const key of SECTION_KEYS) {
     if (key === 'coordination') continue;
     lines.push(...sectionMarkdown(key, facts, sectionNotes[key], t, pinned[key]));
