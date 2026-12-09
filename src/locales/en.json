@@ -2442,6 +2442,7 @@
     "insight_see_contacts": "See the contacts",
     "insight_pin": "Pin to notes",
     "insight_unpin": "Unpin",
+    "insight_pinned_to": "Pinned to {section} notes",
     "body": "Body text",
     "heading": "Heading",
     "bold": "Bold",

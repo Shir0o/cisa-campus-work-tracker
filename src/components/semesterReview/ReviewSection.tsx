@@ -92,7 +92,11 @@ export default function ReviewSection({
   const [pinState, setPinState] = React.useState<'idle' | 'failed'>('idle');
   // The Coordination timeline folds after ten rows until the team asks (#2175).
   const [showAllOneOffs, setShowAllOneOffs] = React.useState(false);
-  const pinned = insights.filter((insight) => pins.includes(insight.id));
+  // The chips read in the order the team pinned them, not the cards' ranking,
+  // so the strip and the frozen page say the same thing (#2177).
+  const pinned = pins
+    .map((id) => insights.find((insight) => insight.id === id))
+    .filter((insight): insight is Insight => Boolean(insight));
 
   const dayLabel = (day: string) =>
     new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -820,14 +824,18 @@ export default function ReviewSection({
       <span className="block text-xs font-medium text-on-surface-variant mb-1">{t('semester_review.section_notes')}</span>
       {pinned.length > 0 && (
         <ul className="mb-2 flex flex-wrap gap-1.5" data-testid={`semester-pins-${sectionKey}`} aria-label={t('semester_review.insights_pinned_heading')}>
-          {pinned.map((insight) => {
+          {pinned.map((insight, index) => {
             const sentence = insightSentence(insight, t);
             return (
               <li
                 key={insight.id}
+                title={sentence}
                 className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-variant px-2.5 py-1 text-[12px] text-on-surface"
               >
-                <span className="truncate">{sentence}</span>
+                <span className="shrink-0 text-[11px] font-semibold tabular-nums text-on-surface-variant" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <span className="line-clamp-2 min-w-0">{sentence}</span>
                 {!presenting && (
                   <button
                     type="button"
