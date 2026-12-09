@@ -1115,6 +1115,8 @@ export interface Insight {
 
 /** Three a section is a page, not a spreadsheet; the top three overall lead. */
 const MAX_INSIGHTS_PER_SECTION = 3;
+/** The page's lead shows at most this many, one a section (#2184). */
+const MAX_TOP_INSIGHTS = 3;
 /** Under five people the page counts, it never gives percentages. */
 const MIN_PEOPLE_FOR_SHARE = 5;
 /** A funnel drawn from one or two people says nothing. */
@@ -1159,7 +1161,8 @@ function relativeChange(delta: number, base: number): number {
 /** What the term's numbers say, strongest first: each insight carries the
  *  sentence to say, the rows behind it, and how far it moved. Kinds count
  *  different things, so they are ranked by the `score` share rather than the
- *  raw `size` (#2171). Every kind is derived from the two terms' facts, so an
+ *  raw `size` (#2171); equal shares fall back to the bigger `size`, then the
+ *  id (#2184). Every kind is derived from the two terms' facts, so an
  *  edit in the tracker moves them at once. Uncapped: a pinned chip resolves
  *  against the whole list (#2169), so a pin outlives its place in a section's
  *  top three. */
@@ -1391,7 +1394,9 @@ export function allInsights(facts: SectionFacts, lastFacts: SectionFacts | null)
     });
   }
 
-  return found.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  // A score tie is a real tie only if the movements are the same size; the
+  // bigger raw change leads, then the id keeps the order stable (#2184).
+  return found.sort((a, b) => b.score - a.score || b.size - a.size || a.id.localeCompare(b.id));
 }
 
 /** The page's cards: the three biggest in each section, strongest first. */
@@ -1403,6 +1408,21 @@ export function buildInsights(facts: SectionFacts, lastFacts: SectionFacts | nul
     perSection.set(insight.section, used + 1);
     return true;
   });
+}
+
+/** The three that lead the page: the strongest insight from each section, so
+ *  one loud section cannot say the same thing three times. A burden is left
+ *  out — it is personal, and it belongs in the Students and YP cards (#2184). */
+export function overallTopInsights(ranked: readonly Insight[]): Insight[] {
+  const top: Insight[] = [];
+  const taken = new Set<InsightSection>();
+  for (const insight of ranked) {
+    if (insight.kind === 'burden' || taken.has(insight.section)) continue;
+    taken.add(insight.section);
+    top.push(insight);
+    if (top.length === MAX_TOP_INSIGHTS) break;
+  }
+  return top;
 }
 
 /** The sections as Board markdown, each under its own heading: the numbers the
