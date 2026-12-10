@@ -757,7 +757,7 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
   it('semester review — a Full-timer keeps the list and team notes', async () => {
     const db = dbFor(ADMIN);
     const by = { uid: ADMIN, name: 'Admin' };
-    await expect(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: ['c-other'], ypAdded: ['c-mine'] }, by)).resolves.toBeUndefined();
+    await expect(saveReviewList(db, 'fall-2026', { added: ['c-mine'], removed: ['c-other'], ypAdded: ['c-mine'], steady: ['c-mine'] }, by)).resolves.toBeUndefined();
     await expect(
       saveReviewNote(db, 'fall-2026', 'c-mine', { burden: 'b', howItWent: 'h', teamNotes: 'said together', notes: 'needs a ride' }, by),
     ).resolves.toBeUndefined();

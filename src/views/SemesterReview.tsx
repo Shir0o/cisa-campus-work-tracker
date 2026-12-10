@@ -376,12 +376,14 @@ export default function SemesterReview() {
       removed: list.removed.filter((x) => x !== contactId),
       // Adding them as a student takes them back out of the YP list.
       ypAdded: list.ypAdded.filter((x) => x !== contactId),
+      ...(list.steady ? { steady: list.steady } : {}),
     });
   const addYp = (contactId: string) =>
     changeList({
       added: list.added.filter((x) => x !== contactId),
       removed: list.removed.filter((x) => x !== contactId),
       ypAdded: [...list.ypAdded.filter((x) => x !== contactId), contactId],
+      ...(list.steady ? { steady: list.steady } : {}),
     });
   const removeStudent = (contactId: string) =>
     changeList({
@@ -389,12 +391,14 @@ export default function SemesterReview() {
       removed: [...list.removed.filter((x) => x !== contactId), contactId],
       // `ypAdded` stays, so Put back returns a hand-added young person to YP.
       ypAdded: list.ypAdded,
+      ...(list.steady ? { steady: list.steady } : {}),
     });
   const putBack = (contactId: string) =>
     changeList({
       added: list.added,
       removed: list.removed.filter((x) => x !== contactId),
       ypAdded: list.ypAdded,
+      ...(list.steady ? { steady: list.steady } : {}),
     });
 
   const moveStudent = async (contactId: string, targetUid: string) => {

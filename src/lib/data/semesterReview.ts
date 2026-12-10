@@ -228,6 +228,10 @@ export interface ReviewList {
    *  `year` says (#2215). Kept through a removal, so "Put back" restores the
    *  right pane. */
   ypAdded: string[];
+  /** Students a Full-timer counts as Steady by hand, when the contact pattern
+   *  falls just outside the rule. Optional so existing review-list documents
+   *  keep their shape. */
+  steady?: string[];
 }
 
 /** Move a student from whoever serves them to another Full-timer. The target
@@ -266,7 +270,8 @@ export function subscribeReviewList(
     (snap) => {
       const data = snap.data() ?? {};
       const ids = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
-      cb({ added: ids(data.added), removed: ids(data.removed), ypAdded: ids(data.ypAdded) });
+      const steady = data.steady === undefined ? undefined : ids(data.steady);
+      cb({ added: ids(data.added), removed: ids(data.removed), ypAdded: ids(data.ypAdded), ...(steady ? { steady } : {}) });
     },
     (e) => (onError ? onError(e) : console.error('semester review list subscription error', e)),
   );
@@ -282,6 +287,7 @@ export async function saveReviewList(
     added: [...new Set(list.added)].slice(0, 500),
     removed: [...new Set(list.removed)].slice(0, 500),
     ypAdded: [...new Set(list.ypAdded)].slice(0, 500),
+    ...(list.steady ? { steady: [...new Set(list.steady)].slice(0, 500) } : {}),
     updatedAt: serverTimestamp(),
     updatedBy: by.uid,
     ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),

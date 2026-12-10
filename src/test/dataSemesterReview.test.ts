@@ -164,8 +164,8 @@ describe('subscriptions', () => {
   it('keeps only string ids in the hand-made list', () => {
     const cb = vi.fn();
     subscribeReviewList(db, 'fall-2026', cb);
-    fs.snapshots[0].next({ data: () => ({ added: ['a', 3, 'b'], removed: 'nope', ypAdded: ['y', null] }) });
-    expect(cb).toHaveBeenCalledWith({ added: ['a', 'b'], removed: [], ypAdded: ['y'] });
+    fs.snapshots[0].next({ data: () => ({ added: ['a', 3, 'b'], removed: 'nope', ypAdded: ['y', null], steady: ['s', 4] }) });
+    expect(cb).toHaveBeenCalledWith({ added: ['a', 'b'], removed: [], ypAdded: ['y'], steady: ['s'] });
     fs.snapshots[0].next({ data: () => undefined });
     expect(cb).toHaveBeenLastCalledWith({ added: [], removed: [], ypAdded: [] });
   });
@@ -251,11 +251,12 @@ describe('writes', () => {
   });
 
   it('saves the hand-made list without repeats', async () => {
-    await saveReviewList(db, 't', { added: ['a', 'a', 'b'], removed: ['c'], ypAdded: ['y', 'y'] }, by);
+    await saveReviewList(db, 't', { added: ['a', 'a', 'b'], removed: ['c'], ypAdded: ['y', 'y'], steady: ['s', 's'] }, by);
     expect(fs.set[0].data).toMatchObject({
       added: ['a', 'b'],
       removed: ['c'],
       ypAdded: ['y'],
+      steady: ['s'],
       updatedByName: 'Pat',
     });
     await saveReviewList(db, 't', { added: [], removed: [], ypAdded: [] }, { uid: 'u1' });

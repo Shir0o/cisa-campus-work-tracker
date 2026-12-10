@@ -158,8 +158,10 @@ export interface ReviewInput {
    *  (a Trainee) is left off the list; the numbers still count everyone. */
   fullTimers?: ReadonlySet<string>;
   /** Students a Full-timer added to or took off this term's list by hand, and
-   *  the young people they put on the YP list by hand (#2215). */
-  manual?: { added: string[]; removed: string[]; ypAdded?: string[] };
+   *  the young people they put on the YP list by hand (#2215), plus students
+   *  they count as Steady by hand when the contact pattern falls just outside
+   *  the rule. */
+  manual?: { added: string[]; removed: string[]; ypAdded?: string[]; steady?: string[] };
 }
 
 /** A person as the review names them: a tracker id, or a sheet-only name. */
@@ -413,7 +415,8 @@ function termStats(
   tag: string,
   inPersonDays: Map<string, Set<string>>,
 ) {
-  const cohort = input.contacts.filter((c) => hasTag(c, tag));
+  const steadyByHand = new Set(input.manual?.steady ?? []);
+  const cohort = input.contacts.filter((c) => hasTag(c, tag) || steadyByHand.has(c.id));
   const people: Record<StatKey, PersonRef[]> = {
     cohort: [],
     reached: [],
@@ -440,7 +443,9 @@ function termStats(
     }
 
     const uniqueInWindow = [...new Set(inWindow)];
-    if (uniqueInWindow.length >= 2) {
+    if (steadyByHand.has(person.id)) {
+      people.steady.push(ref);
+    } else if (uniqueInWindow.length >= 2) {
       let gap = daysBetween(uniqueInWindow[uniqueInWindow.length - 1], end);
       for (let i = 1; i < uniqueInWindow.length; i++) gap = Math.max(gap, daysBetween(uniqueInWindow[i - 1], uniqueInWindow[i]));
       if (gap <= STEADY_MAX_GAP_DAYS) people.steady.push(ref);
@@ -633,6 +638,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   const groupMap = new Map<string | null, StudentRow[]>();
   const ypMap = new Map<YpBand, StudentRow[]>();
   const added = new Set(input.manual?.added ?? []);
+  const steadyByHand = new Set(input.manual?.steady ?? []);
   const ypByHand = new Set(input.manual?.ypAdded ?? []);
   const removedIds = new Set(input.manual?.removed ?? []);
   const removed: PersonRef[] = [];
@@ -643,8 +649,8 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   const rowOf = (person: Contact, byHand: boolean, all: string[], inWindow: string[]): StudentRow => {
     const went = presentAt.get(person.id);
     const uniqueInWindow = [...new Set(inWindow)];
-    let steady = false;
-    if (uniqueInWindow.length >= 2) {
+    let steady = steadyByHand.has(person.id);
+    if (!steady && uniqueInWindow.length >= 2) {
       let gap = daysBetween(uniqueInWindow[uniqueInWindow.length - 1], end);
       for (let i = 1; i < uniqueInWindow.length; i++) gap = Math.max(gap, daysBetween(uniqueInWindow[i - 1], uniqueInWindow[i]));
       steady = gap <= STEADY_MAX_GAP_DAYS;
