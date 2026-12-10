@@ -72,6 +72,27 @@ function campusDayNumber(ms: number): number {
   return Date.UTC(part("year"), part("month") - 1, part("day")) / DAY_MS;
 }
 
+/** The campus calendar month (1–12) and day (1–31) at `ms`. */
+function campusMonthDay(ms: number): { month: number; day: number } {
+  if (Number.isNaN(ms)) return { month: NaN, day: NaN };
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: CAMPUS_TIME_ZONE,
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(ms));
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return { month: part("month"), day: part("day") };
+}
+
+/** The team's weekly rhythm reminders pause over the winter break: December 1
+ *  through February 15 on the campus clock, resuming February 16. Personal
+ *  Follow-up and @mention reminders keep their own schedule. */
+export function teamRemindersPaused(now: number | Date | string): boolean {
+  const ms = typeof now === "number" ? now : new Date(now).getTime();
+  const { month, day } = campusMonthDay(ms);
+  return month === 12 || month === 1 || (month === 2 && day <= 15);
+}
+
 const excerpt = (body: string) =>
   body.length > 140 ? body.slice(0, 140).trimEnd() + "…" : body;
 
@@ -202,6 +223,7 @@ export function weeklyRemindersDue(
   schedule: ReminderSchedule | null | undefined,
   now: number | Date | string,
 ): DueWeeklyReminder[] {
+  if (teamRemindersPaused(now)) return [];
   const sched = schedule ?? DEFAULT_REMINDER_SCHEDULE;
   const { weekday, hour } = campusWeekdayHour(now);
   const nowDay = campusDayNumber(typeof now === "number" ? now : new Date(now).getTime());
