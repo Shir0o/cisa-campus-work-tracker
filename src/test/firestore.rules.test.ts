@@ -2684,6 +2684,7 @@ describeRules('Firestore Security Rules', () => {
         added: ['c1'],
         removed: ['c2'],
         ypAdded: ['c3'],
+        steady: ['c4'],
         updatedAt: serverTimestamp(),
         updatedBy: uid,
         updatedByName: 'Tony',
@@ -2697,6 +2698,7 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(setDoc(ref, { ...list('admin1'), added: 'c1' }));
       // The young people put on the YP list by hand are a list of ids too (#2215).
       await assertFails(setDoc(ref, { ...list('admin1'), ypAdded: 'c3' }));
+      await assertFails(setDoc(ref, { ...list('admin1'), steady: 'c4' }));
       const trainee = getFirestore({ uid: 'manager1' });
       await assertFails(getDoc(doc(trainee, 'semester_reviews', 'fall-2026')));
       await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026'), list('manager1')));

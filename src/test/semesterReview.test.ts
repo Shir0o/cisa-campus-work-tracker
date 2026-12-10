@@ -125,6 +125,19 @@ describe('buildSemesterReview — the numbers at the top', () => {
     expect(stats.steady).toBe(1);
   });
 
+  it('counts a student as steady by hand, and keeps them in the cohort', () => {
+    const contacts = [
+      contact('hand', { name: 'Hand Steady', isStudent: true }),
+      contact('tagged', { name: 'Tagged', tags: ['Fall 2026'] }),
+    ];
+    const review = buildSemesterReview(
+      input({ contacts, manual: { added: ['hand'], removed: [], steady: ['hand'] } }),
+    );
+    expect(review.stats.steady).toBe(1);
+    expect(review.statPeople.steady.map((p) => p.id)).toEqual(['hand']);
+    expect(review.groups.flatMap((g) => g.rows).find((r) => r.id === 'hand')?.steady).toBe(true);
+  });
+
   it('normalizes legacy cohort tags and parses timezone-aware interaction dates in local time', () => {
     const contacts = [
       contact('legacy', { tags: ["Fall '26"] }),
