@@ -657,13 +657,21 @@ export default function ReviewSection({
     known = (
       <>
         <FactGroup heading={t('semester_review.church_students_heading')}>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <StatTile
               value={facts.churchStudents.length}
               label={t('semester_review.church_tile_students')}
               ariaLabel={fill(t('semester_review.church_students_row'), { n: facts.churchStudents.length })}
               onClick={() => showPeople(t('semester_review.church_students'), facts.churchStudents)}
             />
+            {facts.smallGroups.length > 0 && (
+              <StatTile
+                value={facts.smallGroupCame.length}
+                label={t('semester_review.church_tile_came')}
+                ariaLabel={fill(t('semester_review.small_group_came'), { n: facts.smallGroupCame.length })}
+                onClick={() => showPeople(t('semester_review.church_tile_came'), facts.smallGroupCame)}
+              />
+            )}
             <StatTile
               value={facts.churchLifeJoins.length}
               label={t('semester_review.church_tile_joined')}

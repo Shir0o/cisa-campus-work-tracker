@@ -344,6 +344,8 @@ export interface SectionFacts {
   smallGroups: SmallGroupRow[];
   /** Listed students who came to no small group this term (#2147). */
   studentsInNoGroup: PersonRef[];
+  /** Distinct listed students who came to at least one small-group meeting. */
+  smallGroupCame: PersonRef[];
   /** Listed students whose kind was set in the church life inside the term
    *  (#2147). */
   churchLifeJoins: PersonRef[];
@@ -723,6 +725,13 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
       };
     });
   const inAGroup = new Set(smallGroups.flatMap((g) => g.students.map((s) => s.id)));
+  const smallGroupCame: PersonRef[] = [
+    ...new Map(
+      smallGroups
+        .flatMap((group) => group.students)
+        .map((student) => [student.id, { id: student.id, name: student.name }] as const),
+    ).values(),
+  ].sort(byName);
   const studentsInNoGroup: PersonRef[] = [...input.studentIds]
     .filter((id) => !inAGroup.has(id))
     .map((id) => ({ id, name: nameOf(id) }))
@@ -1096,6 +1105,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     traineePairs,
     traineeWeekly,
     smallGroups,
+    smallGroupCame,
     studentsInNoGroup,
     churchLifeJoins,
     churchStudents,
@@ -1534,6 +1544,9 @@ export function sectionMarkdown(
     // Each small group's Fridays, then each student's share of them; then the
     // two lists the section exists for — who is in no group, and who joined the
     // church life this term (#2147).
+    if (facts.smallGroupCame.length) {
+      add(fill('semester_review.small_group_came', { n: facts.smallGroupCame.length }));
+    }
     for (const group of facts.smallGroups) {
       add(
         fill('semester_review.small_group_line', {

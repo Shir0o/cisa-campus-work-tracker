@@ -612,6 +612,10 @@ describe('the Church life section (#2147)', () => {
       { id: 'stu-a', name: 'Avery Stone', came: 2, of: 2 },
       { id: 'stu-b', name: 'Blake Fern', came: 1, of: 2 },
     ]);
+    expect(facts.smallGroupCame).toEqual([
+      { id: 'stu-a', name: 'Avery Stone' },
+      { id: 'stu-b', name: 'Blake Fern' },
+    ]);
     expect(facts.studentsInNoGroup).toEqual([]);
   });
 
@@ -630,6 +634,10 @@ describe('the Church life section (#2147)', () => {
     expect(facts.smallGroups[0].students).toEqual([
       { id: 'stu-a', name: 'Avery Stone', came: 2, of: 2 },
       { id: 'stu-b', name: 'Blake Fern', came: 1, of: 2 },
+    ]);
+    expect(facts.smallGroupCame).toEqual([
+      { id: 'stu-a', name: 'Avery Stone' },
+      { id: 'stu-b', name: 'Blake Fern' },
     ]);
     expect(facts.studentsInNoGroup).toEqual([]);
   });
@@ -709,6 +717,7 @@ describe('the Church life section (#2147)', () => {
     expect(sectionMarkdown('churchLife', facts, undefined, t)).toEqual([
       '## Church life',
       '',
+      '- 1 came to a small group at least once',
       '- Friday Small Group A: 1 Fridays · 1 students',
       '  - Avery Stone: 1 of 1',
       '- 1 students on the list in no small group',

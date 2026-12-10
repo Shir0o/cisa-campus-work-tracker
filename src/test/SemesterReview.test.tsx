@@ -2074,6 +2074,9 @@ describe('Church life small groups (#2147)', () => {
     expect(within(facts).getByRole('button', { name: '1 students on the list in no small group' })).toHaveTextContent(
       '1in no small group',
     );
+    expect(within(facts).getByRole('button', { name: '2 came to a small group at least once' })).toHaveTextContent(
+      '2came to a group',
+    );
     expect(within(facts).getByRole('button', { name: '1 joined the church life this semester' })).toHaveTextContent(
       '1joined this semester',
     );
