@@ -209,6 +209,17 @@ describe('App Component', () => {
     expect(screen.getByLabelText('Password')).toHaveAttribute('id', 'signin-password');
   });
 
+  it('uses the Ink non-stadium input radius and 14px button radius on the sign-in form', () => {
+    render(<App />);
+    for (const field of [screen.getByLabelText('Email'), screen.getByLabelText('Password')]) {
+      expect(field.className).toMatch(/\brounded-sm\b/);
+      expect(field.className).not.toMatch(/\brounded-(?:lg|xl|full)\b/);
+    }
+    for (const name of ['Sign in with Google', 'Sign in with email']) {
+      expect(screen.getByRole('button', { name }).className).toMatch(/\brounded-\[14px\]/);
+    }
+  });
+
   it('keeps Google as the only filled primary CTA and demotes email sign-in', () => {
     render(<App />);
     const googleBtn = screen.getByRole('button', { name: 'Sign in with Google' });

@@ -152,7 +152,7 @@ function EmailPasswordForm() {
           placeholder={t("auth.email_placeholder")}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="w-full px-4 py-3 rounded-xl bg-surface border border-outline-variant focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary outline-none text-on-surface placeholder:text-on-surface-variant/70 transition-colors"
+          className="w-full h-11 px-3.5 rounded-sm bg-background border border-outline focus:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/10 outline-none text-[14.5px] text-on-surface placeholder:text-on-surface-variant/85 transition-colors"
           required
         />
       </div>
@@ -172,7 +172,7 @@ function EmailPasswordForm() {
             placeholder={t("auth.password_placeholder")}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-4 py-3 pr-12 rounded-xl bg-surface border border-outline-variant focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary outline-none text-on-surface placeholder:text-on-surface-variant/70 transition-colors"
+            className="w-full h-11 pl-3.5 pr-12 rounded-sm bg-background border border-outline focus:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/10 outline-none text-[14.5px] text-on-surface placeholder:text-on-surface-variant/85 transition-colors"
             required
           />
           <button
@@ -182,7 +182,7 @@ function EmailPasswordForm() {
               passwordRef.current?.focus();
             }}
             aria-label={showPassword ? t("auth.hide_password") : t("auth.show_password")}
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-on-surface-variant hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-[8px] text-on-surface-variant hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
           >
             {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
           </button>
@@ -196,7 +196,7 @@ function EmailPasswordForm() {
       <button
         type="submit"
         disabled={busy}
-        className="w-full py-3 bg-surface text-on-surface border border-outline rounded-full font-semibold hover:bg-surface-container-high active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-all disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
+        className="w-full h-11 min-h-[44px] bg-surface text-on-surface border border-outline rounded-[14px] font-semibold hover:bg-surface-container-high active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface transition-all disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
       >
         {busy ? t("auth.signing_in") : t("auth.sign_in_email")}
       </button>
@@ -298,7 +298,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
           data-testid="mfa-challenge-view"
           className="min-h-screen flex flex-col items-center justify-center bg-background px-6 pt-[max(env(safe-area-inset-top),1.5rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]"
         >
-          <div className="max-w-md w-full bg-surface-container rounded-xl p-8 text-center border border-outline-variant">
+          <div className="max-w-md w-full bg-surface rounded-xl p-8 text-center">
             <h2 className="text-3xl font-regular mb-2">Enter your security code</h2>
             <p className="text-on-surface-variant mb-6">
               This account has a second factor. Open your authenticator app and enter the 6-digit code to finish signing in.
@@ -319,7 +319,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
               <button
                 type="submit"
                 disabled={mfaBusy || mfaCode.length !== 6}
-                className="w-full py-3 bg-primary text-on-primary rounded-full font-semibold hover:opacity-90 active:scale-95 transition-all disabled:opacity-60"
+                className="w-full h-11 min-h-[44px] bg-primary text-on-primary rounded-[14px] font-semibold hover:opacity-90 active:scale-95 transition-all disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
               >
                 {mfaBusy ? "Verifying…" : "Verify"}
               </button>
@@ -344,8 +344,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
         data-testid="sign-in-view"
         className="min-h-screen flex flex-col items-center justify-center bg-background px-6 pt-[max(env(safe-area-inset-top),1.5rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]"
       >
-        <div className="max-w-md w-full bg-surface-container rounded-2xl p-6 sm:p-8 shadow-sm text-center border border-outline-variant">
-          <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-balance mb-3">
+        <div className="max-w-md w-full bg-surface rounded-xl p-6 sm:p-8 text-center">
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-on-surface text-balance mb-3">
             {t("auth.welcome_title")}
           </h1>
           <p className="text-on-surface-variant mb-8">
@@ -355,7 +355,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
             onClick={handleSignIn}
             disabled={googleBusy}
             aria-busy={googleBusy}
-            className="w-full py-4 bg-primary text-on-primary rounded-full font-semibold flex items-center justify-center gap-3 hover:opacity-90 active:scale-[0.98] disabled:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none transition-all disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
+            className="w-full h-11 bg-primary text-on-primary rounded-[14px] font-semibold flex items-center justify-center gap-3 hover:opacity-90 active:scale-[0.98] disabled:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none transition-all disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
           >
             {googleBusy && <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />}
             <img
@@ -388,7 +388,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   if (!isApproved) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-background p-6 text-center">
-        <div className="max-w-md w-full bg-surface-container rounded-xl p-8 border border-outline-variant">
+        <div className="max-w-md w-full bg-surface rounded-xl p-8">
           <div className="w-16 h-16 bg-error-container text-error rounded-full flex items-center justify-center mx-auto mb-6">
             <svg
               className="w-8 h-8"
@@ -411,7 +411,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
           </p>
           <button
             onClick={logOut}
-            className="w-full py-3 border border-outline text-on-surface rounded-full font-medium hover:bg-surface-variant transition-all"
+            className="w-full h-11 min-h-[44px] border border-outline text-on-surface rounded-[14px] font-medium hover:bg-surface-variant transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
             Sign Out
           </button>
