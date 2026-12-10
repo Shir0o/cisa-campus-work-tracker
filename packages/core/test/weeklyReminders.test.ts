@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   weeklyRemindersDue,
+  teamRemindersPaused,
   campusWeekdayHour,
   aroundTeamReminderMessage,
   traineeReminderMessage,
@@ -112,6 +113,24 @@ describe("weeklyRemindersDue", () => {
 
   it("falls back to the default schedule when none is stored", () => {
     expect(weeklyRemindersDue([fullTimer()], null, TUESDAY_5PM)).toHaveLength(1);
+  });
+});
+
+describe("teamRemindersPaused", () => {
+  it("pauses December 1 through February 15 on the campus clock", () => {
+    expect(teamRemindersPaused("2026-11-30T12:00:00.000Z")).toBe(false);
+    expect(teamRemindersPaused("2026-12-01T12:00:00.000Z")).toBe(true);
+    expect(teamRemindersPaused("2027-01-15T12:00:00.000Z")).toBe(true);
+    expect(teamRemindersPaused("2027-02-15T12:00:00.000Z")).toBe(true);
+    expect(teamRemindersPaused("2027-02-16T12:00:00.000Z")).toBe(false);
+  });
+
+  it("sends no weekly reminders over the winter break", () => {
+    // 2026-12-02 01:00Z is Tuesday 5pm in Los Angeles.
+    expect(weeklyRemindersDue([fullTimer()], DEFAULT_REMINDER_SCHEDULE, "2026-12-02T01:00:00.000Z")).toEqual([]);
+    // 2027-02-10 01:00Z is Tuesday 5pm; 2027-02-17 01:00Z is the Tuesday after the pause.
+    expect(weeklyRemindersDue([fullTimer()], DEFAULT_REMINDER_SCHEDULE, "2027-02-10T01:00:00.000Z")).toEqual([]);
+    expect(weeklyRemindersDue([fullTimer()], DEFAULT_REMINDER_SCHEDULE, "2027-02-17T01:00:00.000Z")).toHaveLength(1);
   });
 });
 
