@@ -216,7 +216,7 @@ describe("filterByStage — the Step filter, with Not yet placed (§22)", () => 
 
 // The Added narrowing (#2226, #2131): a window over when a person was added.
 // Expected lists are written out by hand, one per window.
-describe("filterByAddedWithin — added last week, last month", () => {
+describe("filterByAddedWithin — today, last 3 days, last week, last month", () => {
   const DAY = 86_400_000;
   const nowMs = Date.parse('2026-06-15T00:00:00.000Z');
   const daysAgo = (d: number) => new Date(nowMs - d * DAY).toISOString();
@@ -229,11 +229,29 @@ describe("filterByAddedWithin — added last week, last month", () => {
     { id: 'forty-days', createdAt: daysAgo(40) },
     { id: 'no-date', createdAt: undefined },
   ];
-  const ids = (window: 'any' | 'week' | 'month') =>
+  const ids = (window: 'any' | 'today' | '3d' | 'week' | 'month') =>
     filterByAddedWithin(people, window, nowMs).map((p) => p.id);
 
   it("Any time keeps everyone, including a person with no added date", () => {
     expect(ids('any')).toEqual(people.map((p) => p.id));
+  });
+
+  it("Today keeps only someone added today", () => {
+    expect(ids('today')).toEqual(['today']);
+  });
+
+  it("Last 3 days keeps today and the previous two days", () => {
+    expect(
+      filterByAddedWithin(
+        [
+          { id: 'today', createdAt: daysAgo(0) },
+          { id: 'two-days', createdAt: daysAgo(2) },
+          { id: 'four-days', createdAt: daysAgo(4) },
+        ],
+        '3d',
+        nowMs,
+      ).map((p) => p.id),
+    ).toEqual(['today', 'two-days']);
   });
 
   it("Last 7 days keeps the week, including someone added exactly seven days ago", () => {
