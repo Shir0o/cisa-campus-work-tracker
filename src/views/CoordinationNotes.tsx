@@ -306,6 +306,52 @@ function AudienceBadge({ audience, size = 'sm' }: { audience: Audience; size?: '
   );
 }
 
+/**
+ * Indent or outdent every block touched by a non-empty selection. A plain
+ * paragraph, a hard-break line and a multi-paragraph selection all get the
+ * same two-space step; lists and tables are left to their own commands.
+ */
+function indentSelectedBlocks(editor: Editor, { outdent = false } = {}): boolean {
+  const { state } = editor;
+  const { from, to } = state.selection;
+  if (from === to) return false;
+
+  const starts: number[] = [];
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return;
+    const textStart = pos + 1;
+    starts.push(textStart);
+    node.descendants((child, childPos) => {
+      if (child.type.name === 'hardBreak') {
+        starts.push(textStart + childPos + child.nodeSize);
+      }
+    });
+  });
+
+  const tr = state.tr;
+  let changed = false;
+  for (const start of [...new Set(starts)].sort((a, b) => b - a)) {
+    if (!outdent) {
+      tr.insertText('  ', start);
+      changed = true;
+      continue;
+    }
+    const text = state.doc.textBetween(start, Math.min(start + 2, state.doc.content.size));
+    const remove = text.startsWith('  ') ? 2 : text.startsWith(' ') ? 1 : 0;
+    if (remove > 0) {
+      tr.delete(start, start + remove);
+      changed = true;
+    }
+  }
+
+  if (!changed) return false;
+  const mappedFrom = tr.mapping.map(from, 1);
+  const mappedTo = tr.mapping.map(to, -1);
+  tr.setSelection(TextSelection.create(tr.doc, mappedFrom, mappedTo));
+  editor.view.dispatch(tr);
+  return true;
+}
+
 const CustomTab = Extension.create({
   name: 'customTab',
   addKeyboardShortcuts() {
@@ -314,6 +360,7 @@ const CustomTab = Extension.create({
         if (editor.isActive('listItem') || editor.isActive('taskItem') || editor.isActive('table')) {
           return false;
         }
+        if (!editor.state.selection.empty) return indentSelectedBlocks(editor);
         return editor.commands.insertContent('  ');
       },
       'Shift-Tab': ({ editor }) => {
@@ -322,7 +369,7 @@ const CustomTab = Extension.create({
         }
         const { state } = editor;
         const { selection } = state;
-        if (!selection.empty) return false;
+        if (!selection.empty) return indentSelectedBlocks(editor, { outdent: true });
         const pos = selection.from;
         const resolvedPos = state.doc.resolve(pos);
         const textBefore = resolvedPos.parent.textContent.slice(
@@ -339,6 +386,56 @@ const CustomTab = Extension.create({
     };
   },
 });
+
+/**
+ * The raw-Markdown editor's line-wise Tab. A selection indents every line it
+ * touches (and Shift-Tab removes up to two leading spaces); a collapsed caret
+ * keeps the old insert-at-caret behaviour.
+ */
+export function indentMarkdownLines(
+  value: string,
+  start: number,
+  end: number,
+  { outdent = false } = {},
+): { value: string; selectionStart: number; selectionEnd: number } {
+  if (start === end) {
+    return { value, selectionStart: start, selectionEnd: end };
+  }
+  const lineStart = value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+  // A selection ending just after a newline stops at the start of the next
+  // line; that next line was not selected and must not be indented.
+  const effectiveEnd = end > 0 && value[end - 1] === '\n' ? end - 1 : end;
+  const lastLineStart = value.lastIndexOf('\n', Math.max(0, effectiveEnd - 1)) + 1;
+  if (lastLineStart < lineStart) {
+    return { value, selectionStart: start, selectionEnd: end };
+  }
+  const blockEnd = value.indexOf('\n', effectiveEnd);
+  const endOfBlock = blockEnd === -1 ? value.length : blockEnd;
+  const lines = value.slice(lineStart, endOfBlock).split('\n');
+  let changed = false;
+  const nextLines = lines.map((line) => {
+    if (!outdent) {
+      changed = true;
+      return `  ${line}`;
+    }
+    if (line.startsWith('  ')) {
+      changed = true;
+      return line.slice(2);
+    }
+    if (line.startsWith(' ')) {
+      changed = true;
+      return line.slice(1);
+    }
+    return line;
+  });
+  if (!changed) return { value, selectionStart: start, selectionEnd: end };
+  const nextBlock = nextLines.join('\n');
+  return {
+    value: value.slice(0, lineStart) + nextBlock + value.slice(endOfBlock),
+    selectionStart: lineStart,
+    selectionEnd: lineStart + nextBlock.length,
+  };
+}
 
 // Helper functions for heading anchor tags
 const slugify = slugifyHeading;
@@ -2366,9 +2463,20 @@ export function DocEditor({
     if (e.key === 'Tab') {
       e.preventDefault();
       const insert = '  '; // 2 spaces
-      
-      if (!e.shiftKey) {
-        // Tab: indent
+
+      if (start !== end) {
+        const result = indentMarkdownLines(val, start, end, { outdent: e.shiftKey });
+        if (result.value !== val) {
+          const renumbered = renumberMarkdownLists(result.value);
+          setMarkdownSource(renumbered);
+          scheduleMarkdownPush(renumbered);
+          requestAnimationFrame(() => {
+            textarea.selectionStart = result.selectionStart;
+            textarea.selectionEnd = result.selectionEnd;
+          });
+        }
+      } else if (!e.shiftKey) {
+        // Tab: indent the caret by two spaces.
         const newVal = val.substring(0, start) + insert + val.substring(end);
         const renumbered = renumberMarkdownLists(newVal);
         setMarkdownSource(renumbered);
