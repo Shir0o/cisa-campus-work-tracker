@@ -6,6 +6,7 @@ import {
   writeDirectoryFilters,
   clearDirectoryFilters,
   filterByStage,
+  filterByAddedWithin,
   isNotYetPlaced,
   sortDirectoryContacts,
   __resetDirectoryFilters,
@@ -17,6 +18,7 @@ const state = {
   filterStage: 'Regular',
   selectedTags: ['Freshman', 'Senior'],
   sort: 'longest',
+  addedWithin: 'any',
 } as const;
 
 describe("directoryFilters — retaining People directory filters across contact-detail navigation (#1067)", () => {
@@ -209,5 +211,88 @@ describe("filterByStage — the Step filter, with Not yet placed (§22)", () => 
   it("leaves the caller's list untouched", () => {
     filterByStage(people, NOT_YET_PLACED, stages);
     expect(people.map((p) => p.id)).toEqual(['placed', 'other-step', 'missing', 'blank', 'null', 'retired-step']);
+  });
+});
+
+// The Added narrowing (#2226, #2131): a window over when a person was added.
+// Expected lists are written out by hand, one per window.
+describe("filterByAddedWithin — added last week, last month", () => {
+  const DAY = 86_400_000;
+  const nowMs = Date.parse('2026-06-15T00:00:00.000Z');
+  const daysAgo = (d: number) => new Date(nowMs - d * DAY).toISOString();
+  const people = [
+    { id: 'today', createdAt: daysAgo(0) },
+    { id: 'six-days', createdAt: daysAgo(6) },
+    { id: 'exactly-seven', createdAt: daysAgo(7) },
+    { id: 'eight-days', createdAt: daysAgo(8) },
+    { id: 'twenty-days', createdAt: daysAgo(20) },
+    { id: 'forty-days', createdAt: daysAgo(40) },
+    { id: 'no-date', createdAt: undefined },
+  ];
+  const ids = (window: 'any' | 'week' | 'month') =>
+    filterByAddedWithin(people, window, nowMs).map((p) => p.id);
+
+  it("Any time keeps everyone, including a person with no added date", () => {
+    expect(ids('any')).toEqual(people.map((p) => p.id));
+  });
+
+  it("Last 7 days keeps the week, including someone added exactly seven days ago", () => {
+    expect(ids('week')).toEqual(['today', 'six-days', 'exactly-seven']);
+  });
+
+  it("Last 30 days keeps the month, including someone added exactly thirty days ago", () => {
+    const thirty = [...people, { id: 'exactly-thirty', createdAt: daysAgo(30) }];
+    expect(filterByAddedWithin(thirty, 'month', nowMs).map((p) => p.id)).toEqual([
+      'today',
+      'six-days',
+      'exactly-seven',
+      'eight-days',
+      'twenty-days',
+      'exactly-thirty',
+    ]);
+  });
+
+  it("reads a legacy Firestore Timestamp as a date", () => {
+    const legacy = [{ id: 'stamp', createdAt: { seconds: Math.floor((nowMs - DAY) / 1000) } }];
+    expect(filterByAddedWithin(legacy, 'week', nowMs).map((p) => p.id)).toEqual(['stamp']);
+  });
+
+  it("leaves the caller's list untouched", () => {
+    filterByAddedWithin(people, 'week', nowMs);
+    expect(people.map((p) => p.id)).toEqual([
+      'today',
+      'six-days',
+      'exactly-seven',
+      'eight-days',
+      'twenty-days',
+      'forty-days',
+      'no-date',
+    ]);
+  });
+});
+
+// The Added choice is remembered with the other filters, and a memory from
+// before it existed opens on Any time rather than on a window nobody chose.
+describe("directoryFilters — the Added window is remembered (#2226, #2131)", () => {
+  beforeEach(() => {
+    __resetDirectoryFilters();
+  });
+
+  it("opens on Any time", () => {
+    expect(DEFAULT_DIRECTORY_FILTERS.addedWithin).toBe('any');
+  });
+
+  it("round-trips a chosen window", () => {
+    writeDirectoryFilters('u1', { ...DEFAULT_DIRECTORY_FILTERS, addedWithin: 'week' });
+    expect(readDirectoryFilters('u1').addedWithin).toBe('week');
+  });
+
+  it("reads a memory saved before the field existed, or with an unknown value, as Any time", () => {
+    const { addedWithin: _dropped, ...stale } = { ...DEFAULT_DIRECTORY_FILTERS, addedWithin: 'week' as const };
+    writeDirectoryFilters('u1', stale as any);
+    expect(readDirectoryFilters('u1').addedWithin).toBe('any');
+
+    writeDirectoryFilters('u2', { ...DEFAULT_DIRECTORY_FILTERS, addedWithin: 'year' } as any);
+    expect(readDirectoryFilters('u2').addedWithin).toBe('any');
   });
 });

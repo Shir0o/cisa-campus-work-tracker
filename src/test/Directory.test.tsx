@@ -255,9 +255,10 @@ describe('Directory', () => {
   });
 
   // #1345: the free-text group (`role`) is retired; kind is the only answer to
-  // "what sort of person is this". §23 also retires the background, interest,
-  // has-phone and added-when narrowings.
-  it('has no Group, background, interest, phone or added-when filter (#1345, §23)', async () => {
+  // "what sort of person is this". §23 also retires the background, interest
+  // and has-phone narrowings. The dated narrowing comes back as the single
+  // Added window (#2226), not as the old preset-plus-custom-range control.
+  it('has no Group, background, interest or phone filter, and one Added window (#1345, §23, #2226)', async () => {
     render(<Directory />);
     await waitFor(() => {
       expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
@@ -268,7 +269,9 @@ describe('Directory', () => {
     expect(screen.getByText('Stage')).toBeInTheDocument();
     expect(screen.getByText('Kind')).toBeInTheDocument();
     expect(screen.getByText('Reach')).toBeInTheDocument();
-    for (const gone of ['Group', 'Spiritual background', 'Interest', 'Added', 'Custom range', 'Has phone']) {
+    expect(screen.getByText('Added')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Added' })).toBeInTheDocument();
+    for (const gone of ['Group', 'Spiritual background', 'Interest', 'Custom range', 'Has phone']) {
       expect(screen.queryByText(gone), gone).not.toBeInTheDocument();
     }
     expect(screen.queryByRole('option', { name: 'All groups' })).not.toBeInTheDocument();
@@ -428,6 +431,46 @@ describe('Directory', () => {
     fireEvent.click(newTagChip);
     expect(screen.getByText('Fresh User')).toBeInTheDocument();
     expect(screen.queryByText('Old User')).not.toBeInTheDocument();
+  });
+
+  it('narrows to people added in the last week, and Any time puts them back (#2226)', async () => {
+    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const fortyDaysAgo = new Date(Date.now() - 40 * 86_400_000).toISOString();
+
+    vi.mocked(onSnapshot).mockImplementation((ref: any, callback: any) => {
+      if (ref?.path === 'contacts') {
+        callback({
+          docs: [
+            { id: 'c-fresh', data: () => ({ name: 'Fresh User', role: 'Student', stage: 'Lead', createdAt: twoDaysAgo }) },
+            { id: 'c-old', data: () => ({ name: 'Old User', role: 'Student', stage: 'Lead', createdAt: fortyDaysAgo }) },
+          ],
+          size: 2,
+        });
+      } else if (ref?.path === 'stages') {
+        callback({ docs: mockStages, size: 2 });
+      } else {
+        callback({ docs: [], size: 0 });
+      }
+      return vi.fn();
+    });
+
+    render(<Directory />);
+    await waitFor(() => {
+      expect(screen.getByText('Fresh User')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Old User')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Filters'));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Added' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Last 7 days' }));
+
+    expect(screen.getByText('Fresh User')).toBeInTheDocument();
+    expect(screen.queryByText('Old User')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Added' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Any time' }));
+
+    expect(screen.getByText('Old User')).toBeInTheDocument();
   });
 
   it('normalizes compact season tags in the people tag chips', async () => {
