@@ -51,7 +51,7 @@ import { buildContactRowActions } from '../lib/rowActions';
 import { followUpContact } from '../lib/followUp';
 import { UndoSnackbar } from '../components/UndoSnackbar';
 import { useUndoSnack } from '../hooks/useUndoSnack';
-import { DEFAULT_DIRECTORY_FILTERS, DIRECTORY_SORTS, NOT_YET_PLACED, readDirectoryFilters, writeDirectoryFilters, filterByStage, sortDirectoryContacts, type DirectorySort, type KindSegment } from '../lib/directoryFilters';
+import { DEFAULT_DIRECTORY_FILTERS, DIRECTORY_SORTS, NOT_YET_PLACED, readDirectoryFilters, writeDirectoryFilters, filterByStage, filterByAddedWithin, sortDirectoryContacts, ADDED_WITHIN_OPTIONS, type AddedWithin, type DirectorySort, type KindSegment } from '../lib/directoryFilters';
 import { normalizeTag, normalizeTagList, tagStyle, getEffectiveContactTags } from '../lib/tags';
 import { subscribeAllThreads, subscribeTiedThreads, type ThreadMessageWithContact } from '../lib/threads';
 import KindChip from '../components/ui/KindChip';
@@ -100,6 +100,13 @@ const SORT_LABELS: Record<DirectorySort, { labelKey: string; noteKey: string }> 
   longest: { labelKey: 'directory.sort_longest', noteKey: 'directory.sort_note_longest' },
   added: { labelKey: 'directory.sort_added', noteKey: 'directory.sort_note_added' },
   name: { labelKey: 'directory.sort_name', noteKey: '' },
+};
+
+// The Added window's labels (#2226), in the order ADDED_WITHIN_OPTIONS lists.
+const ADDED_WITHIN_LABELS: Record<AddedWithin, string> = {
+  any: 'directory.any_time',
+  week: 'directory.added_last_week',
+  month: 'directory.added_last_month',
 };
 
 function Avatar({ contact, size = 'md' }: { contact: Contact; size?: 'sm' | 'md' }) {
@@ -330,6 +337,8 @@ export default function Directory() {
   const [kindSegment, setKindSegment] = useState<KindSegment>(restoredFilters.kindSegment);
   const [filterUnsorted, setFilterUnsorted] = useState<boolean>(restoredFilters.filterUnsorted);
   const [filterNotReached, setFilterNotReached] = useState<boolean>(restoredFilters.filterNotReached);
+  // The Added window (#2226): last week, last month, or everyone.
+  const [addedWithin, setAddedWithin] = useState<AddedWithin>(restoredFilters.addedWithin);
   const [selectedTags, setSelectedTags] = useState<string[]>(restoredFilters.selectedTags);
   // The list's order (#1783), remembered with the filters.
   const [sort, setSort] = useState<DirectorySort>(restoredFilters.sort);
@@ -361,10 +370,11 @@ export default function Directory() {
       kindSegment,
       filterUnsorted,
       filterNotReached,
+      addedWithin,
       selectedTags,
       sort,
     });
-  }, [effectiveUserId, searchQuery, filterStage, kindSegment, filterUnsorted, filterNotReached, selectedTags, sort]);
+  }, [effectiveUserId, searchQuery, filterStage, kindSegment, filterUnsorted, filterNotReached, addedWithin, selectedTags, sort]);
 
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
@@ -463,6 +473,11 @@ export default function Directory() {
       });
     }
 
+    // The Added window (#2226, #2131): last week, last month, or everyone.
+    // It runs on the same `createdAt` the Recently added order reads, so the
+    // filter and the order always agree on when someone was added.
+    result = filterByAddedWithin(result, addedWithin, Date.now());
+
     // Not reached yet (#1300): nobody has logged an Interaction with them or
     // marked them present at a Gathering. Unlike the tag chips' counts, this
     // reaches back to everyone, however long ago they were added.
@@ -502,7 +517,7 @@ export default function Directory() {
     }
 
     return result;
-  }, [userContacts, searchQuery, activeStageFilter, filterStageLabels, kindSegment, filterUnsorted, filterNotReached, selectedTags, sort, lastTouchByContact, searchMatches, reachByContactMap]);
+  }, [userContacts, searchQuery, activeStageFilter, filterStageLabels, kindSegment, filterUnsorted, filterNotReached, addedWithin, selectedTags, sort, lastTouchByContact, searchMatches, reachByContactMap]);
 
   const handleBulkStage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -572,10 +587,11 @@ export default function Directory() {
     setKindSegment('contact');
     setFilterUnsorted(false);
     setFilterNotReached(false);
+    setAddedWithin('any');
     setSelectedTags([]);
   };
 
-  const hasActiveFilters = searchQuery !== '' || activeStageFilter !== 'All' || kindSegment !== 'contact' || filterUnsorted || filterNotReached || selectedTags.length > 0;
+  const hasActiveFilters = searchQuery !== '' || activeStageFilter !== 'All' || kindSegment !== 'contact' || filterUnsorted || filterNotReached || addedWithin !== 'any' || selectedTags.length > 0;
 
   // Narrowing the list must not leave bulk actions pointed at rows the reader
   // can no longer see — on a phone the selection bar is the only place Remove
@@ -1023,6 +1039,21 @@ export default function Directory() {
                         />
                         <span className="text-sm text-on-surface">{t('directory.not_reached_yet')}</span>
                       </label>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-on-surface-variant px-1">{t('directory.added')}</label>
+                      <MenuSelect
+                        className="w-full"
+                        value={addedWithin}
+                        onChange={(next) => setAddedWithin(next as AddedWithin)}
+                        ariaLabel={t('directory.added')}
+                        buttonClassName="h-11 sm:h-10 text-sm"
+                        options={ADDED_WITHIN_OPTIONS.map((option) => ({
+                          value: option,
+                          label: t(ADDED_WITHIN_LABELS[option]),
+                        }))}
+                      />
                     </div>
                   </div>
                 </motion.div>

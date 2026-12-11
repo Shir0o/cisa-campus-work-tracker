@@ -20,12 +20,19 @@ export type DirectorySort = 'recent' | 'longest' | 'added' | 'name';
 /** The orders, for rendering the control. */
 export const DIRECTORY_SORTS: readonly DirectorySort[] = ['recent', 'longest', 'added', 'name'];
 
+/** How recently a person was added, or `any` for everyone (#2226, #2131). */
+export type AddedWithin = 'any' | 'week' | 'month';
+
+/** The windows the Added control lists, in reading order. */
+export const ADDED_WITHIN_OPTIONS: readonly AddedWithin[] = ['any', 'week', 'month'];
+
 export interface DirectoryFilterState {
   searchQuery: string;
   filterStage: string;
   kindSegment: KindSegment;
   filterUnsorted: boolean;
   filterNotReached: boolean;
+  addedWithin: AddedWithin;
   selectedTags: string[];
   sort: DirectorySort;
 }
@@ -36,6 +43,9 @@ export const DEFAULT_DIRECTORY_FILTERS: DirectoryFilterState = {
   kindSegment: 'contact',
   filterUnsorted: false,
   filterNotReached: false,
+  // Everyone, so the Added control changes nothing until someone asks for a
+  // window.
+  addedWithin: 'any',
   selectedTags: [],
   // The list's existing order, so adding the control changes nothing until
   // someone asks for a different one.
@@ -69,6 +79,9 @@ export function readDirectoryFilters(userKey: string): DirectoryFilterState {
     // Likewise the order (#1783): a memory from before the sort control opens
     // on the list's existing order rather than on no option at all.
     sort: DIRECTORY_SORTS.includes(saved.sort) ? saved.sort : 'name',
+    // And the Added window (#2226): a memory from before it existed, or one
+    // naming a window this build no longer has, opens on everyone.
+    addedWithin: ADDED_WITHIN_OPTIONS.includes(saved.addedWithin) ? saved.addedWithin : 'any',
     selectedTags: [...saved.selectedTags],
   };
 }
@@ -152,6 +165,34 @@ const createdAtMs = (c: DirectorySortable): number | null => {
  *  order twice — a sort that reshuffles equal people reads as a bug. */
 const byName = (a: DirectorySortable, b: DirectorySortable): number =>
   (a.name || '').localeCompare(b.name || '') || a.id.localeCompare(b.id);
+
+// ── The Added filter (#2226, #2131) ────────────────────────────────────────
+
+/** How many days each window reaches back. Seven is "last week"; thirty is
+ *  the month the tag chips' not-reached counts already use. */
+const ADDED_WINDOW_DAYS: Record<Exclude<AddedWithin, 'any'>, number> = { week: 7, month: 30 };
+const DAY_MS = 86_400_000;
+
+/**
+ * Narrow a list to the people added within a window. `any` changes nothing;
+ * a window keeps anyone whose `createdAt` falls inside it, counting the
+ * boundary day itself. Someone with no readable date is left out of a window
+ * rather than guessed at — the Added column cannot place them.
+ *
+ * Returns a new array and leaves the caller's list untouched.
+ */
+export function filterByAddedWithin<T extends DirectorySortable>(
+  contacts: readonly T[],
+  addedWithin: AddedWithin,
+  nowMs: number,
+): T[] {
+  if (addedWithin === 'any') return contacts.slice();
+  const windowMs = ADDED_WINDOW_DAYS[addedWithin] * DAY_MS;
+  return contacts.filter((c) => {
+    const ms = createdAtMs(c);
+    return ms != null && nowMs - ms <= windowMs;
+  });
+}
 
 /**
  * Order the People list by one of the four stated orders (#1783):
