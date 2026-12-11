@@ -21,10 +21,10 @@ export type DirectorySort = 'recent' | 'longest' | 'added' | 'name';
 export const DIRECTORY_SORTS: readonly DirectorySort[] = ['recent', 'longest', 'added', 'name'];
 
 /** How recently a person was added, or `any` for everyone (#2226, #2131). */
-export type AddedWithin = 'any' | 'week' | 'month';
+export type AddedWithin = 'any' | 'today' | '3d' | 'week' | 'month';
 
 /** The windows the Added control lists, in reading order. */
-export const ADDED_WITHIN_OPTIONS: readonly AddedWithin[] = ['any', 'week', 'month'];
+export const ADDED_WITHIN_OPTIONS: readonly AddedWithin[] = ['any', 'today', '3d', 'week', 'month'];
 
 export interface DirectoryFilterState {
   searchQuery: string;
@@ -168,9 +168,10 @@ const byName = (a: DirectorySortable, b: DirectorySortable): number =>
 
 // ── The Added filter (#2226, #2131) ────────────────────────────────────────
 
-/** How many days each window reaches back. Seven is "last week"; thirty is
- *  the month the tag chips' not-reached counts already use. */
-const ADDED_WINDOW_DAYS: Record<Exclude<AddedWithin, 'any'>, number> = { week: 7, month: 30 };
+/** How many days each window reaches back. Today is the current day; seven
+ *  is "last week"; thirty is the month the tag chips' not-reached counts
+ *  already use. */
+const ADDED_WINDOW_DAYS: Record<Exclude<AddedWithin, 'any'>, number> = { today: 0, '3d': 3, week: 7, month: 30 };
 const DAY_MS = 86_400_000;
 
 /**

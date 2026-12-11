@@ -105,6 +105,8 @@ const SORT_LABELS: Record<DirectorySort, { labelKey: string; noteKey: string }> 
 // The Added window's labels (#2226), in the order ADDED_WITHIN_OPTIONS lists.
 const ADDED_WITHIN_LABELS: Record<AddedWithin, string> = {
   any: 'directory.any_time',
+  today: 'directory.added_today',
+  '3d': 'directory.added_last_3_days',
   week: 'directory.added_last_week',
   month: 'directory.added_last_month',
 };
@@ -337,7 +339,8 @@ export default function Directory() {
   const [kindSegment, setKindSegment] = useState<KindSegment>(restoredFilters.kindSegment);
   const [filterUnsorted, setFilterUnsorted] = useState<boolean>(restoredFilters.filterUnsorted);
   const [filterNotReached, setFilterNotReached] = useState<boolean>(restoredFilters.filterNotReached);
-  // The Added window (#2226): last week, last month, or everyone.
+  // The Added window (#2226, #2131): today, last 3 days, last week, last
+  // month, or everyone.
   const [addedWithin, setAddedWithin] = useState<AddedWithin>(restoredFilters.addedWithin);
   const [selectedTags, setSelectedTags] = useState<string[]>(restoredFilters.selectedTags);
   // The list's order (#1783), remembered with the filters.

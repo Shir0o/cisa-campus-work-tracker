@@ -433,8 +433,9 @@ describe('Directory', () => {
     expect(screen.queryByText('Old User')).not.toBeInTheDocument();
   });
 
-  it('narrows to people added in the last week, and Any time puts them back (#2226)', async () => {
+  it('narrows to people added in the last 3 or 7 days, and Any time puts them back (#2131)', async () => {
     const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const fiveDaysAgo = new Date(Date.now() - 5 * 86_400_000).toISOString();
     const fortyDaysAgo = new Date(Date.now() - 40 * 86_400_000).toISOString();
 
     vi.mocked(onSnapshot).mockImplementation((ref: any, callback: any) => {
@@ -442,9 +443,10 @@ describe('Directory', () => {
         callback({
           docs: [
             { id: 'c-fresh', data: () => ({ name: 'Fresh User', role: 'Student', stage: 'Lead', createdAt: twoDaysAgo }) },
+            { id: 'c-five', data: () => ({ name: 'Five Day User', role: 'Student', stage: 'Lead', createdAt: fiveDaysAgo }) },
             { id: 'c-old', data: () => ({ name: 'Old User', role: 'Student', stage: 'Lead', createdAt: fortyDaysAgo }) },
           ],
-          size: 2,
+          size: 3,
         });
       } else if (ref?.path === 'stages') {
         callback({ docs: mockStages, size: 2 });
@@ -458,13 +460,22 @@ describe('Directory', () => {
     await waitFor(() => {
       expect(screen.getByText('Fresh User')).toBeInTheDocument();
     });
+    expect(screen.getByText('Five Day User')).toBeInTheDocument();
     expect(screen.getByText('Old User')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Filters'));
     fireEvent.click(screen.getByRole('combobox', { name: 'Added' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Last 3 days' }));
+
+    expect(screen.getByText('Fresh User')).toBeInTheDocument();
+    expect(screen.queryByText('Five Day User')).not.toBeInTheDocument();
+    expect(screen.queryByText('Old User')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Added' }));
     fireEvent.click(screen.getByRole('option', { name: 'Last 7 days' }));
 
     expect(screen.getByText('Fresh User')).toBeInTheDocument();
+    expect(screen.getByText('Five Day User')).toBeInTheDocument();
     expect(screen.queryByText('Old User')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('combobox', { name: 'Added' }));
