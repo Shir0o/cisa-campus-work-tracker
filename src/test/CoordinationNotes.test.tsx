@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { onSnapshot, setDoc, deleteDoc, updateDoc, addDoc, where } from 'firebase/firestore';
-import CoordinationNotes from '../views/CoordinationNotes';
+import CoordinationNotes, { indentMarkdownLines } from '../views/CoordinationNotes';
 import { useAuth } from '../components/AuthProvider';
 import { LanguageProvider } from '../components/LanguageProvider';
 import { logActivity } from '../lib/firebase';
@@ -950,6 +950,23 @@ describe('CoordinationNotes', () => {
       expect(textarea.value).toBe('Hello  ');
     });
 
+    it('indents every selected line from the Markdown source', async () => {
+      setupSnapshots({ docs: mockDocs, notes: [], team: mockTeam, contacts: [] });
+      render(<CoordinationNotes />);
+
+      const markdownBtn = screen.getByRole('button', { name: /Markdown/i });
+      fireEvent.click(markdownBtn);
+
+      const textarea = screen.getByTitle('Markdown source view') as HTMLTextAreaElement;
+      textarea.focus();
+      textarea.value = 'one\ntwo';
+      textarea.selectionStart = 0;
+      textarea.selectionEnd = 7;
+
+      fireEvent.keyDown(textarea, { key: 'Tab' });
+      expect(textarea.value).toBe('  one\n  two');
+    });
+
     it('handles Shift-Tab key press to outdent text', async () => {
       setupSnapshots({ docs: mockDocs, notes: [], team: mockTeam, contacts: [] });
       render(<CoordinationNotes />);
@@ -976,7 +993,33 @@ describe('CoordinationNotes', () => {
       expect(textarea.value).toBe('Hello');
     });
 
-    it('handles Enter key press to auto-indent new line', async () => {
+    describe('indentMarkdownLines', () => {
+    it('indents every line the selection touches', () => {
+      expect(indentMarkdownLines('one\ntwo\nthree', 1, 6)).toEqual({
+        value: '  one\n  two\nthree',
+        selectionStart: 0,
+        selectionEnd: 11,
+      });
+    });
+
+    it('outdents up to two spaces per selected line', () => {
+      expect(indentMarkdownLines('  one\n two\nthree', 2, 10, { outdent: true })).toEqual({
+        value: 'one\ntwo\nthree',
+        selectionStart: 0,
+        selectionEnd: 7,
+      });
+    });
+
+    it('does not indent the next line when the selection ends at its start', () => {
+      expect(indentMarkdownLines('one\ntwo', 1, 4).value).toBe('  one\ntwo');
+    });
+
+    it('leaves a collapsed caret to the caller', () => {
+      expect(indentMarkdownLines('one', 1, 1).value).toBe('one');
+    });
+  });
+
+  it('handles Enter key press to auto-indent new line', async () => {
       setupSnapshots({ docs: mockDocs, notes: [], team: mockTeam, contacts: [] });
       render(<CoordinationNotes />);
 
