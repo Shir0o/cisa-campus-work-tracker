@@ -261,6 +261,23 @@ describe('buildSemesterReview — students by who serves them', () => {
     ]);
   });
 
+  it('shows Full-timers who share a heading under one heading, joined with a slash in their order', () => {
+    const contacts = [
+      contact('s1', { tags: ['Fall 2026'], isStudent: true, carers: ['u-leo'] }),
+      contact('s2', { tags: ['Fall 2026'], isStudent: true, carers: ['u-di'] }),
+      contact('s3', { tags: ['Fall 2026'], isStudent: true, carers: ['u-di', 'u-leo'] }),
+      contact('s4', { tags: ['Fall 2026'], isStudent: true }),
+      contact('s5', { tags: ['Fall 2026'], isStudent: true, carers: ['u-leo', 'u-kevin'] }),
+    ];
+    const interactions = [touch('s4', '2026-09-01', 'meeting', 'u-di')];
+    const manual = { added: [], removed: [], sharedHeadings: [{ members: ['u-leo', 'u-di'] }] };
+    const { groups } = buildSemesterReview(input({ contacts, interactions, manual }));
+    expect(groups.map((g) => [g.label, g.uids, g.rows.map((r) => r.id).sort()])).toEqual([
+      ['Leonora/Diana', ['u-leo', 'u-di'], ['s1', 's2', 's3', 's4']],
+      ['Kevin & Leonora', ['u-kevin', 'u-leo'], ['s5']],
+    ]);
+  });
+
   it('puts an unclaimed student with whoever logged the most contact with them, not who added them', () => {
     const contacts = [
       contact('s1', { tags: ['Fall 2026'], isStudent: true, createdBy: 'u-tony', createdByName: 'Tony', founders: ['u-tony'] }),

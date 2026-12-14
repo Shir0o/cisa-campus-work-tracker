@@ -232,6 +232,28 @@ export interface ReviewList {
    *  falls just outside the rule. Optional so existing review-list documents
    *  keep their shape. */
   steady?: string[];
+  /** Full-timers who share one heading on the Students list this term.
+   *  Optional so existing review-list documents keep their shape. */
+  sharedHeadings?: { members: string[] }[];
+}
+
+/** The shared headings as stored: two or more distinct Full-timer uids each,
+ *  a Full-timer in one heading at most. */
+function cleanSharedHeadings(value: unknown): { members: string[] }[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: { members: string[] }[] = [];
+  for (const item of value) {
+    const raw = (item as { members?: unknown } | null)?.members;
+    if (!Array.isArray(raw)) continue;
+    const members = [...new Set(raw.filter((v): v is string => typeof v === 'string' && v.length > 0))].filter(
+      (uid) => !seen.has(uid),
+    );
+    if (members.length < 2) continue;
+    members.forEach((uid) => seen.add(uid));
+    out.push({ members: members.slice(0, 10) });
+  }
+  return out.slice(0, 20);
 }
 
 /** Move a student from whoever serves them to another Full-timer. The target
@@ -271,7 +293,14 @@ export function subscribeReviewList(
       const data = snap.data() ?? {};
       const ids = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
       const steady = data.steady === undefined ? undefined : ids(data.steady);
-      cb({ added: ids(data.added), removed: ids(data.removed), ypAdded: ids(data.ypAdded), ...(steady ? { steady } : {}) });
+      const sharedHeadings = data.sharedHeadings === undefined ? undefined : cleanSharedHeadings(data.sharedHeadings);
+      cb({
+        added: ids(data.added),
+        removed: ids(data.removed),
+        ypAdded: ids(data.ypAdded),
+        ...(steady ? { steady } : {}),
+        ...(sharedHeadings ? { sharedHeadings } : {}),
+      });
     },
     (e) => (onError ? onError(e) : console.error('semester review list subscription error', e)),
   );
@@ -288,6 +317,7 @@ export async function saveReviewList(
     removed: [...new Set(list.removed)].slice(0, 500),
     ypAdded: [...new Set(list.ypAdded)].slice(0, 500),
     ...(list.steady ? { steady: [...new Set(list.steady)].slice(0, 500) } : {}),
+    ...(list.sharedHeadings ? { sharedHeadings: cleanSharedHeadings(list.sharedHeadings) } : {}),
     updatedAt: serverTimestamp(),
     updatedBy: by.uid,
     ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),

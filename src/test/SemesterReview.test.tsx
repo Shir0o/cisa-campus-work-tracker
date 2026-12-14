@@ -719,6 +719,22 @@ describe('Semester review page', () => {
     expect(screen.queryByRole('button', { name: termLabel(previousTerm(before)) })).not.toBeInTheDocument();
   });
 
+  it('shares a Full-timer\'s Students heading with another Full-timer', async () => {
+    renderPage();
+    openSection('Students');
+    await findStudent('Sam Rivera');
+    fireEvent.click(screen.getByRole('combobox', { name: "Show Kevin's students under one heading with another Full-timer" }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Tony' }));
+
+    await waitFor(() => expect(saveReviewList).toHaveBeenCalledTimes(1));
+    expect(saveReviewList.mock.calls[0][2]).toEqual({
+      added: [],
+      removed: [],
+      ypAdded: [],
+      sharedHeadings: [{ members: ['u-kevin', 'u-tony'] }],
+    });
+  });
+
   it('moves a student to another Full-timer from their card', async () => {
     renderPage();
     openSection('Students');

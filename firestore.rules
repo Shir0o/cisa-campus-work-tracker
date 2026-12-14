@@ -1146,15 +1146,17 @@ service cloud.firestore {
     // stamps who made it and the server time.
     // The term's own doc holds the students a Full-timer added to or took off
     // the list by hand, as contact ids, and the young people they put on the
-    // YP list by hand (#2215).
+    // YP list by hand (#2215), and which Full-timers share one Students
+    // heading.
     match /semester_reviews/{termId} {
       function isValidReviewList(data) {
-        return data.keys().hasOnly(['added', 'removed', 'ypAdded', 'steady', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+        return data.keys().hasOnly(['added', 'removed', 'ypAdded', 'steady', 'sharedHeadings', 'updatedAt', 'updatedBy', 'updatedByName']) &&
                data.keys().hasAll(['added', 'removed', 'updatedAt', 'updatedBy']) &&
                data.added is list && data.added.size() <= 500 &&
                data.removed is list && data.removed.size() <= 500 &&
                (!('ypAdded' in data) || (data.ypAdded is list && data.ypAdded.size() <= 500)) &&
                (!('steady' in data) || (data.steady is list && data.steady.size() <= 500)) &&
+               (!('sharedHeadings' in data) || (data.sharedHeadings is list && data.sharedHeadings.size() <= 20)) &&
                data.updatedAt == request.time &&
                data.updatedBy == request.auth.uid &&
                (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128));
