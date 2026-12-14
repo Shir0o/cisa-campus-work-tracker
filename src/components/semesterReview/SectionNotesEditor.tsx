@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useEditor, EditorContent, type Editor } from '@tiptap/react';
+import { useEditor, EditorContent } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
 import { TaskItem } from '@tiptap/extension-task-item';
 import { Placeholder } from '@tiptap/extension-placeholder';
+import { Collaboration } from '@tiptap/extension-collaboration';
 import { Markdown } from 'tiptap-markdown';
+import type * as Y from 'yjs';
 import { Bold, Italic, List, ListChecks, ListOrdered, Quote, Strikethrough, Type } from 'lucide-react';
 import { useLanguage } from '../LanguageProvider';
 import { cn } from '../../lib/utils';
 import { TightTaskList } from '../../lib/tightTaskList';
 import { SECTION_NOTES_MAX } from '../../lib/data/semesterReview';
+import { editorMarkdown, notesExtensions } from '../../lib/liveMarkdown';
 
 // One section's team notes, written the way Coordination notes are: a rich-text
 // (TipTap) editor whose own Markdown is what the app stores. A section with no
@@ -16,9 +19,11 @@ import { SECTION_NOTES_MAX } from '../../lib/data/semesterReview';
 //
 // Saving is debounced while typing and flushed on leave, so a note is not lost
 // by navigating away a moment after writing it.
-
-const editorMarkdown = (ed: Editor): string =>
-  (ed.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
+//
+// Given a live doc (`collab`), the editor binds to that doc's fragment, so
+// teammates typing in the same box see each other's words as they go and
+// nothing is lost when two write at once; `onSave` then keeps the stored copy
+// in step with the live text, and `value` is only what that copy says.
 
 const SAVE_DELAY = 1200;
 
@@ -63,6 +68,7 @@ export default function SectionNotesEditor({
   label,
   testId,
   max = SECTION_NOTES_MAX,
+  collab,
 }: {
   /** The saved Markdown for this term's section. */
   value: string;
@@ -74,6 +80,8 @@ export default function SectionNotesEditor({
   /** The longest Markdown the page may save; a meeting's notes run longer than
    *  a section's. */
   max?: number;
+  /** The live doc and the fragment in it this box writes, for co-editing. */
+  collab?: { doc: Y.Doc; field: string };
 }) {
   const { t } = useLanguage();
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
@@ -114,33 +122,44 @@ export default function SectionNotesEditor({
     timer.current = setTimeout(() => save(md), SAVE_DELAY);
   };
 
-  const editor = useEditor({
-    extensions: [
-      StarterKit,
-      Markdown.configure({ html: false, tightLists: true, linkify: true, transformPastedText: true }),
-      TightTaskList,
-      TaskItem.configure({ nested: true }),
-      Placeholder.configure({ placeholder }),
-    ],
-    editorProps: {
-      attributes: { class: 'bdoc-prose bdoc-prose-section outline-none', spellcheck: 'false' },
-      handleDOMEvents: {
-        blur: () => {
-          if (pending.current !== null) save(pending.current);
-          return false;
+  const editor = useEditor(
+    {
+      extensions: collab
+        ? [
+            // Yjs owns undo in a live box, as on The Board.
+            ...notesExtensions(),
+            Placeholder.configure({ placeholder }),
+            Collaboration.configure({ document: collab.doc, field: collab.field }),
+          ]
+        : [
+            StarterKit,
+            Markdown.configure({ html: false, tightLists: true, linkify: true, transformPastedText: true }),
+            TightTaskList,
+            TaskItem.configure({ nested: true }),
+            Placeholder.configure({ placeholder }),
+          ],
+      editorProps: {
+        attributes: { class: 'bdoc-prose bdoc-prose-section outline-none', spellcheck: 'false' },
+        handleDOMEvents: {
+          blur: () => {
+            if (pending.current !== null) save(pending.current);
+            return false;
+          },
         },
       },
+      onCreate: ({ editor: ed }) => {
+        // A live box opens on what its doc holds; the page seeded it.
+        if (!collab && ed.isEmpty && value) ed.commands.setContent(value);
+      },
+      onUpdate: ({ editor: ed, transaction }) => {
+        if (!transaction.docChanged) return;
+        const md = editorMarkdown(ed);
+        // Markdown's own parsers may pad; an empty document is no note at all.
+        schedule(ed.isEmpty ? '' : md.slice(0, max));
+      },
     },
-    onCreate: ({ editor: ed }) => {
-      if (ed.isEmpty && value) ed.commands.setContent(value);
-    },
-    onUpdate: ({ editor: ed, transaction }) => {
-      if (!transaction.docChanged) return;
-      const md = editorMarkdown(ed);
-      // Markdown's own parsers may pad; an empty document is no note at all.
-      schedule(ed.isEmpty ? '' : md.slice(0, max));
-    },
-  });
+    [collab?.doc, collab?.field],
+  );
 
   // Toolbar buttons read the selection's marks, so follow every transaction.
   useEffect(() => {
@@ -157,6 +176,11 @@ export default function SectionNotesEditor({
   // the old text may be written afterwards into what is now shown.
   useEffect(() => {
     if (!editor || value === saved.current) return;
+    // A live box shows the live text; the stored copy follows it, not the other way.
+    if (collab) {
+      saved.current = value;
+      return;
+    }
     if (editor.isFocused) return;
     saved.current = value;
     pending.current = null;
@@ -165,7 +189,7 @@ export default function SectionNotesEditor({
       timer.current = null;
     }
     if (editorMarkdown(editor) !== value) editor.commands.setContent(value);
-  }, [editor, value]);
+  }, [editor, value, collab]);
 
   // Leaving the page saves whatever is still waiting.
   useEffect(

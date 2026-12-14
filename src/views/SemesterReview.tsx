@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Link, useNavigate } from 'react-router-dom';
 import { getDocs } from 'firebase/firestore';
 import { ChevronLeft, ChevronRight, Plus, Printer, Snowflake, X } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import type * as Y from 'yjs';
+import { db, rtdb, handleFirestoreError, OperationType } from '../lib/firebase';
+import { reviewLiveDocId, useLiveReviewDoc } from '../lib/reviewCollab';
+import { applyTextEdit, mapIndex } from '../lib/liveText';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
 import { DataLoadError } from '../components/ui/DataLoadError';
@@ -698,6 +701,7 @@ export default function SemesterReview() {
         lastTerm={lastTerm}
         facts={facts}
         notes={sectionNotes[key]?.notes}
+        externalEditAt={sectionNotes[key]?.externalEditAt}
         pins={sectionNotes[key]?.pins ?? []}
         insights={insights.filter((insight) => insight.section === key)}
         pinnable={everyInsight.filter((insight) => insight.section === key)}
@@ -1768,6 +1772,28 @@ const emptyNote = (note: ReviewNote | undefined): ReviewNote => ({
   notes: note?.notes ?? '',
 });
 
+/** A student's four boxes, each a Y.Text in the student's live doc. */
+const NOTE_FIELDS = ['howItWent', 'burden', 'notes', 'teamNotes'] as const;
+const NOTE_MAX = 4000;
+
+const readLiveNote = (doc: Y.Doc): ReviewNote => ({
+  burden: doc.getText('burden').toString().slice(0, NOTE_MAX),
+  howItWent: doc.getText('howItWent').toString().slice(0, NOTE_MAX),
+  teamNotes: doc.getText('teamNotes').toString().slice(0, NOTE_MAX),
+  notes: doc.getText('notes').toString().slice(0, NOTE_MAX),
+});
+
+/** Makes the live doc's boxes say `note`: the first live open of a card. */
+const writeLiveNote = (doc: Y.Doc, note: ReviewNote) =>
+  doc.transact(() => {
+    for (const key of NOTE_FIELDS) {
+      const text = doc.getText(key);
+      applyTextEdit(text, text.toString(), note[key] ?? '');
+    }
+  });
+
+const sameNote = (a: ReviewNote, b: ReviewNote) => NOTE_FIELDS.every((key) => (a[key] ?? '') === (b[key] ?? ''));
+
 /** A foldable group of people cards: the students under who serves them, and
  *  the young people under their grade (#2146). */
 function PeopleGroups({
@@ -1900,6 +1926,40 @@ function AutoGrowTextarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElemen
   return <textarea ref={ref} rows={2} {...props} />;
 }
 
+/** A student's notes box bound to its Y.Text: this box's typing goes in as the
+ *  smallest change, and a teammate's typing moves this box's caret with the
+ *  text around it rather than to the end. */
+function LiveTextarea({
+  text,
+  ...props
+}: { text: Y.Text } & Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'>) {
+  const [value, setValue] = useState(() => text.toString());
+  const wrap = useRef<HTMLSpanElement>(null);
+  const caret = useRef<[number, number] | null>(null);
+  useEffect(() => {
+    const observe = (event: Y.YTextEvent, tr: Y.Transaction) => {
+      const el = wrap.current?.querySelector('textarea');
+      if (!tr.local && el && document.activeElement === el) {
+        caret.current = [mapIndex(event.delta, el.selectionStart), mapIndex(event.delta, el.selectionEnd)];
+      }
+      setValue(text.toString());
+    };
+    setValue(text.toString());
+    text.observe(observe);
+    return () => text.unobserve(observe);
+  }, [text]);
+  useLayoutEffect(() => {
+    const el = wrap.current?.querySelector('textarea');
+    if (caret.current && el) el.setSelectionRange(caret.current[0], caret.current[1]);
+    caret.current = null;
+  }, [value]);
+  return (
+    <span ref={wrap} className="contents">
+      <AutoGrowTextarea {...props} value={value} onChange={(e) => applyTextEdit(text, value, e.target.value)} />
+    </span>
+  );
+}
+
 function StudentCard({
   row,
   note,
@@ -1933,8 +1993,83 @@ function StudentCard({
   const [moveState, setMoveState] = useState<'idle' | 'moving' | 'failed'>('idle');
   const [confirmRemove, setConfirmRemove] = useState(false);
   const shown: ReviewNote = draft ?? emptyNote(note);
+  const draftRef = useRef(draft);
+  const noteRef = useRef(note);
+  useEffect(() => {
+    draftRef.current = draft;
+    noteRef.current = note;
+  });
+
+  // Live co-editing: the card joins its live doc the first time someone puts
+  // the cursor in one of its boxes, so a page of students opens nothing until
+  // it is written in. From then on the boxes are the live text, saved back to
+  // the stored note a moment after each change.
+  const [liveOn, setLiveOn] = useState(false);
+  const live = useLiveReviewDoc({
+    rtdb,
+    docId: liveOn && by && !presenting ? reviewLiveDocId(termKey, 'note', row.id) : null,
+    seed: (doc) => writeLiveNote(doc, emptyNote(noteRef.current)),
+    reseed: (doc) => writeLiveNote(doc, emptyNote(noteRef.current)),
+    storedEmpty: !written(note) && !note?.teamNotes?.trim(),
+  });
+  const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveLive = async (): SaveResult => {
+    if (liveTimer.current) {
+      clearTimeout(liveTimer.current);
+      liveTimer.current = null;
+    }
+    const doc = live.doc;
+    if (!doc || !by) return false;
+    const next = readLiveNote(doc);
+    if (sameNote(next, emptyNote(noteRef.current))) return true;
+    setState('saving');
+    try {
+      await saveReviewNote(db, termKey, row.id, next, by);
+      setState('saved');
+      return true;
+    } catch {
+      setState('failed');
+      return false;
+    }
+  };
+  const saveLiveRef = useRef(saveLive);
+  useEffect(() => {
+    saveLiveRef.current = saveLive;
+  });
+  const scheduleLive = useCallback(() => {
+    if (liveTimer.current) clearTimeout(liveTimer.current);
+    liveTimer.current = setTimeout(() => void saveLiveRef.current(), 1200);
+  }, []);
+  useEffect(() => {
+    const doc = live.doc;
+    if (!doc) return;
+    // Typing done while the card connected goes into the live text, as the
+    // change it made to what the box showed.
+    const pending = draftRef.current;
+    if (pending) {
+      const base = emptyNote(noteRef.current);
+      doc.transact(() => {
+        for (const key of NOTE_FIELDS) applyTextEdit(doc.getText(key), base[key] ?? '', pending[key] ?? '');
+      });
+      setDraft(null);
+    }
+    // Every client with the card open saves the same merged text.
+    doc.on('update', scheduleLive);
+    return () => {
+      doc.off('update', scheduleLive);
+      if (liveTimer.current) void saveLiveRef.current();
+    };
+  }, [live.doc, scheduleLive]);
+  // The stored note fell behind the live text (an older copy of the app saved):
+  // put it right.
+  useEffect(() => {
+    if (live.doc && !sameNote(readLiveNote(live.doc), emptyNote(note))) scheduleLive();
+  }, [live.doc, note, scheduleLive]);
 
   const save = async (): SaveResult => {
+    if (live.doc) return saveLive();
+    // While the card connects, its typing waits to go into the live text.
+    if (live.state === 'connecting') return false;
     if (!draft) return true;
     if (!by) return false;
     setState('saving');
@@ -1948,6 +2083,16 @@ function StudentCard({
       return false;
     }
   };
+
+  // The live doc couldn't be reached: typing kept while it tried saves the old way.
+  const saveRef = useRef<() => SaveResult>(async () => true);
+  useEffect(() => {
+    if (live.state === 'single' && liveOn && draftRef.current) void saveRef.current();
+  }, [live.state, liveOn]);
+
+  useEffect(() => {
+    saveRef.current = save;
+  });
 
   const moveTo = async (targetUid: string) => {
     const move = onMove;
@@ -1978,21 +2123,37 @@ function StudentCard({
     );
   }
 
-  const field = (key: keyof ReviewNote, label: string, placeholder: string) => (
+  const boxClass =
+    'mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-base text-on-surface resize-none overflow-hidden print:border-0 print:p-0';
+  const field = (key: (typeof NOTE_FIELDS)[number], label: string, placeholder: string) => (
     <label className="block">
       <span className="text-xs font-medium text-on-surface-variant">{label}</span>
-      <AutoGrowTextarea
-        value={shown[key] ?? ''}
-        maxLength={4000}
-        rows={2}
-        placeholder={placeholder}
-        onChange={(e) => {
-          setDraft({ ...shown, [key]: e.target.value });
-          setState('idle');
-        }}
-        onBlur={save}
-        className="mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-base text-on-surface resize-none overflow-hidden print:border-0 print:p-0"
-      />
+      {live.doc ? (
+        <LiveTextarea
+          text={live.doc.getText(key)}
+          maxLength={NOTE_MAX}
+          rows={2}
+          placeholder={placeholder}
+          onBlur={() => void saveLive()}
+          className={boxClass}
+        />
+      ) : (
+        <AutoGrowTextarea
+          value={shown[key] ?? ''}
+          maxLength={NOTE_MAX}
+          rows={2}
+          placeholder={placeholder}
+          onFocus={() => {
+            if (by && rtdb) setLiveOn(true);
+          }}
+          onChange={(e) => {
+            setDraft({ ...shown, [key]: e.target.value });
+            setState('idle');
+          }}
+          onBlur={save}
+          className={boxClass}
+        />
+      )}
     </label>
   );
 
@@ -2127,7 +2288,9 @@ function StudentCard({
                     ? t('semester_review.saved')
                     : state === 'failed'
                       ? t('semester_review.save_failed')
-                      : t('semester_review.saved_on_blur')}
+                      : live.doc
+                        ? t('semester_review.saved_live')
+                        : t('semester_review.saved_on_blur')}
               </p>
             </>
           )}

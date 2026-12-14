@@ -50,6 +50,7 @@ import {
   saveReviewList,
   saveReviewNote,
   saveReviewSection,
+  saveReviewSectionNotes,
   subscribeOpenTodos,
   subscribeReviewList,
   subscribeReviewNotes,
@@ -154,6 +155,21 @@ describe('subscriptions', () => {
     });
   });
 
+  it("passes on a section's connector edit token for the live editor", () => {
+    const cb = vi.fn();
+    subscribeReviewSections(db, 'fall-2026', cb);
+    fs.snapshots[0].next(
+      snap([
+        { id: 'campus', data: { notes: 'x', externalEditAt: '2026-12-14T18:00:00.000Z' } },
+        { id: 'misc', data: { notes: 'y', externalEditAt: 5 } },
+      ]),
+    );
+    expect(cb).toHaveBeenCalledWith({
+      campus: { notes: 'x', pins: [], externalEditAt: '2026-12-14T18:00:00.000Z' },
+      misc: { notes: 'y', pins: [] },
+    });
+  });
+
   it('keeps only string pins in a section\'s notes', () => {
     const cb = vi.fn();
     subscribeReviewSections(db, 'fall-2026', cb);
@@ -242,6 +258,14 @@ describe('writes', () => {
       { uid: 'u1' },
     );
     expect(fs.set[2].data.pins).toHaveLength(12);
+  });
+
+  it("saves a section's live notes alone, merged, so pins and the connector token stay", async () => {
+    const { setDoc } = await import('firebase/firestore');
+    await saveReviewSectionNotes(db, 't', 'campus', 'x'.repeat(25000), by);
+    expect(fs.set[0].path).toBe('semester_reviews/t/sections/campus');
+    expect(fs.set[0].data).toEqual({ notes: 'x'.repeat(20000), updatedAt: 'ts', updatedBy: 'u1', updatedByName: 'Pat' });
+    expect(vi.mocked(setDoc).mock.calls[0][2]).toEqual({ merge: true });
   });
 
   it('freezes a page to the Board for the team', async () => {

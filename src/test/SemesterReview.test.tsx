@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import * as Y from 'yjs';
+import { readLiveItems, seedLiveItems, writeLiveItems } from '../lib/liveNotesSections';
 import { MemoryRouter } from 'react-router-dom';
 import SemesterReview from '../views/SemesterReview';
 import { todayISO } from '../lib/board';
@@ -11,9 +13,24 @@ import { setTodoDone } from '../lib/todos';
 vi.mock('../lib/firebase', () => ({
   db: {},
   auth: {},
+  rtdb: {},
   handleFirestoreError: vi.fn(),
   OperationType: { LIST: 'list', CREATE: 'create' },
 }));
+
+// Live boxes: a test hands a box its live doc by id suffix; every other box
+// stays single-user, as it does when the realtime backend can't be reached.
+const liveDocs = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('../lib/reviewCollab', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/reviewCollab')>();
+  return {
+    ...actual,
+    useLiveReviewDoc: ({ docId }: { docId: string | null }) => {
+      const match = docId ? [...liveDocs].find(([suffix]) => docId.endsWith(suffix)) : undefined;
+      return match ? { state: 'live', doc: match[1] } : { state: 'single', doc: null };
+    },
+  };
+});
 
 vi.mock('../components/AuthProvider', () => ({
   useAuth: () => ({ user: { uid: 'u-tony' }, effectiveUserName: 'Tony' }),
@@ -63,6 +80,7 @@ vi.mock('firebase/firestore', async (importOriginal) => ({
 const saveReviewNote = vi.fn().mockResolvedValue(undefined);
 const saveReviewList = vi.fn().mockResolvedValue(undefined);
 const saveReviewSection = vi.fn().mockResolvedValue(undefined);
+const saveReviewSectionNotes = vi.fn().mockResolvedValue(undefined);
 const moveContactCarer = vi.fn(async (_db: unknown, _contact: unknown, targetUid: string) => ({
   carers: [targetUid],
   visibleTo: [targetUid],
@@ -323,6 +341,13 @@ vi.mock('../lib/data/semesterReview', () => ({
     sectionStore[termKey] = { ...(sectionStore[termKey] ?? defaultSections(termKey)), [key]: section };
     sectionListeners.get(termKey)?.({ ...sectionStore[termKey] });
   }),
+  saveReviewSectionNotes: vi.fn(async (...args: unknown[]) => {
+    void saveReviewSectionNotes(...args);
+    const [, termKey, key, notes] = args as [unknown, string, SectionKey, string];
+    const current = sectionStore[termKey] ?? defaultSections(termKey);
+    sectionStore[termKey] = { ...current, [key]: { ...(current[key] ?? notesOf('')), notes } };
+    sectionListeners.get(termKey)?.({ ...sectionStore[termKey] });
+  }),
   subscribeReviewMeetings: vi.fn((_db, termKey: string, cb) => {
     meetingListeners.set(termKey, cb);
     pushMeetings(termKey);
@@ -384,6 +409,7 @@ describe('Semester review page', () => {
     saveReviewNote.mockClear();
     saveReviewList.mockClear();
     saveReviewSection.mockClear();
+    saveReviewSectionNotes.mockClear();
     moveContactCarer.mockClear();
     freezeReviewToBoard.mockClear();
     notesCallback = null;
@@ -728,6 +754,31 @@ describe('Semester review page', () => {
     expect(note).toEqual({ burden: 'Read John', howItWent: 'Came every week', teamNotes: '', notes: 'Needs a ride' });
     expect(by).toEqual({ uid: 'u-tony', name: 'Tony' });
     expect(notesCallback).not.toBeNull();
+  });
+
+  it("co-edits a student's boxes live once one is focused, and saves the merged text", async () => {
+    const live = new Y.Doc();
+    live.getText('burden').insert(0, 'Read John');
+    liveDocs.set('~note~s1', live);
+    try {
+      renderPage();
+      openSection('Students');
+      const sam = await findStudent('Sam Rivera');
+      fireEvent.focus(within(sam).getByPlaceholderText("How last semester's burden went"));
+      expect(await within(sam).findByText(/Saved as you type/)).toBeInTheDocument();
+      const box = within(sam).getByPlaceholderText("How last semester's burden went");
+      fireEvent.change(box, { target: { value: 'Came every week' } });
+      expect(live.getText('howItWent').toString()).toBe('Came every week');
+      // A teammate's typing shows up in the same box.
+      act(() => live.getText('notes').insert(0, 'Needs a ride'));
+      expect(within(sam).getByPlaceholderText('Anything else to remember about this person')).toHaveValue('Needs a ride');
+      await waitFor(() => expect(saveReviewNote).toHaveBeenCalled(), { timeout: 3000 });
+      const [, , contactId, note] = saveReviewNote.mock.calls.at(-1)!;
+      expect(contactId).toBe('s1');
+      expect(note).toEqual({ burden: 'Read John', howItWent: 'Came every week', teamNotes: '', notes: 'Needs a ride' });
+    } finally {
+      liveDocs.clear();
+    }
   });
 
   it('keeps student textareas auto-sized when mounted hidden and grows with border on overflow', async () => {
@@ -1199,6 +1250,37 @@ describe('Semester review page', () => {
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
+  });
+
+  it("shows a teammate's live sub-section as it is added, and saves the section's merged notes", async () => {
+    const live = new Y.Doc();
+    seedLiveItems(live, '## Lunch\n\nPatio');
+    liveDocs.set('~section~coordination', live);
+    try {
+      sectionStore[nowKey] = { coordination: notesOf('## Lunch\n\nPatio') };
+      renderPage();
+      await screen.findByRole('heading', { name: 'This semester in numbers' });
+      openSection('Coordination');
+      const section = screen.getByTestId('semester-section-coordination');
+      expect(within(section).getByText('Lunch')).toBeInTheDocument();
+      act(() => writeLiveItems(live, [...readLiveItems(live), { id: 'x1', title: 'Club Rush', body: 'Split the list' }]));
+      expect(await within(section).findByText('Split the list')).toBeInTheDocument();
+      await waitFor(
+        () =>
+          expect(saveReviewSectionNotes).toHaveBeenLastCalledWith(
+            {},
+            nowKey,
+            'coordination',
+            '## Lunch\n\nPatio\n\n## Club Rush\n\nSplit the list',
+            expect.objectContaining({ uid: 'u-tony' }),
+          ),
+        { timeout: 3000 },
+      );
+      // The live save leaves the pins to the pin buttons.
+      expect(saveReviewSection).not.toHaveBeenCalled();
+    } finally {
+      liveDocs.clear();
+    }
   });
 
   it('adds a sub-section, with a default title when left blank', async () => {

@@ -24,6 +24,8 @@ const describeRules = process.env.FIREBASE_DATABASE_EMULATOR_HOST
 const MEETING_DOC = 'bible_study_meetings_rtdb/meeting-123';
 const BOARD_DOC = 'board_docs_rtdb/board-doc-123';
 const OTHER_BOARD_DOC = 'board_docs_rtdb/board-doc-456';
+// Semester Review's live boxes: Full-timers only, like the review itself.
+const REVIEW_DOC = 'semester_review_rtdb/fall-2026~section~campus';
 
 // The `role` claim the API mints from users/{uid} (see `POST /api/sync-claims`).
 // RTDB rules cannot read Firestore, so these are the only role signal they see.
@@ -129,6 +131,19 @@ describeRules('Realtime Database Security Rules', () => {
     await assertFails(get(ref(db, OTHER_BOARD_DOC)));
     await assertFails(set(ref(db, `${OTHER_BOARD_DOC}/updates/push1`), 'base64update'));
     await assertFails(get(ref(db, MEETING_DOC)));
+  });
+
+  it('keeps Semester Review live boxes to Full-timers', async () => {
+    const db = getRtdb('fulltimer-1', FULL_TIMER);
+    await assertSucceeds(set(ref(db, `${REVIEW_DOC}/updates/push1`), 'base64update'));
+    await assertSucceeds(set(ref(db, `${REVIEW_DOC}/seeded`), true));
+    await assertSucceeds(get(ref(db, REVIEW_DOC)));
+    for (const other of [getRtdb(), getRtdb('unclaimed-1'), getRtdb('trainee-1', TRAINEE)]) {
+      await assertFails(get(ref(other, REVIEW_DOC)));
+      await assertFails(set(ref(other, `${REVIEW_DOC}/updates/push2`), 'base64update'));
+    }
+    const guest = getRtdb('guest-1', { guest: true, guestDoc: 'fall-2026~section~campus', role: 'admin' });
+    await assertFails(get(ref(guest, REVIEW_DOC)));
   });
 
   it('denies access everywhere outside the documented collab paths', async () => {

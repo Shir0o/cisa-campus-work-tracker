@@ -59,6 +59,8 @@ import {
   saveReviewList,
   saveReviewMeeting,
   saveReviewNote,
+  saveReviewSection,
+  saveReviewSectionNotes,
   subscribeOpenTodos,
   subscribeReviewMeetings,
   type ReviewMeeting,
@@ -763,6 +765,18 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     ).resolves.toBeUndefined();
     const saved = await getDocs(reviewNotesQuery(db, 'fall-2026'));
     expect(saved.docs.find((d) => d.id === 'c-mine')?.data().notes).toBe('needs a ride');
+  });
+
+  it("semester review — the live editor saves a section's notes and keeps its pins", async () => {
+    const db = dbFor(ADMIN);
+    const by = { uid: ADMIN, name: 'Admin' };
+    await expect(
+      saveReviewSection(db, 'fall-2026', 'campus', { notes: '## Campus', pins: ['change:campus:Bible Study'] }, by),
+    ).resolves.toBeUndefined();
+    await expect(saveReviewSectionNotes(db, 'fall-2026', 'campus', '## Campus\n\nTyped live', by)).resolves.toBeUndefined();
+    const saved = (await getDoc(doc(db, 'semester_reviews', 'fall-2026', 'sections', 'campus'))).data();
+    expect(saved).toMatchObject({ notes: '## Campus\n\nTyped live', pins: ['change:campus:Bible Study'] });
+    await assertFails(saveReviewSectionNotes(dbFor(TRAINEE), 'fall-2026', 'campus', 'x', { uid: TRAINEE, name: 'Tr' }));
   });
 
   it('semester review — a Full-timer adds, lists, edits and deletes meeting notes, oldest first', async () => {

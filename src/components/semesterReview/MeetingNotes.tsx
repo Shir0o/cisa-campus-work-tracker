@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ExternalLink, Plus } from 'lucide-react';
-import { db } from '../../lib/firebase';
+import { db, rtdb } from '../../lib/firebase';
 import { todayISO } from '../../lib/board';
 import { useLanguage } from '../LanguageProvider';
 import {
@@ -11,6 +11,8 @@ import {
   saveReviewMeeting,
   type ReviewMeeting,
 } from '../../lib/data/semesterReview';
+import { reviewLiveDocId, useLiveReviewDoc } from '../../lib/reviewCollab';
+import { setFragmentMarkdown } from '../../lib/liveMarkdown';
 import SectionNotesEditor from './SectionNotesEditor';
 import NotesMarkdown from './NotesMarkdown';
 
@@ -20,11 +22,17 @@ import NotesMarkdown from './NotesMarkdown';
 // source link save when they change, each on its own. Meeting mode reads it
 // as text. A meeting is not a section of the review: it is left out of the
 // written count and out of the Board page a review freezes into.
+//
+// The notes box is co-edited live (see lib/reviewCollab): teammates typing in
+// it at once see each other's words, and every one of them is kept.
 
 type By = { uid: string; name: string | null } | null;
 
 const FIELD =
   'h-9 w-full rounded-[10px] border border-outline-variant bg-background px-3 text-sm text-on-surface outline-none focus:border-primary';
+
+/** The live doc's fragment the notes editor binds to. */
+const NOTES_FIELD = 'notes';
 
 /** Only a web link is opened from the page. */
 const isWebLink = (url: string) => /^https?:\/\//i.test(url);
@@ -46,6 +54,14 @@ export default function MeetingNotes({
   const { t } = useLanguage();
   const [failed, setFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const live = useLiveReviewDoc({
+    rtdb,
+    docId: by && !presenting ? reviewLiveDocId(termId, 'meeting', meeting.id) : null,
+    seed: (doc) => setFragmentMarkdown(doc, NOTES_FIELD, meeting.notes),
+    reseed: (doc) => setFragmentMarkdown(doc, NOTES_FIELD, meeting.notes),
+    externalEditAt: meeting.externalEditAt,
+    storedEmpty: !meeting.notes.trim(),
+  });
 
   const save = async (patch: Partial<Pick<ReviewMeeting, 'title' | 'date' | 'notes' | 'sourceUrl'>>) => {
     if (!by) throw new Error('not signed in');
@@ -158,14 +174,25 @@ export default function MeetingNotes({
           </div>
         </div>
       </div>
-      <SectionNotesEditor
-        value={meeting.notes}
-        onSave={(md) => save({ notes: md })}
-        max={MEETING_NOTES_MAX}
-        label={title}
-        placeholder={t('semester_review.meeting_placeholder')}
-        testId={`semester-meeting-editor-${meeting.id}`}
-      />
+      {live.state === 'connecting' ? (
+        <div
+          className="bdoc-prose-viewer rounded-[14px] border border-outline-variant bg-background px-3 py-2"
+          data-testid={`semester-meeting-editor-${meeting.id}`}
+        >
+          <NotesMarkdown markdown={meeting.notes} />
+        </div>
+      ) : (
+        <SectionNotesEditor
+          key={live.doc ? 'live' : 'single'}
+          collab={live.doc ? { doc: live.doc, field: NOTES_FIELD } : undefined}
+          value={meeting.notes}
+          onSave={(md) => save({ notes: md })}
+          max={MEETING_NOTES_MAX}
+          label={title}
+          placeholder={t('semester_review.meeting_placeholder')}
+          testId={`semester-meeting-editor-${meeting.id}`}
+        />
+      )}
       {failed && (
         <p className="mt-2 text-sm text-error" role="alert">
           {t('semester_review.meeting_save_failed')}

@@ -2849,6 +2849,33 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(setDoc(doc(anon, 'semester_reviews', 'fall-2026', 'meetings', 'm5'), meeting('admin1')));
       await assertFails(deleteDoc(doc(anon, 'semester_reviews', 'fall-2026', 'meetings', 'm1')));
     });
+
+    it('SR11: a section or meeting keeps the connector\'s live-edit token when the app saves over it', async () => {
+      await seedRoles();
+      const admin = getFirestore({ uid: 'admin1' });
+      const sectionRef = doc(admin, 'semester_reviews', 'fall-2026', 'sections', 'campus');
+      const token = '2026-12-14T18:00:00.000Z';
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'semester_reviews', 'fall-2026', 'sections', 'campus'), {
+          notes: '## Campus', updatedAt: serverTimestamp(), updatedBy: 'connector', externalEditAt: token,
+        });
+        await setDoc(doc(context.firestore(), 'semester_reviews', 'fall-2026', 'meetings', 'm1'), {
+          title: 'Team Review', date: '2026-12-08', notes: 'Gemini', externalEditAt: token,
+          createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: 'connector',
+        });
+      });
+      // The live editor saves with merge, so the token rides along.
+      await assertSucceeds(
+        setDoc(sectionRef, { notes: '## Campus\n\nLive', updatedAt: serverTimestamp(), updatedBy: 'admin1' }, { merge: true }),
+      );
+      const meetingRef = doc(admin, 'semester_reviews', 'fall-2026', 'meetings', 'm1');
+      await assertSucceeds(updateDoc(meetingRef, { notes: 'Live', updatedAt: serverTimestamp(), updatedBy: 'admin1' }));
+      // It is a short string, or nothing.
+      await assertFails(updateDoc(sectionRef, { externalEditAt: 5, updatedAt: serverTimestamp(), updatedBy: 'admin1' }));
+      await assertFails(
+        updateDoc(meetingRef, { externalEditAt: 'x'.repeat(65), updatedAt: serverTimestamp(), updatedBy: 'admin1' }),
+      );
+    });
   });
 
   describe('Tasks (team to-dos)', () => {
