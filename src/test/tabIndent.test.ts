@@ -51,6 +51,8 @@ function outline(ed: Editor): string[] {
     });
   };
   walk(ed.state.doc, 0);
+  // The editor keeps an empty paragraph after a trailing list; it is not a line of the note.
+  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
   return lines;
 }
 
