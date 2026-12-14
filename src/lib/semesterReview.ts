@@ -237,6 +237,50 @@ export interface BibleStudyMeeting {
   present: PersonRef[];
 }
 
+/** One person's attendance across a meeting's days this term: how often they
+ *  came, and, per day it meets, how many of that day's meetings. */
+export interface PersonAttendance extends PersonRef {
+  came: number;
+  /** The days they came, oldest first. */
+  days: string[];
+  /** Each day of the week the meeting met, Sunday first: how many of that
+   *  day's meetings they came to. Only days they came on. */
+  byWeekday: StudentBibleStudy[];
+}
+
+/** Who came to a meeting and how often, most often first, from the same days
+ *  its history lists. Counted per day of the week, so a Thursday regular is
+ *  not read against the Wednesday meetings (#2143). */
+export function attendanceByPerson(meetings: BibleStudyMeeting[]): PersonAttendance[] {
+  const heldByWeekday = new Map<number, Set<string>>();
+  const byPerson = new Map<string, { person: PersonRef; days: Set<string> }>();
+  for (const meeting of meetings) {
+    const weekday = weekdayOf(meeting.date);
+    const held = heldByWeekday.get(weekday) ?? new Set<string>();
+    held.add(meeting.date);
+    heldByWeekday.set(weekday, held);
+    for (const person of meeting.present) {
+      const entry = byPerson.get(person.id) ?? { person, days: new Set<string>() };
+      entry.days.add(meeting.date);
+      byPerson.set(person.id, entry);
+    }
+  }
+  return [...byPerson.values()]
+    .map(({ person, days }) => {
+      const sorted = [...days].sort();
+      const byWeekday: StudentBibleStudy[] = [...heldByWeekday.entries()]
+        .map(([weekday, held]) => ({
+          weekday,
+          attended: sorted.filter((day) => weekdayOf(day) === weekday).length,
+          of: held.size,
+        }))
+        .filter((w) => w.attended > 0)
+        .sort((a, b) => a.weekday - b.weekday);
+      return { id: person.id, name: person.name, came: sorted.length, days: sorted, byWeekday };
+    })
+    .sort((a, b) => b.came - a.came || a.name.localeCompare(b.name));
+}
+
 /** The counts the team's report to the church gives, for the students on
  *  this term's list. */
 export interface ReportCounts {
