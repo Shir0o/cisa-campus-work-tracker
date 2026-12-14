@@ -377,6 +377,7 @@ export default function SemesterReview() {
       // Adding them as a student takes them back out of the YP list.
       ypAdded: list.ypAdded.filter((x) => x !== contactId),
       ...(list.steady ? { steady: list.steady } : {}),
+      ...(list.sharedHeadings ? { sharedHeadings: list.sharedHeadings } : {}),
     });
   const addYp = (contactId: string) =>
     changeList({
@@ -384,6 +385,7 @@ export default function SemesterReview() {
       removed: list.removed.filter((x) => x !== contactId),
       ypAdded: [...list.ypAdded.filter((x) => x !== contactId), contactId],
       ...(list.steady ? { steady: list.steady } : {}),
+      ...(list.sharedHeadings ? { sharedHeadings: list.sharedHeadings } : {}),
     });
   const removeStudent = (contactId: string) =>
     changeList({
@@ -392,6 +394,7 @@ export default function SemesterReview() {
       // `ypAdded` stays, so Put back returns a hand-added young person to YP.
       ypAdded: list.ypAdded,
       ...(list.steady ? { steady: list.steady } : {}),
+      ...(list.sharedHeadings ? { sharedHeadings: list.sharedHeadings } : {}),
     });
   const putBack = (contactId: string) =>
     changeList({
@@ -399,7 +402,30 @@ export default function SemesterReview() {
       removed: list.removed.filter((x) => x !== contactId),
       ypAdded: list.ypAdded,
       ...(list.steady ? { steady: list.steady } : {}),
+      ...(list.sharedHeadings ? { sharedHeadings: list.sharedHeadings } : {}),
     });
+
+  // One heading for Full-timers who serve together: the heading's own
+  // Full-timers plus the one picked, each in one shared heading at most.
+  const shareHeading = (uids: string[], targetUid: string) => {
+    const members = [...new Set([...uids, targetUid])];
+    changeList({
+      ...list,
+      sharedHeadings: [
+        ...(list.sharedHeadings ?? []).filter((h) => !h.members.some((uid) => members.includes(uid))),
+        { members },
+      ],
+    });
+  };
+  const splitHeading = (uids: string[]) =>
+    changeList({
+      ...list,
+      sharedHeadings: (list.sharedHeadings ?? []).filter((h) => !h.members.some((uid) => uids.includes(uid))),
+    });
+  const sharedUids = useMemo(
+    () => new Set((list.sharedHeadings ?? []).flatMap((h) => h.members)),
+    [list.sharedHeadings],
+  );
 
   const moveStudent = async (contactId: string, targetUid: string) => {
     if (!by) throw new Error('No signed-in Full-timer');
@@ -978,6 +1004,7 @@ export default function SemesterReview() {
           key: group.label ?? '',
           label: group.label ?? t('semester_review.nobody_yet'),
           rows: group.rows,
+          uids: group.uids,
         }))}
         foldPrefix="semester"
         folded={foldedGroups}
@@ -990,6 +1017,9 @@ export default function SemesterReview() {
         onRemove={(contactId) => removeStudent(contactId)}
         moveTargets={moveTargets}
         onMove={(contactId, targetUid) => moveStudent(contactId, targetUid)}
+        sharedUids={sharedUids}
+        onShareHeading={shareHeading}
+        onSplitHeading={splitHeading}
         presenting={presenting}
       />
     </section>
@@ -1783,9 +1813,12 @@ function PeopleGroups({
   onRemove,
   moveTargets,
   onMove,
+  sharedUids,
+  onShareHeading,
+  onSplitHeading,
   presenting = false,
 }: {
-  groups: { key: string; label: string; rows: StudentRow[] }[];
+  groups: { key: string; label: string; rows: StudentRow[]; uids?: string[] }[];
   foldPrefix: string;
   folded: Record<string, boolean>;
   onToggle: (key: string, fold: boolean) => void;
@@ -1797,6 +1830,11 @@ function PeopleGroups({
   onRemove?: (contactId: string) => void;
   moveTargets?: { uid: string; name: string }[];
   onMove?: (contactId: string, targetUid: string) => unknown;
+  /** Full-timers already in a shared heading this term. */
+  sharedUids?: ReadonlySet<string>;
+  /** Show this heading's students and the picked Full-timer's under one heading. */
+  onShareHeading?: (uids: string[], targetUid: string) => unknown;
+  onSplitHeading?: (uids: string[]) => unknown;
   /** Meeting mode reads the cards; it does not edit, move or remove people. */
   presenting?: boolean;
 }) {
@@ -1835,6 +1873,31 @@ function PeopleGroups({
                 </span>
               </span>
             </button>
+            {open && !presenting && by && group.uids?.length === 1 && onShareHeading && !sharedUids?.has(group.uids[0]) && (
+              <div className="flex justify-end px-4 pb-2 print:hidden">
+                <MenuSelect
+                  value=""
+                  options={(moveTargets ?? [])
+                    .filter((target) => !group.uids!.includes(target.uid) && !sharedUids?.has(target.uid))
+                    .map((target) => ({ value: target.uid, label: target.name }))}
+                  onChange={(targetUid) => void onShareHeading(group.uids!, targetUid)}
+                  ariaLabel={fill(t('semester_review.share_heading_aria', "Show {name}'s students under one heading with another Full-timer"), { name: group.label })}
+                  placeholder={t('semester_review.share_heading', 'Share heading with…')}
+                  buttonClassName="h-8 w-auto px-2.5 text-xs rounded-full"
+                />
+              </div>
+            )}
+            {open && !presenting && by && onSplitHeading && group.uids?.some((uid) => sharedUids?.has(uid)) && (
+              <div className="flex justify-end px-4 pb-2 print:hidden">
+                <button
+                  type="button"
+                  onClick={() => void onSplitHeading(group.uids!)}
+                  className="text-[12px] text-on-surface-variant hover:text-on-surface"
+                >
+                  {t('semester_review.split_heading', 'Split heading')}
+                </button>
+              </div>
+            )}
             {open && (
               <ul id={listId} className="space-y-1 px-2 pb-2">
                 {group.rows.map((row) => (

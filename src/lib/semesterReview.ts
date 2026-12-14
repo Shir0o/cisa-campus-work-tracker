@@ -161,7 +161,13 @@ export interface ReviewInput {
    *  the young people they put on the YP list by hand (#2215), plus students
    *  they count as Steady by hand when the contact pattern falls just outside
    *  the rule. */
-  manual?: { added: string[]; removed: string[]; ypAdded?: string[]; steady?: string[] };
+  manual?: { added: string[]; removed: string[]; ypAdded?: string[]; steady?: string[]; sharedHeadings?: SharedHeading[] };
+}
+
+/** Full-timers who share one heading on this term's Students list, in the
+ *  order their names are shown, joined with "/". */
+export interface SharedHeading {
+  members: string[];
 }
 
 /** A person as the review names them: a tracker id, or a sheet-only name. */
@@ -357,6 +363,8 @@ export interface ServingGroup {
   /** Who serves these students: whoever claims them, else whoever has logged
    *  the most contact with them. Null when no one has done either. */
   label: string | null;
+  /** The Full-timers the heading names, in its order. */
+  uids: string[];
   rows: StudentRow[];
 }
 
@@ -425,24 +433,35 @@ function servingLabel(
   reachers: Map<string, { count: number; last: string }> | undefined,
   nameByUid: Record<string, string | undefined>,
   fullTimers?: ReadonlySet<string>,
-): { label: string | null; others: boolean } {
+  sharedHeadings?: readonly SharedHeading[],
+): { label: string | null; uids: string[]; others: boolean } {
   const counts = (uid: string) => !fullTimers || fullTimers.has(uid);
+  const named = (uid: string) => Boolean(nameByUid[uid]?.trim());
+  // Full-timers who share one heading this term show under it, whichever of
+  // them serves the student.
+  const shared = (uids: string[]) => {
+    const heading = sharedHeadings?.find((h) => uids.every((uid) => h.members.includes(uid)));
+    if (!heading) return null;
+    const label = heading.members.filter(named).map((uid) => nameByUid[uid]!.trim()).join('/');
+    return label ? { label, uids: heading.members.filter(named), others: false } : null;
+  };
   const allCarers = contact.carers ?? [];
-  const carers = [
-    ...new Set(allCarers.filter(counts).map((uid) => nameByUid[uid]?.trim()).filter((n): n is string => Boolean(n))),
-  ].sort();
-  if (carers.length) return { label: carers.join(' & '), others: false };
+  const carerUids = [...new Set(allCarers.filter(counts).filter(named))].sort((a, b) =>
+    nameByUid[a]!.trim().localeCompare(nameByUid[b]!.trim()),
+  );
+  const carers = [...new Set(carerUids.map((uid) => nameByUid[uid]!.trim()))];
+  if (carers.length) return shared(carerUids) ?? { label: carers.join(' & '), uids: carerUids, others: false };
   const all = [...(reachers ?? new Map()).entries()];
   const ranked = all
     .filter(([uid]) => counts(uid))
-    .map(([uid, entry]) => ({ name: nameByUid[uid]?.trim() ?? '', ...entry }))
+    .map(([uid, entry]) => ({ uid, name: nameByUid[uid]?.trim() ?? '', ...entry }))
     .filter((r) => r.name)
     .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last) || a.name.localeCompare(b.name));
-  if (ranked[0]) return { label: ranked[0].name, others: false };
+  if (ranked[0]) return shared([ranked[0].uid]) ?? { label: ranked[0].name, uids: [ranked[0].uid], others: false };
   // Someone else claims or has reached them, but no Full-timer has.
   const touched = [...allCarers, ...all.map(([uid]) => uid)];
   const others = Boolean(fullTimers) && touched.length > 0 && !touched.some((uid) => fullTimers!.has(uid));
-  return { label: null, others };
+  return { label: null, uids: [], others };
 }
 
 function hasTag(contact: Contact, tag: string): boolean {
@@ -680,6 +699,7 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
   // ── Students, by who serves them ──
   const reachersByContact = contactsByReacher(input, end);
   const groupMap = new Map<string | null, StudentRow[]>();
+  const uidsByLabel = new Map<string | null, string[]>();
   const ypMap = new Map<YpBand, StudentRow[]>();
   const added = new Set(input.manual?.added ?? []);
   const steadyByHand = new Set(input.manual?.steady ?? []);
@@ -744,7 +764,13 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
       ypMap.set(band, [...(ypMap.get(band) ?? []), rowOf(person, byHand, all, inWindow)]);
       continue;
     }
-    const serving = servingLabel(person, reachersByContact.get(person.id), input.nameByUid, input.fullTimers);
+    const serving = servingLabel(
+      person,
+      reachersByContact.get(person.id),
+      input.nameByUid,
+      input.fullTimers,
+      input.manual?.sharedHeadings,
+    );
     if (serving.others && !byHand) {
       servedByOthers.push({ id: person.id, name: person.name });
       continue;
@@ -755,10 +781,12 @@ export function buildSemesterReview(input: ReviewInput): SemesterReview {
     const rows = groupMap.get(label) ?? [];
     rows.push(rowOf(person, byHand, all, inWindow));
     groupMap.set(label, rows);
+    if (!uidsByLabel.has(label)) uidsByLabel.set(label, serving.uids);
   }
   const groups: ServingGroup[] = [...groupMap.entries()]
     .map(([label, rows]) => ({
       label,
+      uids: uidsByLabel.get(label) ?? [],
       rows: rows.sort((a, b) => b.contacts - a.contacts || a.name.localeCompare(b.name)),
     }))
     .sort((a, b) => {

@@ -2699,6 +2699,9 @@ describeRules('Firestore Security Rules', () => {
       // The young people put on the YP list by hand are a list of ids too (#2215).
       await assertFails(setDoc(ref, { ...list('admin1'), ypAdded: 'c3' }));
       await assertFails(setDoc(ref, { ...list('admin1'), steady: 'c4' }));
+      // Full-timers who share one Students heading are a list too.
+      await assertSucceeds(setDoc(ref, { ...list('admin1'), sharedHeadings: [{ members: ['admin1', 'admin2'] }] }));
+      await assertFails(setDoc(ref, { ...list('admin1'), sharedHeadings: 'admin1' }));
       const trainee = getFirestore({ uid: 'manager1' });
       await assertFails(getDoc(doc(trainee, 'semester_reviews', 'fall-2026')));
       await assertFails(setDoc(doc(trainee, 'semester_reviews', 'fall-2026'), list('manager1')));
