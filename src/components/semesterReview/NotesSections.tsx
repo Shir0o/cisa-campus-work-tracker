@@ -244,12 +244,15 @@ export function LastNotes({
   current,
   term,
   onCopy,
+  showCopyAll = true,
 }: {
   sections: readonly NotesSection[];
   /** This term's sub-sections, to mark the ones already copied. */
   current: readonly NotesSection[];
   term: string;
   onCopy?: (sections: NotesSection[]) => void;
+  /** False when the caller puts Copy all in its own header row. */
+  showCopyAll?: boolean;
 }) {
   const { t } = useLanguage();
   const shown = (section: NotesSection) => section.title || t('semester_review.notes_fallback_title');
@@ -259,7 +262,7 @@ export function LastNotes({
 
   return (
     <>
-      {onCopy && missing.length > 0 && (
+      {onCopy && showCopyAll && missing.length > 0 && (
         <div className="flex justify-end print:hidden">
           <button
             type="button"
@@ -290,7 +293,7 @@ export function LastNotes({
               <button
                 type="button"
                 onClick={() => onCopy([copyOf(section)])}
-                className="mt-2 h-8 px-3 rounded-[10px] border border-outline-variant bg-background text-[12px] font-medium text-on-surface hover:bg-surface-variant print:hidden"
+                className="mt-2 min-h-8 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-1.5 text-left text-[12px] font-medium leading-tight text-on-surface hover:bg-surface-variant print:hidden"
               >
                 {fill(t('semester_review.notes_copy_one'), { term })}
               </button>
