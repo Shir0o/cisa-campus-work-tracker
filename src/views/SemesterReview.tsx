@@ -910,8 +910,8 @@ export default function SemesterReview() {
 
   const studentsBody = (
     <section className="mb-8" data-testid="semester-section-students">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="mb-3 flex flex-nowrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h2 className="text-xl font-semibold text-on-surface">{t('semester_review.students')}</h2>
           <p className="text-sm text-on-surface-variant">
             {fill(t('semester_review.students_summary'), { n: visibleStudentCount, written: visibleWrittenCount })}
@@ -921,7 +921,7 @@ export default function SemesterReview() {
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="h-9 px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
+            className="h-9 shrink-0 whitespace-nowrap px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
           >
             <Plus className="w-4 h-4" />
             {t('semester_review.add_student')}
@@ -1011,8 +1011,8 @@ export default function SemesterReview() {
   // A person leaves or joins the term's list by hand, just as a student does.
   const ypBody = (
     <section className="mb-8" data-testid="semester-section-yp">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="mb-3 flex flex-nowrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h2 className="text-xl font-semibold text-on-surface">{t('semester_review.yp')}</h2>
           <p className="text-sm text-on-surface-variant">
             {fill(t('semester_review.yp_summary'), {
@@ -1025,7 +1025,7 @@ export default function SemesterReview() {
         <button
           type="button"
           onClick={() => setAddingYp(true)}
-          className="h-9 px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
+          className="h-9 shrink-0 whitespace-nowrap px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
         >
           <Plus className="w-4 h-4" />
           {t('semester_review.add_yp')}
