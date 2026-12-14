@@ -274,12 +274,11 @@ export class RestStore implements FirestoreBackend {
     }
     if (options.limit) structuredQuery.limit = options.limit;
 
-    const res = await this.request(':runQuery', {
+    // The query's parent goes in the URL path. Firestore ignores a parent in
+    // the body, so a subcollection query sent to the root URL returns nothing.
+    const res = await this.request(`${parent ? `/${parent}` : ''}:runQuery`, {
       method: 'POST',
-      body: JSON.stringify({
-        parent: parent ? `${this.root}/${parent}` : this.root,
-        structuredQuery,
-      }),
+      body: JSON.stringify({ structuredQuery }),
     });
     if (!res.ok) throw new Error(`Firestore query failed (${res.status}): ${await res.text()}`);
 

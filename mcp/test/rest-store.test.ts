@@ -238,12 +238,14 @@ describe('RestStore requests', () => {
 
   it('queries a subcollection with an equal field filter', async () => {
     let queryBody: Record<string, unknown> | undefined;
+    let queryUrl: string | undefined;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url === TOKEN_URL) return jsonResponse({ access_token: 'token', expires_in: 3600 });
         if (url.endsWith(':runQuery')) {
+          queryUrl = url;
           queryBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
           return jsonResponse([
             {
@@ -272,9 +274,12 @@ describe('RestStore requests', () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0].data.content).toBe('Coffee');
-    expect(queryBody?.parent).toBe(
-      'projects/sac-campus-hub/databases/prod/documents/contacts/c1'
+    // Firestore reads the query's parent from the URL path only; a parent in
+    // the body is ignored and the query silently runs at the database root.
+    expect(queryUrl).toBe(
+      'https://firestore.googleapis.com/v1/projects/sac-campus-hub/databases/prod/documents/contacts/c1:runQuery'
     );
+    expect(queryBody).not.toHaveProperty('parent');
     expect(queryBody?.structuredQuery).toMatchObject({
       from: [{ collectionId: 'interactions' }],
       where: {
@@ -291,12 +296,14 @@ describe('RestStore requests', () => {
 
   it('queries a collection group from the database root and returns each path', async () => {
     let queryBody: Record<string, unknown> | undefined;
+    let queryUrl: string | undefined;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url === TOKEN_URL) return jsonResponse({ access_token: 'token', expires_in: 3600 });
         if (url.endsWith(':runQuery')) {
+          queryUrl = url;
           queryBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
           return jsonResponse([
             {
@@ -321,7 +328,10 @@ describe('RestStore requests', () => {
     expect(rows).toEqual([
       { id: 'i1', data: { type: 'meeting' }, path: 'contacts/c1/interactions/i1' },
     ]);
-    expect(queryBody?.parent).toBe('projects/sac-campus-hub/databases/prod/documents');
+    expect(queryUrl).toBe(
+      'https://firestore.googleapis.com/v1/projects/sac-campus-hub/databases/prod/documents:runQuery'
+    );
+    expect(queryBody).not.toHaveProperty('parent');
     expect(queryBody?.structuredQuery).toMatchObject({
       from: [{ collectionId: 'interactions', allDescendants: true }],
       limit: 10,
