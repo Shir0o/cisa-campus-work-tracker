@@ -98,6 +98,7 @@ import { TableRow } from '@tiptap/extension-table-row';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { RtdbYjsProvider } from '../lib/yjsRtdbProvider';
+import { TabIndent } from '../lib/tabIndent';
 import { peersFromAwareness, colorFor, type Peer } from '../lib/presence';
 import {
   BoardDoc,
@@ -305,87 +306,6 @@ function AudienceBadge({ audience, size = 'sm' }: { audience: Audience; size?: '
     </span>
   );
 }
-
-/**
- * Indent or outdent every block touched by a non-empty selection. A plain
- * paragraph, a hard-break line and a multi-paragraph selection all get the
- * same two-space step; lists and tables are left to their own commands.
- */
-function indentSelectedBlocks(editor: Editor, { outdent = false } = {}): boolean {
-  const { state } = editor;
-  const { from, to } = state.selection;
-  if (from === to) return false;
-
-  const starts: number[] = [];
-  state.doc.nodesBetween(from, to, (node, pos) => {
-    if (!node.isTextblock) return;
-    const textStart = pos + 1;
-    starts.push(textStart);
-    node.descendants((child, childPos) => {
-      if (child.type.name === 'hardBreak') {
-        starts.push(textStart + childPos + child.nodeSize);
-      }
-    });
-  });
-
-  const tr = state.tr;
-  let changed = false;
-  for (const start of [...new Set(starts)].sort((a, b) => b - a)) {
-    if (!outdent) {
-      tr.insertText('  ', start);
-      changed = true;
-      continue;
-    }
-    const text = state.doc.textBetween(start, Math.min(start + 2, state.doc.content.size));
-    const remove = text.startsWith('  ') ? 2 : text.startsWith(' ') ? 1 : 0;
-    if (remove > 0) {
-      tr.delete(start, start + remove);
-      changed = true;
-    }
-  }
-
-  if (!changed) return false;
-  const mappedFrom = tr.mapping.map(from, 1);
-  const mappedTo = tr.mapping.map(to, -1);
-  tr.setSelection(TextSelection.create(tr.doc, mappedFrom, mappedTo));
-  editor.view.dispatch(tr);
-  return true;
-}
-
-const CustomTab = Extension.create({
-  name: 'customTab',
-  addKeyboardShortcuts() {
-    return {
-      Tab: ({ editor }) => {
-        if (editor.isActive('listItem') || editor.isActive('taskItem') || editor.isActive('table')) {
-          return false;
-        }
-        if (!editor.state.selection.empty) return indentSelectedBlocks(editor);
-        return editor.commands.insertContent('  ');
-      },
-      'Shift-Tab': ({ editor }) => {
-        if (editor.isActive('listItem') || editor.isActive('taskItem') || editor.isActive('table')) {
-          return false;
-        }
-        const { state } = editor;
-        const { selection } = state;
-        if (!selection.empty) return indentSelectedBlocks(editor, { outdent: true });
-        const pos = selection.from;
-        const resolvedPos = state.doc.resolve(pos);
-        const textBefore = resolvedPos.parent.textContent.slice(
-          Math.max(0, resolvedPos.parentOffset - 2),
-          resolvedPos.parentOffset
-        );
-        if (textBefore === '  ') {
-          return editor.commands.deleteRange({ from: pos - 2, to: pos });
-        } else if (textBefore.endsWith(' ')) {
-          return editor.commands.deleteRange({ from: pos - 1, to: pos });
-        }
-        return false;
-      },
-    };
-  },
-});
 
 /**
  * The raw-Markdown editor's line-wise Tab. A selection indents every line it
@@ -2229,7 +2149,7 @@ export function DocEditor({
       TableHeader,
       TableCell,
       Markdown.configure({ html: false, tightLists: true, linkify: true, transformPastedText: true }),
-      CustomTab,
+      TabIndent,
       TightTaskList,
       TaskItem.configure({ nested: true }),
       Placeholder.configure({ placeholder: 'Write the page — a heading, some notes, a checklist…' }),

@@ -53,6 +53,11 @@ vi.mock('@tiptap/extension-task-item', () => ({ TaskItem: { configure: () => ({}
 vi.mock('@tiptap/extension-placeholder', () => ({ Placeholder: { configure: () => ({}) } }));
 vi.mock('tiptap-markdown', () => ({ Markdown: { configure: () => ({}) } }));
 vi.mock('../lib/tightTaskList', () => ({ TightTaskList: {} }));
+vi.mock('@tiptap/extension-collaboration', () => ({ Collaboration: { configure: () => ({}) } }));
+vi.mock('../lib/liveMarkdown', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/liveMarkdown')>()),
+  notesExtensions: () => [],
+}));
 
 function renderEditor(onSave = vi.fn().mockResolvedValue(undefined), value = '') {
   return render(
@@ -134,6 +139,27 @@ describe('SectionNotesEditor', () => {
       vi.advanceTimersByTime(1200);
     });
     expect(screen.getByRole('status')).toHaveTextContent('saved');
+  });
+
+  it('indents a selection with Tab but leaves Tab at a caret to move on', () => {
+    renderEditor();
+    const tab = h.config.extensions.find((e: any) => e?.name === 'tabIndent');
+    expect(tab?.options.spacesAtCaret).toBe(false);
+  });
+
+  it('indents a selection the same way in a live box', () => {
+    render(
+      <SectionNotesEditor
+        value=""
+        onSave={vi.fn().mockResolvedValue(undefined)}
+        label="Campus"
+        placeholder="What the team learned…"
+        testId="campus-editor"
+        collab={{ doc: {} as any, field: 'campus' }}
+      />,
+    );
+    const tab = h.config.extensions.find((e: any) => e?.name === 'tabIndent');
+    expect(tab?.options.spacesAtCaret).toBe(false);
   });
 
   it('seeds the saved note into the editor when the term loads it', () => {

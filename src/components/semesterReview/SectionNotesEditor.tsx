@@ -10,6 +10,7 @@ import { Bold, Italic, List, ListChecks, ListOrdered, Quote, Strikethrough, Type
 import { useLanguage } from '../LanguageProvider';
 import { cn } from '../../lib/utils';
 import { TightTaskList } from '../../lib/tightTaskList';
+import { TabIndent } from '../../lib/tabIndent';
 import { SECTION_NOTES_MAX } from '../../lib/data/semesterReview';
 import { editorMarkdown, notesExtensions } from '../../lib/liveMarkdown';
 
@@ -128,6 +129,8 @@ export default function SectionNotesEditor({
         ? [
             // Yjs owns undo in a live box, as on The Board.
             ...notesExtensions(),
+            // A selection indents; Tab at a caret still moves on to the next box.
+            TabIndent.configure({ spacesAtCaret: false }),
             Placeholder.configure({ placeholder }),
             Collaboration.configure({ document: collab.doc, field: collab.field }),
           ]
@@ -136,6 +139,7 @@ export default function SectionNotesEditor({
             Markdown.configure({ html: false, tightLists: true, linkify: true, transformPastedText: true }),
             TightTaskList,
             TaskItem.configure({ nested: true }),
+            TabIndent.configure({ spacesAtCaret: false }),
             Placeholder.configure({ placeholder }),
           ],
       editorProps: {
