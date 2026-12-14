@@ -12,7 +12,7 @@ import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoR
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import { CurrentNotes, LastNotes, useNotesSections } from './NotesSections';
-import { parseLastNotesSections } from '../../lib/notesSections';
+import { parseLastNotesSections, type NotesSection } from '../../lib/notesSections';
 
 // One section of the review doc after the students. The main column is the
 // team's notes, as sub-sections, with the insights the numbers hold above them
@@ -919,6 +919,19 @@ export default function ReviewSection({
     setCopyState('idle');
     notesState.append(sections).catch(() => setCopyState('failed'));
   };
+  const shownLast = (section: NotesSection) =>
+    section.title || t('semester_review.notes_fallback_title');
+  const haveLast = new Set(notesState.items.map((section) => shownLast(section).toLowerCase()));
+  const missingLast = lastSections.filter((section) => !haveLast.has(shownLast(section).toLowerCase()));
+  const copyAllLast = (!presenting && missingLast.length > 0) ? (
+    <button
+      type="button"
+      onClick={() => copyFromLast(missingLast.map((section) => ({ title: shownLast(section), body: section.body })))}
+      className="h-8 shrink-0 whitespace-nowrap rounded-[12px] border border-outline-variant bg-background px-3 text-[12px] font-medium text-on-surface hover:bg-surface-variant print:hidden"
+    >
+      {t('semester_review.notes_copy_all')}
+    </button>
+  ) : null;
 
   const insightsBlock = insights.length > 0 && (
     <div className="mb-4" data-testid={`semester-insights-${sectionKey}`}>
@@ -1020,6 +1033,7 @@ export default function ReviewSection({
       current={notesState.items}
       term={termLabel(term)}
       onCopy={presenting ? undefined : copyFromLast}
+      showCopyAll={foldLast}
     />
   );
   const lastBlock = !last ? null : foldLast ? (
@@ -1033,11 +1047,12 @@ export default function ReviewSection({
       aria-label={lastTitle}
       data-testid={`semester-last-${sectionKey}`}
     >
-      <div className="flex items-start justify-between gap-2 px-1">
+      <div className="flex items-center justify-between gap-2 px-1">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-on-surface">{lastTitle}</p>
           <p className="text-[11px] text-on-surface-variant">{t('semester_review.section_last_sub')}</p>
         </div>
+        {copyAllLast}
       </div>
       {copyState === 'failed' && (
         <p className="text-[11px] text-error" role="alert">

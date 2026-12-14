@@ -1434,7 +1434,7 @@ test.describe('Full-timer journey — semester review Trainees (#2145)', () => {
       .getByTestId('semester-trainee-pair')
       .filter({ hasText: `${DEFAULT_CREDENTIALS.trainee.label} & ${DEFAULT_CREDENTIALS.trainee2.label}` });
     await expect(pair).toBeVisible({ timeout: 15_000 });
-    await expect(pair).toContainText('people founded');
+    await expect(pair).toContainText('people added');
 
     // A stage cell opens exactly its people.
     await pair.getByRole('button', { name: /at Regular$/ }).click();

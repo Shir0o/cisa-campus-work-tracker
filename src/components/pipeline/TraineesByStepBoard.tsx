@@ -138,7 +138,7 @@ export const TraineesByStepBoard: React.FC<Props> = ({
   const unit = t('trainees_by_step.unit_trainees', 'trainees');
   const tiles = [
     {
-      label: t('trainees_by_step.tile_found', 'People found'),
+      label: t('trainees_by_step.tile_found', 'People added'),
       value: summary.found,
       note: fill(
         span === 'term'
@@ -150,7 +150,7 @@ export const TraineesByStepBoard: React.FC<Props> = ({
     {
       label: t('trainees_by_step.tile_past_second', 'Past second contact'),
       value: summary.pastSecond,
-      note: fill(t('trainees_by_step.tile_past_second_note', '{p}% of the people found'), { p: summary.percent }),
+      note: fill(t('trainees_by_step.tile_past_second_note', '{p}% of the people added'), { p: summary.percent }),
     },
     {
       label: fill(t('trainees_by_step.tile_needing', '{Unit} needing a step'), {
@@ -316,7 +316,7 @@ export const TraineesByStepBoard: React.FC<Props> = ({
                           <span className="text-on-surface-variant">{t('trainees_by_step.unplaced', 'Not on a step yet')}</span>
                         )}
                         {row.status === 'neutral' && (
-                          <span className="text-on-surface-variant">{t('trainees_by_step.nobody_yet', 'Nobody found yet')}</span>
+                          <span className="text-on-surface-variant">{t('trainees_by_step.nobody_yet', 'Nobody added yet')}</span>
                         )}
                       </td>
                     </tr>

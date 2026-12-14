@@ -1459,7 +1459,7 @@ describe('the Trainees section: pairs by step, To ask and weekly checks (#2145)'
     );
     const stall = buildInsights(facts, null).find((insight) => insight.kind === 'stall')!;
     expect(stall.values).toEqual({ pair: 'Rowan & Quinn', n: 2, m: 4, stage: 'First Contact' });
-    expect(render(stall)).toBe('2 of 4 people Rowan & Quinn founded are still at First Contact.');
+    expect(render(stall)).toBe('2 of 4 people Rowan & Quinn added are still at First Contact.');
   });
 
   it('gives how fast the pair followed up', () => {
@@ -1483,7 +1483,7 @@ describe('the Trainees section: pairs by step, To ask and weekly checks (#2145)'
     );
     const speed = buildInsights(facts, null).find((insight) => insight.kind === 'speed')!;
     expect(speed.values).toEqual({ pair: 'Rowan & Quinn', days: 2 });
-    expect(render(speed)).toBe('Rowan & Quinn followed up on the people they founded in a median of 2 days.');
+    expect(render(speed)).toBe('Rowan & Quinn followed up on the people they added in a median of 2 days.');
   });
 
   it('names the people a pair founded who went quiet', () => {
@@ -1520,7 +1520,7 @@ describe('the Trainees section: pairs by step, To ask and weekly checks (#2145)'
       }),
     );
     const md = sectionMarkdown('trainees', facts, undefined, t);
-    expect(md).toContain('- Rowan & Quinn: 1 people founded · 1 contacts');
+    expect(md).toContain('- Rowan & Quinn: 1 people added · 1 contacts');
     expect(md).toContain('- Rowan & Quinn: First Contact 1');
     expect(md).toContain('- 1 contacts logged by Trainees');
     expect(md).toContain('- 1 new people added');

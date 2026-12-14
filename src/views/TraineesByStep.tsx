@@ -73,7 +73,7 @@ const TraineesByStep: React.FC = () => {
       <header className="mb-6">
         <h1 className="font-serif page-title text-on-surface">{t('trainees_by_step.title', 'Trainees by step')}</h1>
         <p className="text-base text-on-surface-variant leading-relaxed mt-2 max-w-2xl">
-          {t('trainees_by_step.subtitle', 'Each trainee, the people they founded, and the step each person needs next.')}
+          {t('trainees_by_step.subtitle', 'Each trainee, the people they added, and the step each person needs next.')}
         </p>
       </header>
       {failed ? (
