@@ -1,18 +1,26 @@
 import React from 'react';
 import { ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useLanguage } from '../LanguageProvider';
+import type * as Y from 'yjs';
 import { composeNotesSections, parseNotesSections, type NotesSection } from '../../lib/notesSections';
+import { bodyField, newItemId, readLiveItems, writeLiveItems } from '../../lib/liveNotesSections';
 import SectionNotesEditor, { type SaveNotes } from './SectionNotesEditor';
 import NotesMarkdown from './NotesMarkdown';
 
 // A review section's team notes as sub-sections (the `## Title` blocks of its
 // one Markdown text): this term's to add, edit and delete one at a time, and
 // last term's to read and copy from.
+//
+// Live (with the section's live doc), the sub-sections are the doc's list, so
+// a teammate's new card, rename or delete shows at once and a body is co-edited
+// as it is typed; the page saves the whole notes back a moment after a change.
+// Without one, they are kept here and every change writes the notes through.
 
-export type NotesItem = NotesSection & { id: number };
+export type NotesItem = NotesSection & { id: string };
 
-let seq = 0;
-const withIds = (list: NotesSection[]): NotesItem[] => list.map((section) => ({ ...section, id: ++seq }));
+const withIds = (list: NotesSection[]): NotesItem[] => list.map((section) => ({ ...section, id: newItemId() }));
+
+const LIVE_SAVE_DELAY = 1200;
 
 const fill = (text: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), text);
@@ -22,9 +30,9 @@ const fill = (text: string, values: Record<string, string | number>) =>
 export function useNotesSections(notes: string, save: SaveNotes) {
   const [items, setItems] = React.useState<NotesItem[]>(() => withIds(parseNotesSections(notes)));
   const itemsRef = React.useRef(items);
-  const [editing, setEditingState] = React.useState<number | null>(null);
-  const editingRef = React.useRef<number | null>(null);
-  const setEditing = (id: number | null) => {
+  const [editing, setEditingState] = React.useState<string | null>(null);
+  const editingRef = React.useRef<string | null>(null);
+  const setEditing = (id: string | null) => {
     editingRef.current = id;
     setEditingState(id);
   };
@@ -46,7 +54,76 @@ export function useNotesSections(notes: string, save: SaveNotes) {
     return save(composeNotesSections(next));
   };
   const append = (sections: NotesSection[]) => update((prev) => [...prev, ...withIds(sections)]);
-  return { items, itemsRef, editing, setEditing, set, update, append };
+  return { items, itemsRef, editing, setEditing, set, update, append, doc: null as Y.Doc | null };
+}
+
+/** This term's sub-sections in the section's live doc (null: not live yet, and
+ *  nothing here). `notes` is the stored copy, which `save` keeps in step. */
+export function useLiveNotesSections(doc: Y.Doc | null, notes: string, save: SaveNotes) {
+  const [items, setItems] = React.useState<NotesItem[]>([]);
+  const itemsRef = React.useRef<NotesItem[]>([]);
+  const [editing, setEditingState] = React.useState<string | null>(null);
+  const setEditing = (id: string | null) => setEditingState(id);
+  const notesRef = React.useRef(notes);
+  const saveRef = React.useRef(save);
+  React.useEffect(() => {
+    notesRef.current = notes;
+    saveRef.current = save;
+  });
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Writes the live notes to the stored copy, unless it already says them.
+  const persist = React.useCallback((): Promise<void> => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (!doc) return Promise.resolve();
+    const md = composeNotesSections(readLiveItems(doc));
+    if (md === notesRef.current) return Promise.resolve();
+    return saveRef.current(md);
+  }, [doc]);
+  const schedule = React.useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void persist().catch(() => undefined), LIVE_SAVE_DELAY);
+  }, [persist]);
+
+  React.useEffect(() => {
+    if (!doc) return;
+    const read = () => {
+      const next = readLiveItems(doc);
+      itemsRef.current = next;
+      setItems(next);
+    };
+    // Every client with the section open saves the same merged text, so a
+    // teammate's change is kept even if they close the page at once.
+    const onUpdate = () => {
+      read();
+      schedule();
+    };
+    read();
+    doc.on('update', onUpdate);
+    return () => {
+      doc.off('update', onUpdate);
+      if (timer.current) void persist().catch(() => undefined);
+    };
+  }, [doc, schedule, persist]);
+
+  // The stored copy fell behind the live text (a pin saved the notes as they
+  // stood a moment ago, or an older copy of the app saved): put it right.
+  React.useEffect(() => {
+    if (doc && composeNotesSections(readLiveItems(doc)) !== notes) schedule();
+  }, [doc, notes, schedule]);
+
+  const set = (next: NotesItem[]) => {
+    if (doc) writeLiveItems(doc, next);
+  };
+  const update = (change: (prev: NotesItem[]) => NotesItem[]) => {
+    set(change(itemsRef.current));
+    return persist();
+  };
+  const append = (sections: NotesSection[]) => update((prev) => [...prev, ...withIds(sections)]);
+  return { items, itemsRef, editing, setEditing, set, update, append, doc };
 }
 
 type NotesState = ReturnType<typeof useNotesSections>;
@@ -57,6 +134,7 @@ export function CurrentNotes({
   sectionKey,
   label,
   term,
+  readOnly = false,
 }: {
   state: NotesState;
   /** The saved notes, to tell whether closing a sub-section has anything to write. */
@@ -65,11 +143,13 @@ export function CurrentNotes({
   /** The review section's name, for the editor's toolbar. */
   label: string;
   term: string;
+  /** While the live doc connects, the cards read without changes. */
+  readOnly?: boolean;
 }) {
   const { t } = useLanguage();
   const { items, itemsRef, editing, setEditing, set, update } = state;
   const [draft, setDraft] = React.useState('');
-  const [newId, setNewId] = React.useState<number | null>(null);
+  const [newId, setNewId] = React.useState<string | null>(null);
   const [removed, setRemoved] = React.useState<{ item: NotesItem; index: number } | null>(null);
   const [failed, setFailed] = React.useState(false);
   const untitled = t('semester_review.notes_untitled');
@@ -141,10 +221,12 @@ export function CurrentNotes({
             {fill(t(items.length === 1 ? 'semester_review.notes_count_one' : 'semester_review.notes_count'), { n: items.length })}
           </span>
         )}
-        <button type="button" onClick={add} className={`${addButton} ml-auto h-9 px-3 border border-outline-variant hover:bg-surface-variant`}>
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          {t('semester_review.notes_add')}
-        </button>
+        {!readOnly && (
+          <button type="button" onClick={add} className={`${addButton} ml-auto h-9 px-3 border border-outline-variant hover:bg-surface-variant`}>
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            {t('semester_review.notes_add')}
+          </button>
+        )}
       </div>
       {removed && (
         <div
@@ -181,6 +263,7 @@ export function CurrentNotes({
               />
               <SectionNotesEditor
                 value={item.body}
+                collab={state.doc ? { doc: state.doc, field: bodyField(item.id) } : undefined}
                 onSave={(md) => update((prev) => prev.map((it) => (it.id === item.id ? { ...titled(it), body: md } : it)))}
                 label={label}
                 placeholder={t('semester_review.section_placeholder')}
@@ -200,22 +283,26 @@ export function CurrentNotes({
             <article key={item.id} className="rounded-[16px] border border-outline-variant bg-background p-3 break-inside-avoid">
               <div className="flex items-start gap-1">
                 <h3 className="flex-1 min-w-0 pt-1.5 text-[15px] font-semibold text-on-surface">{shown(item)}</h3>
-                <button
-                  type="button"
-                  onClick={() => open(item)}
-                  aria-label={fill(t('semester_review.notes_edit'), { title: shown(item) })}
-                  className={`${iconButton} print:hidden`}
-                >
-                  <Pencil className="w-4 h-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => remove(item, index)}
-                  aria-label={fill(t('semester_review.notes_delete'), { title: shown(item) })}
-                  className={`${iconButton} print:hidden`}
-                >
-                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                </button>
+                {!readOnly && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => open(item)}
+                      aria-label={fill(t('semester_review.notes_edit'), { title: shown(item) })}
+                      className={`${iconButton} print:hidden`}
+                    >
+                      <Pencil className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => remove(item, index)}
+                      aria-label={fill(t('semester_review.notes_delete'), { title: shown(item) })}
+                      className={`${iconButton} print:hidden`}
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
               </div>
               {item.body && (
                 <div className="mt-1 text-sm text-on-surface">
@@ -225,13 +312,15 @@ export function CurrentNotes({
             </article>
           ),
         )}
-        <button
-          type="button"
-          onClick={add}
-          className={`${addButton} w-full h-11 justify-center border border-dashed border-outline-variant text-on-surface-variant hover:bg-surface-variant hover:text-on-surface`}
-        >
-          {t('semester_review.notes_add_bottom')}
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={add}
+            className={`${addButton} w-full h-11 justify-center border border-dashed border-outline-variant text-on-surface-variant hover:bg-surface-variant hover:text-on-surface`}
+          >
+            {t('semester_review.notes_add_bottom')}
+          </button>
+        )}
       </div>
     </div>
   );

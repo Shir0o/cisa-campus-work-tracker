@@ -3003,7 +3003,7 @@ const updateSemesterReview: ToolDef = {
   title: 'Update semester review notes',
   description:
     "Edit one Semester review section's plain Markdown notes. Requires the section's current updatedAt; a stale value is refused so two writers cannot silently overwrite each other. " +
-    'Pinned insight chips are left in place. Writes an mcp_audit_logs entry.',
+    'Pinned insight chips are left in place. Anyone editing the section live in the app sees the new notes replace theirs. Writes an mcp_audit_logs entry.',
   inputSchema: UpdateSemesterReviewInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   async run(ctx, args) {
@@ -3023,6 +3023,9 @@ const updateSemesterReview: ToolDef = {
         notes: input.notes.slice(0, 20000),
         pins,
         updatedAt,
+        // The app's live editor keeps its own Yjs copy and would save it back
+        // over these notes. This token tells it to rewrite that copy (once).
+        externalEditAt: new Date().toISOString(),
         updatedBy: ctx.actor,
         updatedByName: ctx.actor.slice(0, 128),
       };
@@ -3178,7 +3181,7 @@ const updateSemesterReviewMeeting: ToolDef = {
   title: 'Update a semester review meeting note',
   description:
     "Edit a Semester review meeting's title, date, notes or source link. Requires the meeting's current updatedAt; a stale value is refused so two writers cannot silently overwrite each other. " +
-    'Writes an mcp_audit_logs entry.',
+    'Anyone editing the notes live in the app sees new notes replace theirs. Writes an mcp_audit_logs entry.',
   inputSchema: UpdateSemesterReviewMeetingInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   async run(ctx, args) {
@@ -3191,7 +3194,11 @@ const updateSemesterReviewMeeting: ToolDef = {
     };
     if (input.title !== undefined) patch.title = input.title;
     if (input.date !== undefined) patch.date = input.date;
-    if (input.notes !== undefined) patch.notes = input.notes;
+    if (input.notes !== undefined) {
+      patch.notes = input.notes;
+      // Tells the app's live editor to rewrite its copy from these notes (once).
+      patch.externalEditAt = new Date().toISOString();
+    }
     if (input.sourceUrl !== undefined) patch.sourceUrl = input.sourceUrl;
     const merged = await ctx.backend.runTransaction(async (tx) => {
       const current = await tx.get(path);
@@ -3214,7 +3221,7 @@ const updateSemesterReviewMeeting: ToolDef = {
       summary: `Edited meeting notes "${asString(merged.title, input.meetingId)}" for ${input.termId}`,
       changes: Object.fromEntries(
         Object.keys(patch)
-          .filter((key) => !['updatedAt', 'updatedBy', 'updatedByName'].includes(key))
+          .filter((key) => !['updatedAt', 'updatedBy', 'updatedByName', 'externalEditAt'].includes(key))
           .map((key) => [key, true])
       ),
     });

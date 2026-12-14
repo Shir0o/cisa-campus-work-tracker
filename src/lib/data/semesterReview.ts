@@ -300,6 +300,9 @@ export async function saveReviewList(
 export interface SectionNotes {
   notes: string;
   pins: string[];
+  /** Set when the connector last replaced the notes, so the live editor
+   *  applies that edit instead of saving its own copy over it. */
+  externalEditAt?: string;
 }
 
 /** The team's notes on the doc's other sections for one term, keyed by section,
@@ -321,6 +324,7 @@ export function subscribeReviewSections(
         sections[d.id] = {
           notes: String(data.notes ?? ''),
           pins: Array.isArray(data.pins) ? data.pins.filter((pin: unknown): pin is string => typeof pin === 'string') : [],
+          ...(typeof data.externalEditAt === 'string' ? { externalEditAt: data.externalEditAt } : {}),
         };
       }
       cb(sections);
@@ -345,6 +349,28 @@ export async function saveReviewSection(
   });
 }
 
+/** Saves a section's notes from its live editor, leaving the pins (and the
+ *  connector's edit token) as they stand: the live text is the notes, while a
+ *  pin is toggled on its own. */
+export async function saveReviewSectionNotes(
+  database: Firestore,
+  termId: string,
+  key: SectionKey,
+  notes: string,
+  by: { uid: string; name?: string | null },
+): Promise<void> {
+  await setDoc(
+    doc(database, 'semester_reviews', termId, 'sections', key),
+    {
+      notes: notes.slice(0, SECTION_NOTES_MAX),
+      updatedAt: serverTimestamp(),
+      updatedBy: by.uid,
+      ...(by.name ? { updatedByName: by.name.slice(0, 128) } : {}),
+    },
+    { merge: true },
+  );
+}
+
 /** The most a meeting's notes may hold. Gemini's notes for a long meeting run
  *  past a section's box, so this matches the Board page's `md` ceiling, which
  *  the rules allow the same. */
@@ -362,6 +388,8 @@ export interface ReviewMeeting {
   notes: string;
   /** Where the notes came from, e.g. the Google Doc; empty when none. */
   sourceUrl: string;
+  /** Set when the connector last replaced the notes (see SectionNotes). */
+  externalEditAt?: string;
 }
 
 /** A term's meetings, oldest first. `date` is a required field of every meeting
@@ -389,6 +417,7 @@ export function subscribeReviewMeetings(
             date: String(data.date ?? ''),
             notes: String(data.notes ?? ''),
             sourceUrl: String(data.sourceUrl ?? ''),
+            ...(typeof data.externalEditAt === 'string' ? { externalEditAt: data.externalEditAt } : {}),
           };
         }),
       );

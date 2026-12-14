@@ -60,6 +60,9 @@ describe('semester review notes', () => {
     const stored = await backend.getDoc('semester_reviews/fall-2026/sections/campus');
     expect(stored?.data.notes).toBe('New campus notes');
     expect(stored?.data.pins).toEqual(['campus-attendance']);
+    // The app's live editor rewrites its copy from these notes on this token.
+    expect(typeof stored?.data.externalEditAt).toBe('string');
+    expect(Number.isNaN(Date.parse(stored?.data.externalEditAt as string))).toBe(false);
 
     const log = await audits(backend);
     expect(log[0].data).toMatchObject({
@@ -128,6 +131,7 @@ describe('semester review meeting notes', () => {
     const after = await backend.getDoc(`semester_reviews/fall-2026/meetings/${id}`);
     expect(after?.data.notes).toBe('Rewritten');
     expect(after?.data.createdAt).toEqual(stored?.data.createdAt);
+    expect(typeof after?.data.externalEditAt).toBe('string');
 
     const log = await audits(backend);
     expect(log.map((entry) => entry.data.tool)).toEqual(
@@ -138,6 +142,7 @@ describe('semester review meeting notes', () => {
       action: 'update',
       targetType: 'semester_review_meeting',
       targetId: `fall-2026/${id}`,
+      changes: { notes: true },
     });
 
     await expect(

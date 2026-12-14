@@ -2356,6 +2356,7 @@
     "vs_last_delta": "{delta} vs {term}",
     "vs_last_full": "{delta} vs {term} ({n})",
     "saved_on_blur": "Saved when you leave a box.",
+    "saved_live": "Saved as you type. Teammates in these boxes see your words as you write them.",
     "history_title": "History",
     "history_sub": "Brought in for you",
     "history_none": "Nothing written for {term} or before.",

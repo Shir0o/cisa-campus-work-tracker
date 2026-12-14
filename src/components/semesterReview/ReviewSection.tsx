@@ -2,16 +2,18 @@ import React from 'react';
 import { Check, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { db } from '../../lib/firebase';
+import { db, rtdb } from '../../lib/firebase';
 import { useLanguage } from '../LanguageProvider';
-import { saveReviewSection } from '../../lib/data/semesterReview';
+import { saveReviewSection, saveReviewSectionNotes } from '../../lib/data/semesterReview';
+import { reviewLiveDocId, useLiveReviewDoc } from '../../lib/reviewCollab';
+import { seedLiveItems } from '../../lib/liveNotesSections';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
 import { insightSentence } from '../../lib/semesterReviewInsights';
 import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoRow, TraineePairRow } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
-import { CurrentNotes, LastNotes, useNotesSections } from './NotesSections';
+import { CurrentNotes, LastNotes, useLiveNotesSections, useNotesSections } from './NotesSections';
 import { parseLastNotesSections, type NotesSection } from '../../lib/notesSections';
 
 // One section of the review doc after the students. The main column is the
@@ -114,6 +116,7 @@ export default function ReviewSection({
   lastTerm,
   facts,
   notes,
+  externalEditAt,
   pins,
   insights,
   pinnable,
@@ -133,6 +136,8 @@ export default function ReviewSection({
   lastTerm: Term;
   facts: SectionFacts;
   notes: string | undefined;
+  /** The stored notes' token of the connector's last edit, if any. */
+  externalEditAt?: string;
   /** The ids of the insights pinned to this section's notes. */
   pins: readonly string[];
   /** The insights this section's numbers hold, strongest first. */
@@ -912,7 +917,21 @@ export default function ReviewSection({
       setPinState('failed');
     }
   };
-  const notesState = useNotesSections(notes ?? '', save);
+  // Live co-editing: the section's notes are a live doc that every Full-timer
+  // with the page open writes in together, saved back to the stored copy.
+  const live = useLiveReviewDoc({
+    rtdb,
+    docId: by && !presenting ? reviewLiveDocId(termId(term), 'section', sectionKey) : null,
+    seed: (doc) => seedLiveItems(doc, notes ?? ''),
+    reseed: (doc) => seedLiveItems(doc, notes ?? ''),
+    externalEditAt,
+    storedEmpty: !notes?.trim(),
+  });
+  const saveLive = (markdown: string) =>
+    by ? saveReviewSectionNotes(db, termId(term), sectionKey, markdown, by) : Promise.resolve();
+  const singleState = useNotesSections(notes ?? '', save);
+  const liveState = useLiveNotesSections(live.doc, notes ?? '', saveLive);
+  const notesState = live.doc ? liveState : singleState;
   const lastSections = React.useMemo(() => parseLastNotesSections(last ?? ''), [last]);
   const [copyState, setCopyState] = React.useState<'idle' | 'failed'>('idle');
   const copyFromLast = (sections: Parameters<typeof notesState.append>[0]) => {
@@ -1008,7 +1027,14 @@ export default function ReviewSection({
           )}
         </div>
       ) : (
-        <CurrentNotes state={notesState} notes={notes ?? ''} sectionKey={sectionKey} label={title} term={termLabel(term)} />
+        <CurrentNotes
+          state={notesState}
+          notes={notes ?? ''}
+          sectionKey={sectionKey}
+          label={title}
+          term={termLabel(term)}
+          readOnly={live.state === 'connecting'}
+        />
       )}
     </>
   );
@@ -1032,7 +1058,7 @@ export default function ReviewSection({
       sections={lastSections}
       current={notesState.items}
       term={termLabel(term)}
-      onCopy={presenting ? undefined : copyFromLast}
+      onCopy={presenting || live.state === 'connecting' ? undefined : copyFromLast}
       showCopyAll={foldLast}
     />
   );
