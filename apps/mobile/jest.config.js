@@ -25,12 +25,13 @@ module.exports = {
   },
   transformIgnorePatterns: [
     // The preset's allowlist, extended with the ESM-only packages @cisa/core's
-    // barrel drags in (firebase, @firebase/*, date-fns), @gorhom/bottom-sheet
-    // and react-native-svg (the on-campus goal ring). These REPLACE the
-    // preset's list: transformIgnorePatterns are OR'd, so a file is ignored
-    // when ANY pattern matches — an appended pattern can't un-ignore what the
-    // preset's already ignores.
-    '/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|@gorhom|firebase|@firebase|date-fns|react-native-svg|decode-uri-component|query-string|split-on-first))',
+    // barrel drags in (firebase, @firebase/*, date-fns), @gorhom/bottom-sheet,
+    // react-native-svg (the on-campus goal ring) and css-what (ESM-only, pulled
+    // in by react-native-svg's CSS matcher via react-native-qrcode-svg). These
+    // REPLACE the preset's list: transformIgnorePatterns are OR'd, so a file is
+    // ignored when ANY pattern matches — an appended pattern can't un-ignore what
+    // the preset's already ignores.
+    '/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|@gorhom|firebase|@firebase|date-fns|react-native-svg|css-what|decode-uri-component|query-string|split-on-first))',
     // Keep the preset's exclusion: never transform the reanimated babel plugin.
     '/node_modules/react-native-reanimated/plugin/',
   ],
