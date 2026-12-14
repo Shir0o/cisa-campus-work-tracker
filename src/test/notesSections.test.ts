@@ -122,6 +122,50 @@ describe('parseLastNotesSections', () => {
     ]);
   });
 
+  it('opens a numbered outline wrapped in one top-level item, keeping the wrappers as a lead-in', () => {
+    // The shape of the Coordination notes: one wrapper, one more wrapper with
+    // the schedule, then the days as the real sub-sections.
+    const outline = [
+      '1. Fellowship/Prayer/Coordination',
+      '',
+      '   1. Scheduled coordination times – M, T, TH, F (8:30-11 am)',
+      '',
+      '      1. **Mondays**:',
+      '',
+      '         1. Prep for Bible study',
+      '',
+      '      2. **Tuesdays**:',
+      '',
+      '         1. Fellowship with the brothers',
+      '',
+      '            1. Nested detail',
+      '',
+      '      3. **Friday**',
+      '',
+      '         1. Open hall at 3:00 pm',
+    ].join('\n');
+    expect(parseLastNotesSections(outline)).toEqual([
+      { title: 'Fellowship/Prayer/Coordination', body: 'Scheduled coordination times – M, T, TH, F (8:30-11 am)' },
+      { title: 'Mondays', body: '1. Prep for Bible study' },
+      { title: 'Tuesdays', body: '1. Fellowship with the brothers\n\n   1. Nested detail' },
+      { title: 'Friday', body: '1. Open hall at 3:00 pm' },
+    ]);
+  });
+
+  it('drops an empty lead-in when a single wrapper only holds the sub-sections', () => {
+    const outline = '1. Fellowship\n   1. Mondays\n      1. Prep\n   2. Fridays\n      1. Dinner';
+    expect(parseLastNotesSections(outline)).toEqual([
+      { title: 'Mondays', body: '1. Prep' },
+      { title: 'Fridays', body: '1. Dinner' },
+    ]);
+  });
+
+  it('keeps a single numbered item whole when nothing inside it splits', () => {
+    expect(parseLastNotesSections('1. Fellowship\n   1. Mondays\n      Prep')).toEqual([
+      { title: 'Fellowship', body: '1. Mondays\n   Prep' },
+    ]);
+  });
+
   it('keeps flat numbered lists as a single untitled section', () => {
     expect(parseLastNotesSections('1. First item\n2. Second item')).toEqual([
       { title: '', body: '1. First item\n2. Second item' },

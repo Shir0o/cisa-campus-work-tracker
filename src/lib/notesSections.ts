@@ -115,9 +115,33 @@ function splitByHeading(md: string, headingOf: (line: string) => string | null):
   return sections;
 }
 
+const splits = (sections: readonly NotesSection[]) =>
+  sections.some((section) => section.title !== '' && section.body !== '');
+
+/** A numbered outline wrapped in one top-level item (or a chain of them, like
+ *  the Coordination notes' "Fellowship" > "Scheduled times" > the days) would
+ *  be one card. Opens the wrappers until the items inside split, and keeps the
+ *  wrappers' own lines as a lead-in card titled by the outermost one. */
+function openWrappers(sections: NotesSection[]): NotesSection[] {
+  const wrappers: string[] = [];
+  let level = sections;
+  while (level.length === 1 && level[0].title !== '') {
+    const inner = splitByHeading(level[0].body, numberedHeadingOf);
+    if (!splits(inner)) break;
+    wrappers.push(level[0].title);
+    level = inner;
+  }
+  if (!wrappers.length || level.length < 2) return sections;
+  const untitledLead = level[0].title === '' ? level[0].body : null;
+  const rest = untitledLead === null ? level : level.slice(1);
+  const body = [...wrappers.slice(1), ...(untitledLead === null ? [] : [untitledLead])].join('\n\n');
+  return body ? [{ title: wrappers[0], body }, ...rest] : rest;
+}
+
 /** Splits last term's notes into sub-sections: `## Title` notes keep their
  *  exact `##` boundaries, while legacy notes fall back to `#`/`###`, `**Bold**`,
- *  top-level `- Heading:` lines, or top-level numbered outlines with nested bodies. */
+ *  top-level `- Heading:` lines, or numbered outlines with nested bodies (an
+ *  outline wrapped in a single top-level item splits by the items inside it). */
 export function parseLastNotesSections(md: string): NotesSection[] {
   const parsed = parseNotesSections(md);
   if (parsed.some((section) => section.title !== '')) return parsed;
@@ -126,7 +150,7 @@ export function parseLastNotesSections(md: string): NotesSection[] {
   if (legacy.some((section) => section.title !== '')) return legacy;
 
   const numbered = splitByHeading(md, numberedHeadingOf);
-  if (numbered.some((section) => section.title !== '' && section.body !== '')) return numbered;
+  if (splits(numbered)) return openWrappers(numbered);
 
   return parsed;
 }
