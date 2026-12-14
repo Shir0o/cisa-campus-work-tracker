@@ -975,7 +975,7 @@ describe('Semester review page', () => {
     expect(within(matrix).getAllByTestId('semester-trainee-pair')).toHaveLength(1);
     const pair = within(matrix).getByTestId('semester-trainee-pair');
     expect(within(pair).getByRole('heading', { name: 'Trina & Quinn' })).toBeInTheDocument();
-    expect(pair).toHaveTextContent('1 people founded · 1 contacts');
+    expect(pair).toHaveTextContent('1 people added · 1 contacts');
 
     // A stage cell opens exactly its people.
     fireEvent.click(within(pair).getByRole('button', { name: 'Trina & Quinn: 1 at First Contact' }));
