@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  attendanceByPerson,
   buildSemesterReview,
   burdenSectionOf,
   isBibleStudy,
@@ -625,5 +626,39 @@ describe('buildSemesterReview — the report numbers', () => {
     const md = reviewMarkdown(review, {}, (k) => k);
     expect(md).toContain('- semester_review.report_prayer: 1');
     expect(md).toContain('- semester_review.report_bible_study_day: 1 · 1');
+  });
+});
+
+describe('attendanceByPerson', () => {
+  it('counts who came and how often, most often first, per day of the week it meets', () => {
+    const sam = { id: 'c1', name: 'Sam Rivera' };
+    const lee = { id: 'sheet:Lee', name: 'Lee' };
+    const ada = { id: 'c2', name: 'Ada' };
+    // Wednesdays Sep 2, 9, 16 and Thursdays Sep 3, 10; a day with no one marked
+    // still counts as held.
+    const meetings = [
+      { date: '2026-09-02', present: [sam, lee] },
+      { date: '2026-09-03', present: [ada] },
+      { date: '2026-09-09', present: [sam] },
+      { date: '2026-09-10', present: [ada, sam] },
+      { date: '2026-09-16', present: [] },
+    ];
+    expect(attendanceByPerson(meetings)).toEqual([
+      {
+        ...sam,
+        came: 3,
+        days: ['2026-09-02', '2026-09-09', '2026-09-10'],
+        byWeekday: [
+          { weekday: 3, attended: 2, of: 3 },
+          { weekday: 4, attended: 1, of: 2 },
+        ],
+      },
+      { ...ada, came: 2, days: ['2026-09-03', '2026-09-10'], byWeekday: [{ weekday: 4, attended: 2, of: 2 }] },
+      { ...lee, came: 1, days: ['2026-09-02'], byWeekday: [{ weekday: 3, attended: 1, of: 3 }] },
+    ]);
+  });
+
+  it('is empty when no one was marked', () => {
+    expect(attendanceByPerson([{ date: '2026-09-01', present: [] }])).toEqual([]);
   });
 });

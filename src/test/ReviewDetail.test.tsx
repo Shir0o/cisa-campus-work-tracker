@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ReviewDetail from '../components/semesterReview/ReviewDetail';
 
@@ -33,7 +33,7 @@ describe('ReviewDetail', () => {
     expect(within(panel).getByRole('link', { name: 'c2' })).toBeInTheDocument();
   });
 
-  it('lists each meeting with who came, sheet names unlinked', () => {
+  it('lists each meeting with who came under By date, sheet names unlinked', () => {
     show({
       kind: 'meetings',
       title: 'Bible study',
@@ -44,9 +44,40 @@ describe('ReviewDetail', () => {
       ],
     });
     const panel = screen.getByTestId('semester-detail');
+    fireEvent.click(within(panel).getByRole('button', { name: 'By date' }));
     expect(within(panel).getAllByRole('link', { name: 'Sam Rivera' })).toHaveLength(2);
     expect(within(panel).getByText('Lee').tagName).toBe('SPAN');
     expect(within(panel).getAllByRole('heading', { level: 3 })).toHaveLength(2);
+  });
+
+  it('opens on each person and how many of the meetings they came to', () => {
+    show({
+      kind: 'meetings',
+      title: 'Singing',
+      meetings: [
+        { date: '2026-09-08', present: [{ id: 'c1', name: 'Sam Rivera' }, { id: 'sheet:Lee', name: 'Lee' }] },
+        { date: '2026-09-15', present: [] },
+        { date: '2026-09-22', present: [{ id: 'c1', name: 'Sam Rivera' }] },
+      ],
+    });
+    const panel = screen.getByTestId('semester-detail');
+    expect(within(panel).getByRole('button', { name: 'By person' })).toHaveAttribute('aria-pressed', 'true');
+    const rows = within(screen.getByTestId('semester-detail-by-person')).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual(['Sam Riveracame 2 of 32', 'Leecame 1 of 31']);
+  });
+
+  it('splits a person by the day of the week when the meetings fall on more than one', () => {
+    show({
+      kind: 'meetings',
+      title: 'Bible Study',
+      meetings: [
+        { date: '2026-09-02', present: [{ id: 'c1', name: 'Sam Rivera' }] },
+        { date: '2026-09-03', present: [{ id: 'c1', name: 'Sam Rivera' }] },
+        { date: '2026-09-09', present: [] },
+      ],
+    });
+    const row = within(screen.getByTestId('semester-detail-by-person')).getByRole('listitem');
+    expect(row).toHaveTextContent('2 in all · Wed 1 of 2 · Thu 1 of 1');
   });
 
   it('says when there is nothing to list', () => {
