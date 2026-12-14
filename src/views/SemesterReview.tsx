@@ -1874,56 +1874,56 @@ function PeopleGroups({
         const open = !folded[foldKey];
         return (
           <div key={foldKey} className="rounded-[20px] bg-surface-variant break-inside-avoid" data-testid="semester-group">
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-controls={listId}
-              onClick={() => onToggle(foldKey, open)}
-              className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-[20px] px-4 py-3 text-left transition-colors hover:bg-on-surface/[0.04]"
-            >
-              <ChevronRight
-                className={cn('h-4 w-4 shrink-0 text-on-surface-variant transition-transform', open && 'rotate-90')}
-                aria-hidden="true"
-              />
-              <h3 className="text-base font-semibold text-on-surface">{group.label}</h3>
-              <span className="text-sm text-on-surface-variant">
-                {fill(t('semester_review.n_students'), { n: group.rows.length })}
-              </span>
-              <span className="ml-auto flex items-center gap-2 text-xs text-on-surface-variant">
-                {fill(t('semester_review.n_written'), { n: done, m: group.rows.length })}
-                <span className="h-1.5 w-16 overflow-hidden rounded-full bg-background" aria-hidden>
-                  <span
-                    className="block h-full rounded-full bg-primary"
-                    style={{ width: `${group.rows.length ? Math.round((done / group.rows.length) * 100) : 0}%` }}
-                  />
-                </span>
-              </span>
-            </button>
-            {open && !presenting && by && group.uids?.length === 1 && onShareHeading && !sharedUids?.has(group.uids[0]) && (
-              <div className="flex justify-end px-4 pb-2 print:hidden">
-                <MenuSelect
-                  value=""
-                  options={(moveTargets ?? [])
-                    .filter((target) => !group.uids!.includes(target.uid) && !sharedUids?.has(target.uid))
-                    .map((target) => ({ value: target.uid, label: target.name }))}
-                  onChange={(targetUid) => void onShareHeading(group.uids!, targetUid)}
-                  ariaLabel={fill(t('semester_review.share_heading_aria', "Show {name}'s students under one heading with another Full-timer"), { name: group.label })}
-                  placeholder={t('semester_review.share_heading', 'Share heading with…')}
-                  buttonClassName="h-8 w-auto px-2.5 text-xs rounded-full"
+            <div className="flex items-center gap-2 rounded-[20px] px-4 py-3">
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={listId}
+                onClick={() => onToggle(foldKey, open)}
+                className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 rounded-[20px] text-left transition-colors hover:bg-on-surface/[0.04]"
+              >
+                <ChevronRight
+                  className={cn('h-4 w-4 shrink-0 text-on-surface-variant transition-transform', open && 'rotate-90')}
+                  aria-hidden="true"
                 />
-              </div>
-            )}
-            {open && !presenting && by && onSplitHeading && group.uids?.some((uid) => sharedUids?.has(uid)) && (
-              <div className="flex justify-end px-4 pb-2 print:hidden">
+                <h3 className="text-base font-semibold text-on-surface">{group.label}</h3>
+                <span className="text-sm text-on-surface-variant">
+                  {fill(t('semester_review.n_students'), { n: group.rows.length })}
+                </span>
+                <span className="ml-auto flex items-center gap-2 text-xs text-on-surface-variant">
+                  {fill(t('semester_review.n_written'), { n: done, m: group.rows.length })}
+                  <span className="h-1.5 w-16 overflow-hidden rounded-full bg-background" aria-hidden>
+                    <span
+                      className="block h-full rounded-full bg-primary"
+                      style={{ width: `${group.rows.length ? Math.round((done / group.rows.length) * 100) : 0}%` }}
+                    />
+                  </span>
+                </span>
+              </button>
+              {open && !presenting && by && group.uids?.length === 1 && onShareHeading && !sharedUids?.has(group.uids[0]) && (
+                <div className="shrink-0 print:hidden">
+                  <MenuSelect
+                    value=""
+                    options={(moveTargets ?? [])
+                      .filter((target) => !group.uids!.includes(target.uid) && !sharedUids?.has(target.uid))
+                      .map((target) => ({ value: target.uid, label: target.name }))}
+                    onChange={(targetUid) => void onShareHeading(group.uids!, targetUid)}
+                    ariaLabel={fill(t('semester_review.share_heading_aria', "Show {name}'s students under one heading with another Full-timer"), { name: group.label })}
+                    placeholder={t('semester_review.share_heading', 'Share heading with…')}
+                    buttonClassName="h-8 w-auto px-2.5 text-xs rounded-full"
+                  />
+                </div>
+              )}
+              {open && !presenting && by && onSplitHeading && group.uids?.some((uid) => sharedUids?.has(uid)) && (
                 <button
                   type="button"
                   onClick={() => void onSplitHeading(group.uids!)}
-                  className="text-[12px] text-on-surface-variant hover:text-on-surface"
+                  className="shrink-0 text-[12px] text-on-surface-variant hover:text-on-surface print:hidden"
                 >
                   {t('semester_review.split_heading', 'Split heading')}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
             {open && (
               <ul id={listId} className="space-y-1 px-2 pb-2">
                 {group.rows.map((row) => (
