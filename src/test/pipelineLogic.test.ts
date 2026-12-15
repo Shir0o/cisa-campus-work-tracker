@@ -189,13 +189,16 @@ describe('Trainees by step additions', () => {
       contact({ id: 'c1', founders: ['u1', 'u2'], createdAt: '2026-10-05', stage: 'First Contact' }),
       contact({ id: 'c2', founders: ['u1', 'u2'], createdAt: '2026-10-06', stage: 'Regular' }),
       contact({ id: 'c3', founders: ['u1', 'u2'], createdAt: '2026-10-06', stage: '' }),
-      // u1 with someone else: not this pair's person, whatever some() would say.
+      // Either partner adding someone counts for the pair, alone or with another.
       contact({ id: 'c4', founders: ['u1', 'u3'], createdAt: '2026-10-06', stage: 'First Contact' }),
+      contact({ id: 'c5', founders: ['u2'], createdAt: '2026-10-07', stage: 'First Contact' }),
+      // Neither partner added them: not this pair's person.
+      contact({ id: 'c6', founders: ['u3'], createdAt: '2026-10-07', stage: 'First Contact' }),
     ];
 
     const [row] = computePipelineMetrics(pairings, stages, contacts, userNameMap, TODAY);
 
-    expect(row.stageContactIds['s-first']).toEqual(['c1']);
+    expect(row.stageContactIds['s-first']).toEqual(['c1', 'c4', 'c5']);
     expect(row.stageContactIds['s-regular']).toEqual(['c2']);
     expect(row.unplacedContactIds).toEqual(['c3']);
   });

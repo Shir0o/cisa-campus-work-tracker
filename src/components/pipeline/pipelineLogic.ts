@@ -8,9 +8,6 @@ import type { PipelinePairMetrics, PipelineRowMetrics } from './types';
 export const QUIET_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const sameMemberSet = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((id) => b.includes(id));
-
 /** A stored date (a day key, an ISO string or a Timestamp) as a local day key. */
 function toDay(raw: unknown): string | null {
   // A date-only string is already a day key; parsing it as a timestamp would
@@ -39,17 +36,15 @@ function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 }
 
-/** Whether this contact was founded by exactly this pair, while that pairing
- *  was together. The founding set is written once at creation (#1049), so a
- *  contact logged with a previous partner never moves to the new pair. */
+/** Whether either partner added this contact, alone or together, while that
+ *  pairing was together. The founding set is written once at creation (#1049),
+ *  and the pairing's dates keep a contact logged with a previous partner from
+ *  moving to the new pair. */
 function foundedByPair(contact: Contact, pairing: PartnerPairing): boolean {
   const founders = contact.founders || [];
-  if (founders.length > 0) {
-    if (!sameMemberSet(founders, pairing.members)) return false;
-  } else if (!contact.createdBy || !pairing.members.includes(contact.createdBy)) {
-    // Legacy rows carry no founding set: fall back to the creator.
-    return false;
-  }
+  // Legacy rows carry no founding set: fall back to the creator.
+  const addedBy = founders.length > 0 ? founders : contact.createdBy ? [contact.createdBy] : [];
+  if (!addedBy.some((uid) => pairing.members.includes(uid))) return false;
   const day = contactFoundingDay(contact);
   return day === null || pairingCovers(pairing, day);
 }
@@ -140,7 +135,7 @@ function summarize(
 
 const sortStages = (stages: Stage[]) => [...stages].sort((a, b) => a.order - b.order);
 
-/** One row per pairing that covers today: the people that exact pair founded. */
+/** One row per pairing that covers today: the people either partner added. */
 export function computePipelineMetrics(
   pairings: PartnerPairing[],
   stages: Stage[],
