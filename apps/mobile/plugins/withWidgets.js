@@ -1,24 +1,29 @@
 /**
- * Home screen "Quick add" widget (§26), for iPhone and Android.
+ * Home and Lock Screen widgets, for iPhone and Android (plugins/widgets/README.md).
  *
- * The app is managed (CNG): `ios/` and `android/` are generated, so the widget
- * has to be produced by `expo prebuild`. This plugin adds
+ * The app is managed (CNG): `ios/` and `android/` are generated, so the widgets
+ * have to be produced by `expo prebuild`. This plugin adds
  *
- *   - an iOS WidgetKit extension target (`QuickAddWidget`) embedded into the
- *     app bundle's PlugIns directory, plus its Swift source and Info.plist, and
- *   - an Android `AppWidgetProvider` with its layout, drawable, string and
- *     `appwidget-provider` resources, registered in the manifest.
+ *   - an iOS WidgetKit extension target (`QuickAddWidget` — the name predates
+ *     the other widgets and stays, because its bundle id and signing hang off
+ *     it) embedded into the app bundle's PlugIns directory. Every `.swift` file
+ *     in `plugins/widgets/ios/` is copied into it and compiled; its
+ *     `WidgetBundle.swift` lists the widgets. Both the app and the extension
+ *     are entitled to the App Group the app's snapshot is written to.
+ *   - Android `AppWidgetProvider`s: every `.kt` file in
+ *     `plugins/widgets/android/java/` goes into the app's package, everything
+ *     in `plugins/widgets/android/res/` into its resources, and each provider
+ *     in `ANDROID_WIDGETS` below is registered in the manifest.
  *
- * Either widget is one button labelled "Quick add" that opens the app's
- * quick-add screen (`<scheme>://quick-add`, see app/quick-add.tsx). It shows no
- * data and takes no text input: the phone's long-press shortcut handles the
- * one-box entry point.
+ * In the copied sources `__URL_SCHEME__` becomes the app's URL scheme and
+ * `__PACKAGE__` the Android package.
  *
  * No new native dependency is needed. The iOS target only imports WidgetKit and
- * SwiftUI (system frameworks), and the Android provider is a plain
- * `AppWidgetProvider`, so both are generated here rather than pulling in
+ * SwiftUI (system frameworks), and the Android providers are plain
+ * `AppWidgetProvider`s, so both are generated here rather than pulling in
  * `@bacons/apple-targets` or `react-native-android-widget` and their native
- * runtimes.
+ * runtimes. The app's side — writing the snapshot — is the local Expo module
+ * in modules/widget-bridge.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,36 +32,55 @@ const {
   withDangerousMod,
   withXcodeProject,
 } = require('@expo/config-plugins');
+const { MIN_IOS } = require('./withPodsDeploymentTarget');
 
-/** The route the widget opens, matching app/quick-add.tsx. */
-const DEEP_LINK_PATH = '/quick-add';
-const WIDGET_LABEL = 'Quick add';
-/** Shown in the widget pickers (iOS `.description`, Android `android:description`). */
-const WIDGET_DESCRIPTION = 'Open Quick add.';
-/** The app's accent, matching the splash background in app.json. */
-const ACCENT_COLOR = '#5c5595';
+/** The widget sources: `ios/` and `android/` below this folder. */
+const WIDGETS_DIR = path.join(__dirname, 'widgets');
 
 /** Name of the generated iOS widget extension target (and its bundle suffix). */
 const IOS_WIDGET_NAME = 'QuickAddWidget';
-/** Name of the generated Android AppWidgetProvider class. */
-const ANDROID_PROVIDER_CLASS = 'QuickAddWidgetProvider';
+/** The App Group the app writes the snapshot to and the extension reads. Also
+ *  in app.json (`ios.entitlements`, the extension's EAS entry),
+ *  modules/widget-bridge and plugins/widgets/ios/SnapshotStore.swift. */
+const APP_GROUP = 'group.com.cisa.campus';
+const IOS_ENTITLEMENTS_FILE = `${IOS_WIDGET_NAME}.entitlements`;
 
-const ANDROID_LAYOUT = 'quick_add_widget';
-const ANDROID_INFO = 'quick_add_widget_info';
-const ANDROID_BACKGROUND = 'quick_add_widget_background';
-const ANDROID_LABEL_RESOURCE = 'quick_add_widget_label';
-const ANDROID_DESCRIPTION_RESOURCE = 'quick_add_widget_description';
+/**
+ * The Android widgets: one line per AppWidgetProvider. `info` is its
+ * `res/xml` appwidget-provider file and `label` the string resource the
+ * widget picker shows.
+ */
+const ANDROID_WIDGETS = [
+  { provider: 'QuickAddWidgetProvider', info: 'quick_add_widget_info', label: 'quick_add_widget_label' },
+];
 
-/** `<scheme>://quick-add`, from the app's first configured URL scheme. */
-function getDeepLink(config) {
+/** The app's first configured URL scheme, which the widgets deep-link through. */
+function getUrlScheme(config) {
   const scheme = Array.isArray(config.scheme) ? config.scheme[0] : config.scheme;
   if (!scheme) {
     throw new Error(
-      'The Quick add widget needs an app URL scheme (expo.scheme in app.json) to deep-link to ' +
-        `${DEEP_LINK_PATH}.`,
+      'The widgets need an app URL scheme (expo.scheme in app.json) to deep-link into the app.',
     );
   }
-  return `${scheme}://${DEEP_LINK_PATH.replace(/^\//, '')}`;
+  return scheme;
+}
+
+/** Copy a source file, filling in the placeholders. */
+function copyWithTokens(from, to, tokens) {
+  let contents = fs.readFileSync(from, 'utf8');
+  for (const [token, value] of Object.entries(tokens)) {
+    contents = contents.split(token).join(value);
+  }
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.writeFileSync(to, contents);
+}
+
+/** The Swift files the extension compiles, in a stable order. */
+function iosWidgetSources(sourceDir = path.join(WIDGETS_DIR, 'ios')) {
+  return fs
+    .readdirSync(sourceDir)
+    .filter((name) => name.endsWith('.swift'))
+    .sort();
 }
 
 // ---------------------------------------------------------------------------
@@ -112,22 +136,29 @@ function addCommentaryObject(objects, section, uuid, object, comment) {
 }
 
 /**
- * Add the WidgetKit extension target to a parsed Xcode project: the target, its
- * Swift source file, its build configurations, the dependency edge from the
- * app, and the "Embed Foundation Extensions" copy phase that ships the .appex
- * inside the app. Idempotent: re-running prebuild over an existing ios/ folder
- * does not duplicate the target.
+ * Add the WidgetKit extension target to a parsed Xcode project — the target,
+ * its build configurations, the dependency edge from the app, and the "Embed
+ * Foundation Extensions" copy phase that ships the .appex inside the app — then
+ * make sure it compiles every widget source and is signed with the App Group
+ * entitlement. Idempotent: re-running prebuild over an existing ios/ folder
+ * does not duplicate the target, and does pick up a newly added widget source.
  */
 function addIosWidgetTarget(project, options) {
+  const objects = project.hash.project.objects;
+  if (!findWidgetTarget(objects, options.widgetName)) createIosWidgetTarget(project, options);
+  setIosWidgetEntitlements(project, options.widgetName);
+  syncIosWidgetSources(project, options.widgetName, options.swiftFiles ?? iosWidgetSources());
+  return project;
+}
+
+function createIosWidgetTarget(project, options) {
   const { widgetName, bundleIdentifier } = options;
   const objects = project.hash.project.objects;
-
-  if (findWidgetTarget(objects, widgetName)) return project;
 
   const appTarget = findApplicationTarget(objects);
   const appSettings = readApplicationBuildSettings(objects, appTarget.target);
 
-  const deploymentTarget = appSettings.IPHONEOS_DEPLOYMENT_TARGET || '15.1';
+  const deploymentTarget = appSettings.IPHONEOS_DEPLOYMENT_TARGET || MIN_IOS;
   const deviceFamily = appSettings.TARGETED_DEVICE_FAMILY || '1';
   const swiftVersion = appSettings.SWIFT_VERSION || '5.0';
   // EAS and this repo derive both numbers from the release tag, so copying them
@@ -142,9 +173,8 @@ function addIosWidgetTarget(project, options) {
   const targetUuid = uuid();
   const productUuid = uuid();
   const groupUuid = uuid();
-  const swiftRefUuid = uuid();
   const plistRefUuid = uuid();
-  const swiftBuildFileUuid = uuid();
+  const entitlementsRefUuid = uuid();
   const sourcesPhaseUuid = uuid();
   const frameworksPhaseUuid = uuid();
   const resourcesPhaseUuid = uuid();
@@ -176,19 +206,6 @@ function addIosWidgetTarget(project, options) {
   addCommentaryObject(
     objects,
     'PBXFileReference',
-    swiftRefUuid,
-    {
-      isa: 'PBXFileReference',
-      lastKnownFileType: 'sourcecode.swift',
-      path: `${widgetName}.swift`,
-      sourceTree: '"<group>"',
-    },
-    `${widgetName}.swift`,
-  );
-
-  addCommentaryObject(
-    objects,
-    'PBXFileReference',
     plistRefUuid,
     {
       isa: 'PBXFileReference',
@@ -201,13 +218,26 @@ function addIosWidgetTarget(project, options) {
 
   addCommentaryObject(
     objects,
+    'PBXFileReference',
+    entitlementsRefUuid,
+    {
+      isa: 'PBXFileReference',
+      lastKnownFileType: 'text.plist.entitlements',
+      path: IOS_ENTITLEMENTS_FILE,
+      sourceTree: '"<group>"',
+    },
+    IOS_ENTITLEMENTS_FILE,
+  );
+
+  addCommentaryObject(
+    objects,
     'PBXGroup',
     groupUuid,
     {
       isa: 'PBXGroup',
       children: [
-        { value: swiftRefUuid, comment: `${widgetName}.swift` },
         { value: plistRefUuid, comment: 'Info.plist' },
+        { value: entitlementsRefUuid, comment: IOS_ENTITLEMENTS_FILE },
       ],
       path: widgetName,
       sourceTree: '"<group>"',
@@ -227,26 +257,13 @@ function addIosWidgetTarget(project, options) {
 
   addCommentaryObject(
     objects,
-    'PBXBuildFile',
-    swiftBuildFileUuid,
-    {
-      isa: 'PBXBuildFile',
-      fileRef: swiftRefUuid,
-      fileRef_comment: `${widgetName}.swift`,
-    },
-    `${widgetName}.swift in Sources`,
-  );
-
-  addCommentaryObject(
-    objects,
     'PBXSourcesBuildPhase',
     sourcesPhaseUuid,
     {
       isa: 'PBXSourcesBuildPhase',
       buildActionMask: 2147483647,
-      files: [
-        { value: swiftBuildFileUuid, comment: `${widgetName}.swift in Sources` },
-      ],
+      // Filled by syncIosWidgetSources.
+      files: [],
       runOnlyForDeploymentPostprocessing: 0,
     },
     'Sources',
@@ -454,134 +471,95 @@ function addIosWidgetTarget(project, options) {
     value: targetDependencyUuid,
     comment: 'PBXTargetDependency',
   });
-
-  return project;
 }
 
-function swiftColor(hex) {
-  const value = Number.parseInt(hex.replace('#', ''), 16);
-  const red = ((value >> 16) & 0xff) / 255;
-  const green = ((value >> 8) & 0xff) / 255;
-  const blue = (value & 0xff) / 255;
-  return `Color(red: ${red.toFixed(3)}, green: ${green.toFixed(3)}, blue: ${blue.toFixed(3)})`;
+/** The extension target's configurations (Debug, Release). */
+function widgetBuildConfigurations(objects, widgetName) {
+  const target = objects.PBXNativeTarget[findWidgetTarget(objects, widgetName)];
+  const list = objects.XCConfigurationList?.[unquote(target.buildConfigurationList)];
+  return (list?.buildConfigurations ?? [])
+    .map((configuration) => objects.XCBuildConfiguration?.[configuration.value])
+    .filter(Boolean);
 }
 
-function iosWidgetSwift(options) {
-  const { widgetName, deepLink, label, description, accent } = options;
-  return `import SwiftUI
-import WidgetKit
-
-// Home screen "Quick add" widget (§26). One tap opens the app's quick-add
-// screen through its URL scheme. The widget shows no data and takes no input.
-
-private let quickAddURL = URL(string: "${deepLink}")!
-private let quickAddAccent = ${swiftColor(accent)}
-
-struct ${widgetName}Entry: TimelineEntry {
-  let date: Date
-}
-
-struct ${widgetName}Provider: TimelineProvider {
-  func placeholder(in context: Context) -> ${widgetName}Entry {
-    ${widgetName}Entry(date: Date())
-  }
-
-  func getSnapshot(in context: Context, completion: @escaping (${widgetName}Entry) -> Void) {
-    completion(${widgetName}Entry(date: Date()))
-  }
-
-  func getTimeline(
-    in context: Context,
-    completion: @escaping (Timeline<${widgetName}Entry>) -> Void
-  ) {
-    completion(Timeline(entries: [${widgetName}Entry(date: Date())], policy: .never))
+/** Sign the extension with its entitlements file (the App Group). */
+function setIosWidgetEntitlements(project, widgetName) {
+  const objects = project.hash.project.objects;
+  for (const config of widgetBuildConfigurations(objects, widgetName)) {
+    config.buildSettings.CODE_SIGN_ENTITLEMENTS = `${widgetName}/${IOS_ENTITLEMENTS_FILE}`;
   }
 }
 
-struct ${widgetName}View: View {
-  var body: some View {
-    VStack(spacing: 6) {
-      Image(systemName: "plus.circle.fill")
-        .font(.system(size: 22, weight: .semibold))
-      Text("${label}")
-        .font(.system(size: 13, weight: .semibold))
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-    }
-    .foregroundStyle(.white)
-    .padding(8)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
+/** Put every widget Swift file in the extension's group and Sources phase,
+ *  skipping the ones already there. */
+function syncIosWidgetSources(project, widgetName, swiftFiles) {
+  const objects = project.hash.project.objects;
+  const target = objects.PBXNativeTarget[findWidgetTarget(objects, widgetName)];
+  const sourcesPhase = target.buildPhases
+    .map((phase) => objects.PBXSourcesBuildPhase?.[phase.value])
+    .find(Boolean);
+  const group = objectEntries(objects.PBXGroup)
+    .map(([, value]) => value)
+    .find((value) => value && unquote(value.path) === widgetName);
+  if (!sourcesPhase || !group) {
+    throw new Error(`Cannot add the widget sources: the ${widgetName} target has no group or Sources phase.`);
+  }
+
+  const present = new Set(
+    group.children.map((child) => unquote(objects.PBXFileReference?.[child.value]?.path)),
+  );
+  for (const file of swiftFiles) {
+    if (present.has(file)) continue;
+    const refUuid = project.generateUuid();
+    const buildFileUuid = project.generateUuid();
+    addCommentaryObject(
+      objects,
+      'PBXFileReference',
+      refUuid,
+      {
+        isa: 'PBXFileReference',
+        lastKnownFileType: 'sourcecode.swift',
+        path: file,
+        sourceTree: '"<group>"',
+      },
+      file,
+    );
+    addCommentaryObject(
+      objects,
+      'PBXBuildFile',
+      buildFileUuid,
+      { isa: 'PBXBuildFile', fileRef: refUuid, fileRef_comment: file },
+      `${file} in Sources`,
+    );
+    group.children.push({ value: refUuid, comment: file });
+    sourcesPhase.files.push({ value: buildFileUuid, comment: `${file} in Sources` });
   }
 }
 
-// iOS 17 replaced the plain background with the container background API.
-private struct ${widgetName}Background: ViewModifier {
-  func body(content: Content) -> some View {
-    if #available(iOSApplicationExtension 17.0, *) {
-      content.containerBackground(for: .widget) { quickAddAccent }
-    } else {
-      content.background(quickAddAccent)
-    }
-  }
-}
-
-@main
-struct ${widgetName}: Widget {
-  var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "${widgetName}", provider: ${widgetName}Provider()) { _ in
-      ${widgetName}View()
-        .widgetURL(quickAddURL)
-        .modifier(${widgetName}Background())
-    }
-    .configurationDisplayName("${label}")
-    .description("${description}")
-    .supportedFamilies([.systemSmall])
-  }
-}
-`;
-}
-
-function iosWidgetInfoPlist(options) {
-  const { label } = options;
+function iosWidgetEntitlements() {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleDisplayName</key>
-	<string>${label}</string>
-	<key>CFBundleExecutable</key>
-	<string>$(EXECUTABLE_NAME)</string>
-	<key>CFBundleIdentifier</key>
-	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
-	<key>CFBundlePackageType</key>
-	<string>XPC!</string>
-	<key>CFBundleShortVersionString</key>
-	<string>$(MARKETING_VERSION)</string>
-	<key>CFBundleVersion</key>
-	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>NSExtension</key>
-	<dict>
-		<key>NSExtensionPointIdentifier</key>
-		<string>com.apple.widgetkit-extension</string>
-	</dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>${APP_GROUP}</string>
+	</array>
 </dict>
 </plist>
 `;
 }
 
-/** Write the extension's Swift source and Info.plist under `<ios>/<widgetName>`. */
+/** Copy the widget sources and Info.plist into `<ios>/<widgetName>`, and write
+ *  the extension's entitlements. */
 function writeIosWidgetFiles(iosRoot, options) {
-  const directory = path.join(iosRoot, options.widgetName);
-  fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(
-    path.join(directory, `${options.widgetName}.swift`),
-    iosWidgetSwift(options),
-  );
-  fs.writeFileSync(path.join(directory, 'Info.plist'), iosWidgetInfoPlist(options));
+  const { widgetName, urlScheme, sourceDir = path.join(WIDGETS_DIR, 'ios') } = options;
+  const directory = path.join(iosRoot, widgetName);
+  const tokens = { __URL_SCHEME__: urlScheme };
+  for (const file of [...iosWidgetSources(sourceDir), 'Info.plist']) {
+    copyWithTokens(path.join(sourceDir, file), path.join(directory, file), tokens);
+  }
+  fs.writeFileSync(path.join(directory, IOS_ENTITLEMENTS_FILE), iosWidgetEntitlements());
 }
 
 // ---------------------------------------------------------------------------
@@ -589,176 +567,72 @@ function writeIosWidgetFiles(iosRoot, options) {
 // ---------------------------------------------------------------------------
 
 /**
- * Register the widget's AppWidgetProvider in AndroidManifest.xml. The provider
- * is not exported: only the system's APPWIDGET_UPDATE broadcast reaches it.
- * Idempotent for a re-run over an existing android/ folder.
+ * Register each widget's AppWidgetProvider in AndroidManifest.xml. A provider
+ * is not exported: only the system's APPWIDGET_UPDATE broadcast, and the app's
+ * own (modules/widget-bridge), reach it. Idempotent for a re-run over an
+ * existing android/ folder.
  */
-function addAndroidWidgetReceiver(androidManifest, options) {
-  const { providerClass } = options;
+function addAndroidWidgetReceivers(androidManifest, widgets = ANDROID_WIDGETS) {
   const application = androidManifest?.manifest?.application?.[0];
   if (!application) {
-    throw new Error(
-      'Cannot add the Quick add widget: AndroidManifest.xml has no <application> element.',
-    );
+    throw new Error('Cannot add the widgets: AndroidManifest.xml has no <application> element.');
   }
 
-  const receiverName = `.${providerClass}`;
   application.receiver = application.receiver || [];
-  const existing = application.receiver.find(
-    (receiver) => receiver.$?.['android:name'] === receiverName,
-  );
-  if (existing) return androidManifest;
-
-  application.receiver.push({
-    $: {
-      'android:name': receiverName,
-      'android:exported': 'false',
-      'android:label': `@string/${ANDROID_LABEL_RESOURCE}`,
-    },
-    'intent-filter': [
-      {
-        action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }],
+  for (const widget of widgets) {
+    const receiverName = `.${widget.provider}`;
+    if (application.receiver.some((receiver) => receiver.$?.['android:name'] === receiverName)) {
+      continue;
+    }
+    application.receiver.push({
+      $: {
+        'android:name': receiverName,
+        'android:exported': 'false',
+        'android:label': `@string/${widget.label}`,
       },
-    ],
-    'meta-data': [
-      {
-        $: {
-          'android:name': 'android.appwidget.provider',
-          'android:resource': `@xml/${ANDROID_INFO}`,
+      'intent-filter': [
+        {
+          action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }],
         },
-      },
-    ],
-  });
+      ],
+      'meta-data': [
+        {
+          $: {
+            'android:name': 'android.appwidget.provider',
+            'android:resource': `@xml/${widget.info}`,
+          },
+        },
+      ],
+    });
+  }
 
   return androidManifest;
 }
 
-function androidProviderKotlin(options) {
-  const { packageName, providerClass, deepLink } = options;
-  return `package ${packageName}
-
-import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.RemoteViews
-
-/**
- * Home screen "Quick add" widget (§26): one button that opens the app's
- * quick-add screen. No data is shown and no text is entered here.
- */
-class ${providerClass} : AppWidgetProvider() {
-  override fun onUpdate(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetIds: IntArray,
-  ) {
-    for (appWidgetId in appWidgetIds) {
-      appWidgetManager.updateAppWidget(appWidgetId, buildViews(context))
-    }
-  }
-
-  private fun buildViews(context: Context): RemoteViews {
-    val views = RemoteViews(context.packageName, R.layout.${ANDROID_LAYOUT})
-    val intent = Intent(context, MainActivity::class.java).apply {
-      action = Intent.ACTION_VIEW
-      data = Uri.parse(DEEP_LINK)
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    }
-    val pendingIntent = PendingIntent.getActivity(
-      context,
-      0,
-      intent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-    views.setOnClickPendingIntent(R.id.${ANDROID_LAYOUT}_root, pendingIntent)
-    return views
-  }
-
-  companion object {
-    private const val DEEP_LINK = "${deepLink}"
-  }
-}
-`;
+/** Every file below `dir`, as paths relative to it. */
+function listFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? listFiles(path.join(dir, entry.name)).map((child) => path.join(entry.name, child))
+      : [entry.name],
+  );
 }
 
-function androidLayout() {
-  return `<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-  android:id="@+id/${ANDROID_LAYOUT}_root"
-  android:layout_width="match_parent"
-  android:layout_height="match_parent"
-  android:background="@drawable/${ANDROID_BACKGROUND}"
-  android:gravity="center"
-  android:orientation="horizontal"
-  android:padding="8dp">
-  <TextView
-    android:id="@+id/${ANDROID_LAYOUT}_label"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
-    android:text="@string/${ANDROID_LABEL_RESOURCE}"
-    android:textColor="#FFFFFF"
-    android:textSize="13sp"
-    android:textStyle="bold" />
-</LinearLayout>
-`;
-}
-
-function androidWidgetInfo() {
-  return `<?xml version="1.0" encoding="utf-8"?>
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-  android:minWidth="110dp"
-  android:minHeight="40dp"
-  android:targetCellWidth="2"
-  android:targetCellHeight="1"
-  android:initialLayout="@layout/${ANDROID_LAYOUT}"
-  android:previewLayout="@layout/${ANDROID_LAYOUT}"
-  android:description="@string/${ANDROID_DESCRIPTION_RESOURCE}"
-  android:resizeMode="none"
-  android:updatePeriodMillis="0"
-  android:widgetCategory="home_screen" />
-`;
-}
-
-function androidBackground(accent) {
-  return `<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-  android:shape="rectangle">
-  <solid android:color="${accent}" />
-  <corners android:radius="16dp" />
-</shape>
-`;
-}
-
-function androidStrings(label, description) {
-  return `<?xml version="1.0" encoding="utf-8"?>
-<resources>
-  <string name="${ANDROID_LABEL_RESOURCE}">${label}</string>
-  <string name="${ANDROID_DESCRIPTION_RESOURCE}">${description}</string>
-</resources>
-`;
-}
-
-/** Write the provider, layout and resources under `<android>/app/src/main`. */
+/** Copy the Kotlin sources into the app's package and the resources into its
+ *  res/, under `<android>/app/src/main`. */
 function writeAndroidWidgetFiles(androidRoot, options) {
-  const { packageName, providerClass, label, description, accent } = options;
+  const { packageName, urlScheme, sourceDir = path.join(WIDGETS_DIR, 'android') } = options;
   const mainRoot = path.join(androidRoot, 'app', 'src', 'main');
   const packageDir = path.join(mainRoot, 'java', ...packageName.split('.'));
-  const resDir = path.join(mainRoot, 'res');
+  const tokens = { __PACKAGE__: packageName, __URL_SCHEME__: urlScheme };
 
-  const files = [
-    [path.join(packageDir, `${providerClass}.kt`), androidProviderKotlin(options)],
-    [path.join(resDir, 'layout', `${ANDROID_LAYOUT}.xml`), androidLayout()],
-    [path.join(resDir, 'xml', `${ANDROID_INFO}.xml`), androidWidgetInfo()],
-    [path.join(resDir, 'drawable', `${ANDROID_BACKGROUND}.xml`), androidBackground(accent)],
-    [path.join(resDir, 'values', 'quick_add_widget_strings.xml'), androidStrings(label, description)],
-  ];
-
-  for (const [filepath, contents] of files) {
-    fs.mkdirSync(path.dirname(filepath), { recursive: true });
-    fs.writeFileSync(filepath, contents);
+  const javaDir = path.join(sourceDir, 'java');
+  for (const file of fs.readdirSync(javaDir).filter((name) => name.endsWith('.kt'))) {
+    copyWithTokens(path.join(javaDir, file), path.join(packageDir, file), tokens);
+  }
+  const resDir = path.join(sourceDir, 'res');
+  for (const file of listFiles(resDir)) {
+    copyWithTokens(path.join(resDir, file), path.join(mainRoot, 'res', file), tokens);
   }
 }
 
@@ -766,26 +640,18 @@ function writeAndroidWidgetFiles(androidRoot, options) {
 // Plugin
 // ---------------------------------------------------------------------------
 
-function withQuickAddWidget(config) {
-  const deepLink = getDeepLink(config);
-  const options = {
-    widgetName: IOS_WIDGET_NAME,
-    providerClass: ANDROID_PROVIDER_CLASS,
-    deepLink,
-    label: WIDGET_LABEL,
-    description: WIDGET_DESCRIPTION,
-    accent: ACCENT_COLOR,
-  };
+function withWidgets(config) {
+  const urlScheme = getUrlScheme(config);
 
   config = withXcodeProject(config, (cfg) => {
     const bundleIdentifier = cfg.ios?.bundleIdentifier;
     if (!bundleIdentifier) {
       throw new Error(
-        'The Quick add widget needs ios.bundleIdentifier in the app config to name its extension.',
+        'The widgets need ios.bundleIdentifier in the app config to name their extension.',
       );
     }
     cfg.modResults = addIosWidgetTarget(cfg.modResults, {
-      ...options,
+      widgetName: IOS_WIDGET_NAME,
       bundleIdentifier: `${bundleIdentifier}.${IOS_WIDGET_NAME}`,
       marketingVersion: cfg.version,
       buildNumber: cfg.ios?.buildNumber,
@@ -796,13 +662,16 @@ function withQuickAddWidget(config) {
   config = withDangerousMod(config, [
     'ios',
     async (cfg) => {
-      writeIosWidgetFiles(cfg.modRequest.platformProjectRoot, options);
+      writeIosWidgetFiles(cfg.modRequest.platformProjectRoot, {
+        widgetName: IOS_WIDGET_NAME,
+        urlScheme,
+      });
       return cfg;
     },
   ]);
 
   config = withAndroidManifest(config, (cfg) => {
-    cfg.modResults = addAndroidWidgetReceiver(cfg.modResults, options);
+    cfg.modResults = addAndroidWidgetReceivers(cfg.modResults);
     return cfg;
   });
 
@@ -811,14 +680,9 @@ function withQuickAddWidget(config) {
     async (cfg) => {
       const packageName = cfg.android?.package;
       if (!packageName) {
-        throw new Error(
-          'The Quick add widget needs android.package in the app config to place its provider.',
-        );
+        throw new Error('The widgets need android.package in the app config to place their providers.');
       }
-      writeAndroidWidgetFiles(cfg.modRequest.platformProjectRoot, {
-        ...options,
-        packageName,
-      });
+      writeAndroidWidgetFiles(cfg.modRequest.platformProjectRoot, { packageName, urlScheme });
       return cfg;
     },
   ]);
@@ -826,14 +690,14 @@ function withQuickAddWidget(config) {
   return config;
 }
 
-module.exports = withQuickAddWidget;
-module.exports.ACCENT_COLOR = ACCENT_COLOR;
-module.exports.ANDROID_PROVIDER_CLASS = ANDROID_PROVIDER_CLASS;
-module.exports.DEEP_LINK_PATH = DEEP_LINK_PATH;
+module.exports = withWidgets;
+module.exports.ANDROID_WIDGETS = ANDROID_WIDGETS;
+module.exports.APP_GROUP = APP_GROUP;
 module.exports.IOS_WIDGET_NAME = IOS_WIDGET_NAME;
-module.exports.WIDGET_LABEL = WIDGET_LABEL;
-module.exports.getDeepLink = getDeepLink;
+module.exports.WIDGETS_DIR = WIDGETS_DIR;
+module.exports.getUrlScheme = getUrlScheme;
+module.exports.iosWidgetSources = iosWidgetSources;
 module.exports.addIosWidgetTarget = addIosWidgetTarget;
 module.exports.writeIosWidgetFiles = writeIosWidgetFiles;
-module.exports.addAndroidWidgetReceiver = addAndroidWidgetReceiver;
+module.exports.addAndroidWidgetReceivers = addAndroidWidgetReceivers;
 module.exports.writeAndroidWidgetFiles = writeAndroidWidgetFiles;

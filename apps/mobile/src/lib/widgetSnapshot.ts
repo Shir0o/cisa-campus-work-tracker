@@ -1,0 +1,200 @@
+// The data the Home and Lock Screen widgets draw (plugins/widgets/README.md).
+//
+// The app writes one versioned JSON snapshot to the App Group (iOS) or shared
+// preferences (Android) through modules/widget-bridge, and every widget reads
+// it. Widgets run without the app, Firestore or i18n, so the snapshot carries
+// finished numbers and already-localized words. Each value comes from the same
+// @cisa/core derivation the app's own screens use for it, so a widget can
+// never disagree with the app.
+//
+// Pure: plain data and a clock in, the snapshot out.
+import {
+  aroundTeamToWorkThrough,
+  ftTodos,
+  goalCountFor,
+  goalNewToday,
+  isDayGoalShowing,
+  reachByContact,
+  splitPrayers,
+  unreachedContacts,
+  type Contact,
+  type DayGoal,
+  type Event,
+  type Interaction,
+  type PersonalPrayer,
+  type Task,
+  type ThreadMessageWithContact,
+} from '@cisa/core';
+import type { TranslateFunction } from './LanguageProvider';
+import { interactionMs, toAskPeopleOf } from './toAskView';
+
+/** Bump when a field changes meaning or shape; native readers check it. */
+export const WIDGET_SNAPSHOT_VERSION = 1;
+/** The "Today" widget's to-do rows. */
+export const WIDGET_TODO_LIMIT = 3;
+
+const DAY_MS = 86_400_000;
+
+export interface WidgetLabels {
+  quickAdd: string;
+  onYou: string;
+  around: string;
+  notReached: string;
+  today: string;
+  dayGoal: string;
+  noTodos: string;
+  prayer: string;
+  signedOut: string;
+}
+
+export interface WidgetTodo {
+  id: string;
+  title: string;
+  /** The to-do's due date as stored (ISO), or null. */
+  due: string | null;
+}
+
+export interface WidgetSnapshot {
+  v: typeof WIDGET_SNAPSHOT_VERSION;
+  /** ISO time the snapshot was built. */
+  updatedAt: string;
+  signedIn: boolean;
+  isFullTimer: boolean;
+  labels: WidgetLabels;
+  onYou: { count: number };
+  /** Full-timers only: the Around the team cards still to work through. */
+  around: { count: number } | null;
+  notReached: { count: number };
+  today: {
+    /** Today's new people against the team's number; null when no goal shows. */
+    dayGoal: { target: number; added: number } | null;
+    todos: WidgetTodo[];
+  };
+  /** One of the reader's own open prayers, the same one all day. */
+  prayer: { id: string; text: string } | null;
+}
+
+export interface WidgetSnapshotInput {
+  now: number;
+  uid: string;
+  isFullTimer: boolean;
+  t: TranslateFunction;
+  /** The role home's own "waiting on you" number (see widgetFeed.ts). */
+  onYouCount: number;
+  contacts: Contact[];
+  interactions: Interaction[];
+  events: Event[];
+  tasks: Task[];
+  /** A Full-timer's Around the team inputs; null until all of them are known. */
+  around: {
+    threads: ThreadMessageWithContact[];
+    personalContactIds: string[] | null;
+    reviewed: ReadonlySet<string>;
+  } | null;
+  dayGoal: DayGoal | null;
+  personalPrayers: PersonalPrayer[];
+}
+
+function labelsFor(t: TranslateFunction): WidgetLabels {
+  return {
+    quickAdd: t('mobile.widgets.quick_add'),
+    onYou: t('mobile.widgets.on_you'),
+    around: t('mobile.widgets.around'),
+    notReached: t('mobile.widgets.not_reached'),
+    today: t('mobile.widgets.today'),
+    dayGoal: t('mobile.widgets.day_goal'),
+    noTodos: t('mobile.widgets.no_todos'),
+    prayer: t('mobile.widgets.prayer'),
+    signedOut: t('mobile.widgets.signed_out'),
+  };
+}
+
+/** What the widgets show when nobody is signed in: no one's data at all. */
+export function emptySnapshot(t: TranslateFunction, now: number = Date.now()): WidgetSnapshot {
+  return {
+    v: WIDGET_SNAPSHOT_VERSION,
+    updatedAt: new Date(now).toISOString(),
+    signedIn: false,
+    isFullTimer: false,
+    labels: labelsFor(t),
+    onYou: { count: 0 },
+    around: null,
+    notReached: { count: 0 },
+    today: { dayGoal: null, todos: [] },
+    prayer: null,
+  };
+}
+
+/** The local calendar day `now` falls on, as a whole day number. */
+const localDayNumber = (now: number) => {
+  const d = new Date(now);
+  return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
+};
+
+export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot {
+  const { now, uid, isFullTimer, contacts, interactions, events } = input;
+
+  // Not reached yet: the My Day card's rule, narrowed to the reader's ties.
+  const reach = reachByContact({
+    interactions: interactions.map((i) => ({ contactId: i.contactId ?? '', ms: interactionMs(i) })),
+    gatherings: events,
+    contacts,
+  });
+  const notReached = unreachedContacts(toAskPeopleOf(contacts), reach, {
+    scope: 'yours',
+    viewerUid: uid,
+    nowMs: now,
+  }).length;
+
+  // Around the team: the shared to-work-through count; legacy team-scope
+  // messages are left out, as the server's count leaves them out.
+  const around =
+    isFullTimer && input.around
+      ? {
+          count: aroundTeamToWorkThrough(
+            {
+              uid,
+              contacts,
+              interactions,
+              threads: input.around.threads.filter((m) => m.scope !== 'team'),
+              personalContactIds: input.around.personalContactIds
+                ? new Set(input.around.personalContactIds)
+                : null,
+            },
+            input.around.reviewed,
+          ),
+        }
+      : null;
+
+  const todos = ftTodos(input.tasks, uid, now);
+  const goal = input.dayGoal;
+  const dayGoal =
+    goal && goal.on && isDayGoalShowing(goal.dayGoalUntil, now)
+      ? {
+          target: goal.count,
+          added: isFullTimer ? goalNewToday(contacts, now) : goalCountFor(contacts, uid, now),
+        }
+      : null;
+
+  // Prayer of the day: a stable order, stepped through one prayer a day.
+  const open = splitPrayers([], new Set(), input.personalPrayers).activePersonalPrayers
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const picked = open.length ? open[localDayNumber(now) % open.length] : null;
+
+  return {
+    ...emptySnapshot(input.t, now),
+    signedIn: true,
+    isFullTimer,
+    onYou: { count: input.onYouCount },
+    around,
+    notReached: { count: notReached },
+    today: {
+      dayGoal,
+      todos: [...todos.today, ...todos.laterThisWeek]
+        .slice(0, WIDGET_TODO_LIMIT)
+        .map((task) => ({ id: task.id, title: task.title, due: task.dueDate ?? null })),
+    },
+    prayer: picked ? { id: picked.id, text: picked.title } : null,
+  };
+}

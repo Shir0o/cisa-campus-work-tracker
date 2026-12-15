@@ -1221,6 +1221,17 @@
       "reminder_when": "When",
       "reminder_text": "What to do"
     },
+    "widgets": {
+      "quick_add": "Quick add",
+      "on_you": "On you",
+      "around": "To work through",
+      "not_reached": "Not reached yet",
+      "today": "Today",
+      "day_goal": "New today",
+      "no_todos": "Nothing due",
+      "prayer": "Prayer",
+      "signed_out": "Sign in to see this"
+    },
     "toAsk": {
       "title": "To ask",
       "open_count": "{n} open",

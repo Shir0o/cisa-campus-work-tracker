@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="quick_add_widget_label">Quick add</string>
+  <string name="quick_add_widget_description">Open Quick add.</string>
+</resources>

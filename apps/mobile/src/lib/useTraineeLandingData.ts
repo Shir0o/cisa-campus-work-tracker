@@ -38,6 +38,7 @@ import { useQueueState } from './queueState';
 import { useQueuePrefs } from './queuePrefs';
 import { useIdentityReset } from './useIdentityReset';
 import { useMinLoading } from './useMinLoading';
+import { publishWidgetFeed } from './widgetFeed';
 
 // Same path-segment convention as useMyDayData's collection-group ingestion:
 // contacts/{contactId}/interactions/{id} → segment 1 is the contactId.
@@ -201,6 +202,13 @@ export function useTraineeLandingData(uid: string | null, displayName: string | 
       queuePrefs.prefs,
     ],
   );
+  // The widgets read this screen's data rather than opening queries of their
+  // own; "On you" is the queue's "N left".
+  useEffect(() => {
+    if (!uid || loading) return;
+    publishWidgetFeed({ uid, onYouCount: queue.length, contacts, interactions, events, tasks, around: null });
+  }, [uid, loading, queue.length, contacts, interactions, events, tasks]);
+
   const dates = useMemo(() => queueDates(events), [events]);
   const week = useMemo(() => (uid ? queueWeek(interactions, uid) : []), [interactions, uid]);
 

@@ -1,0 +1,103 @@
+// Keeps the Home and Lock Screen widgets' snapshot current (see
+// widgetSnapshot.ts and plugins/widgets/README.md). Mounted once, in the root
+// navigator: it rebuilds the snapshot whenever the role home publishes new
+// data (widgetFeed.ts), debounced, writes straight away when the app leaves the
+// foreground, and replaces everything with the signed-out snapshot on sign-out.
+//
+// Its own reads are the two the homes do not hold for every role, through the
+// app's existing subscriptions: the team's day goal and the reader's own
+// prayers.
+import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
+import type { DayGoal, PersonalPrayer } from '@cisa/core';
+import { setSnapshot } from '../../modules/widget-bridge';
+import { useAuth } from './AuthProvider';
+import { useLanguage } from './LanguageProvider';
+import { subscribeDayGoal } from './data/goal';
+import { subscribePersonalPrayers } from './data/personalPrayers';
+import { getWidgetFeed, subscribeWidgetFeed } from './widgetFeed';
+import { buildWidgetSnapshot, emptySnapshot } from './widgetSnapshot';
+
+export const WIDGET_WRITE_DEBOUNCE_MS = 1500;
+
+const quiet = () => {};
+
+export function useWidgetSnapshot(): void {
+  const { user, uid, role, isApproved, loading } = useAuth();
+  const { t } = useLanguage();
+  const signedInUid = !loading && user && role && isApproved ? uid : null;
+  const signedOut = !loading && !user;
+  const isFullTimer = role === 'admin';
+  // What was last written, minus its timestamp, so an unchanged rebuild does
+  // not spend a widget reload.
+  const lastKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!signedInUid) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let dayGoal: DayGoal | null = null;
+    let personalPrayers: PersonalPrayer[] = [];
+
+    const flush = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const feed = getWidgetFeed();
+      if (!feed || feed.uid !== signedInUid) return;
+      const reviewed = feed.around?.reviewed;
+      const snapshot = buildWidgetSnapshot({
+        now: Date.now(),
+        uid: signedInUid,
+        isFullTimer,
+        t,
+        onYouCount: feed.onYouCount,
+        contacts: feed.contacts,
+        interactions: feed.interactions,
+        events: feed.events,
+        tasks: feed.tasks,
+        around: feed.around && reviewed ? { ...feed.around, reviewed } : null,
+        dayGoal,
+        personalPrayers,
+      });
+      const key = JSON.stringify({ ...snapshot, updatedAt: null });
+      if (key === lastKey.current) return;
+      lastKey.current = key;
+      setSnapshot(JSON.stringify(snapshot));
+    };
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(flush, WIDGET_WRITE_DEBOUNCE_MS);
+    };
+
+    const unsubscribes = [
+      subscribeWidgetFeed(schedule),
+      subscribeDayGoal((goal) => {
+        dayGoal = goal;
+        schedule();
+      }, quiet),
+      subscribePersonalPrayers(
+        signedInUid,
+        (prayers) => {
+          personalPrayers = prayers;
+          schedule();
+        },
+        quiet,
+      ),
+    ];
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') flush();
+    });
+    schedule();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribes.forEach((unsubscribe) => unsubscribe());
+      appState.remove();
+    };
+  }, [signedInUid, isFullTimer, t]);
+
+  useEffect(() => {
+    if (!signedOut) return;
+    lastKey.current = null;
+    setSnapshot(JSON.stringify(emptySnapshot(t)));
+  }, [signedOut, t]);
+}
