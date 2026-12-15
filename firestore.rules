@@ -129,6 +129,12 @@ service cloud.firestore {
         return existing().get('weeklyRemindersOff', null) == incoming().get('weeklyRemindersOff', null);
       }
 
+      // A person's push token is their own device registration; a non-admin
+      // manager updating someone else's record leaves it exactly as it was.
+      function pushTokenUnchanged() {
+        return existing().get('pushToken', null) == incoming().get('pushToken', null);
+      }
+
       allow get: if isValidId(userId) && (isOwner(userId) || isApprovedUser());
       allow list: if isApprovedUser();
       
@@ -152,7 +158,7 @@ service cloud.firestore {
                       );
 
       allow update: if isValidId(userId) && (
-                      (isManager() && (isAdmin() || (teamUnchanged() && managerRoleChangeAllowed(userId))) && weeklyRemindersOffUnchanged() && isValidUser(incoming())) ||
+                      (isManager() && (isAdmin() || (teamUnchanged() && managerRoleChangeAllowed(userId) && pushTokenUnchanged())) && weeklyRemindersOffUnchanged() && isValidUser(incoming())) ||
                       (isOwner(userId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt', 'pushToken', 'weeklyRemindersOff']) &&
                        incoming().email == existing().email &&

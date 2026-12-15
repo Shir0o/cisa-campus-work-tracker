@@ -135,7 +135,6 @@ export function handleFirestoreError(
     path,
     authInfo: {
       userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
     },
   };
   captureFirestoreError({
@@ -143,7 +142,6 @@ export function handleFirestoreError(
     operationType,
     path,
     userId: auth.currentUser?.uid,
-    email: auth.currentUser?.email,
   });
   console.error('Firestore Error: ', JSON.stringify(info));
   if (options?.rethrow === false) return;

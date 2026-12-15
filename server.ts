@@ -251,7 +251,7 @@ export async function createApp() {
           userName = decoded.name || decoded.displayName || req.body.userName || "Anonymous User";
         } catch (authErr: any) {
           console.error("Firebase ID token verification failed:", authErr);
-          return res.status(401).json({ error: "Unauthorized: " + (authErr.message || String(authErr)) });
+          return res.status(401).json({ error: "Unauthorized." });
         }
       } else if (process.env.NODE_ENV !== "test") {
         return res.status(401).json({ error: "Unauthorized: Authorization header is required." });
@@ -286,7 +286,12 @@ export async function createApp() {
       });
     } catch (error: any) {
       console.error("Error in POST /api/feedback: ", error);
-      res.status(500).json({ error: error.message || "Internal Server Error" });
+      const message = typeof error?.message === "string" ? error.message : "";
+      res.status(500).json({
+        error: message.startsWith("Firebase Admin failed to start")
+          ? message
+          : "Internal Server Error",
+      });
     }
   });
 
@@ -302,7 +307,7 @@ export async function createApp() {
       decoded = await authenticateFirebaseUser(req);
     } catch (authErr: any) {
       console.error("Firebase ID token verification failed:", authErr);
-      return res.status(401).json({ error: "Unauthorized: " + (authErr.message || String(authErr)) });
+      return res.status(401).json({ error: "Unauthorized." });
     }
 
     try {
@@ -600,7 +605,12 @@ ${JSON.stringify(contactsList)}`;
       res.status(200).json({ success: true, ...result });
     } catch (error: any) {
       console.error("AI Quick Add Error: ", error);
-      res.status(500).json({ error: error.message || "Failed to parse note" });
+      const message = typeof error?.message === "string" ? error.message : "";
+      res.status(500).json({
+        error: message.startsWith("No response returned from Gemini API")
+          ? message
+          : "Failed to parse note",
+      });
     }
   });
 
@@ -674,7 +684,7 @@ ${JSON.stringify(contactsList)}`;
       });
     } catch (error: any) {
       console.error("AI Smart Import Commit Error: ", error);
-      res.status(500).json({ error: error.message || "Failed to commit smart import items to database." });
+      res.status(500).json({ error: "Failed to commit smart import items to database." });
     }
   });
 
@@ -728,7 +738,7 @@ ${JSON.stringify(contactsList)}`;
       console.error("Combine Contacts Error:", error);
       return res
         .status(500)
-        .json({ success: false, error: error.message || "Failed to combine contacts" });
+        .json({ success: false, error: "Failed to combine contacts" });
     }
   });
 
@@ -767,7 +777,7 @@ ${JSON.stringify(contactsList)}`;
       console.error("Test Account Purge Error:", error);
       return res
         .status(500)
-        .json({ success: false, error: error.message || "Failed to purge test accounts" });
+        .json({ success: false, error: "Failed to purge test accounts" });
     }
   });
 
@@ -799,7 +809,7 @@ ${JSON.stringify(contactsList)}`;
       console.error("Undo Combine Error:", error);
       return res
         .status(500)
-        .json({ success: false, error: error.message || "Failed to undo combine" });
+        .json({ success: false, error: "Failed to undo combine" });
     }
   });
 
