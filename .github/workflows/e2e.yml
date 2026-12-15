@@ -9,6 +9,7 @@ on:
       - 'server.ts'
       - 'firestore.rules'
       - 'e2e/**'
+      - '.github/workflows/e2e.yml'
       - 'scripts/seed-emulator.ts'
       - 'package*.json'
   push:
@@ -45,7 +46,13 @@ jobs:
           java-version: '21'
       - run: npm ci
       - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+        # Playwright's --with-deps runs `apt-get update`, which aborts when any
+        # configured third-party repo is unreachable. The runner image carries
+        # an unused Microsoft apt repo that intermittently 403s on
+        # ubuntu-26.04, so drop it before installing browser dependencies.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          npx playwright install --with-deps chromium
       - name: Run E2E tests against Firebase Emulator
         # "npm run ... -- <args>" appends the args to the script's last command,
         # so run-e2e-emulator.sh receives them and forwards them to playwright.
