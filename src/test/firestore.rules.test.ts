@@ -186,6 +186,33 @@ describeRules('Firestore Security Rules', () => {
       });
     };
 
+    it("A non-admin manager cannot change another manager's pushToken", async () => {
+      await seedUser('traineePush');
+      await seedUser('traineePushTarget', { pushToken: 'ExponentPushToken[original]' });
+      await seedUser('adminPush', { role: 'admin' });
+
+      const trainee = getFirestore({ uid: 'traineePush', email: 'traineePush@example.com' });
+      await assertFails(
+        updateDoc(doc(trainee, 'users', 'traineePushTarget'), {
+          pushToken: 'ExponentPushToken[stolen]',
+        }),
+      );
+
+      const admin = getFirestore({ uid: 'adminPush', email: 'adminPush@example.com' });
+      await assertSucceeds(
+        updateDoc(doc(admin, 'users', 'traineePushTarget'), {
+          pushToken: 'ExponentPushToken[admin-set]',
+        }),
+      );
+
+      const owner = getFirestore({ uid: 'traineePushTarget', email: 'traineePushTarget@example.com' });
+      await assertSucceeds(
+        updateDoc(doc(owner, 'users', 'traineePushTarget'), {
+          pushToken: 'ExponentPushToken[self]',
+        }),
+      );
+    });
+
     it('An admin can put a trainee on a team, and take them off again', async () => {
       await seedUser('admin1', { role: 'admin' });
       await seedUser('trainee1');
