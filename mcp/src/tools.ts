@@ -3230,6 +3230,303 @@ const updateSemesterReviewMeeting: ToolDef = {
   },
 };
 
+// ─── Gospel partners and who added a person ─────────────────────────────────
+//
+// `settings/partners` holds the team's dated pairings, the same records the
+// app's Settings edits (src/lib/partnersModel.ts): `pairings` is a list of
+// { id, members, startDate, endDate? }, a person in one pairing at a time.
+// A person's `founders` are who added them; the Semester Review counts a
+// person toward a pair when either partner added them while paired.
+
+const PARTNERS_PATH = 'settings/partners';
+const OPEN_END = '9999-12-31';
+
+interface Pairing {
+  id: string;
+  members: string[];
+  startDate: string;
+  endDate?: string;
+}
+
+function pairingIdOf(members: string[], startDate: string): string {
+  return `${[...members].sort().join('+')}@${startDate}`;
+}
+
+/** The stored pairings, cleaned the way the app cleans them. */
+function cleanPairingList(raw: unknown): Pairing[] {
+  const out: Pairing[] = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const record = (item ?? {}) as Record<string, unknown>;
+    const members = [...new Set(asStringArray(record.members).filter(Boolean))];
+    const startDate = asString(record.startDate);
+    if (members.length < 2 || !DATE_PATTERN.test(startDate)) continue;
+    const endDate = DATE_PATTERN.test(asString(record.endDate)) ? asString(record.endDate) : undefined;
+    if (endDate && endDate < startDate) continue;
+    out.push({
+      id: asString(record.id) || pairingIdOf(members, startDate),
+      members,
+      startDate,
+      ...(endDate ? { endDate } : {}),
+    });
+  }
+  return out;
+}
+
+const pairingsOverlap = (a: Pairing, b: { startDate: string; endDate?: string | null }) =>
+  a.startDate <= (b.endDate || OPEN_END) && b.startDate <= (a.endDate || OPEN_END);
+
+const shiftDayKey = (day: string, days: number) => {
+  const date = utcDay(day);
+  date.setUTCDate(date.getUTCDate() + days);
+  return ymd(date);
+};
+
+async function userNames(backend: FirestoreBackend): Promise<Map<string, string>> {
+  const users = await backend.listCollection('users', { limit: MAX_SCAN });
+  return new Map(users.map((u) => [u.id, asString(u.data.displayName) || asString(u.data.email) || u.id]));
+}
+
+function pairingView(pairing: Pairing, names: Map<string, string>) {
+  return {
+    ...pairing,
+    endDate: pairing.endDate ?? null,
+    memberNames: pairing.members.map((uid) => names.get(uid) ?? 'Unknown'),
+  };
+}
+
+/** Change the stored pairings in one transaction, keeping the doc's other fields. */
+async function changePairings(
+  backend: FirestoreBackend,
+  change: (current: Pairing[]) => Pairing[],
+): Promise<{ before: Pairing[]; after: Pairing[] }> {
+  return backend.runTransaction(async (tx) => {
+    const doc = await tx.get(PARTNERS_PATH);
+    const data = doc?.data ?? {};
+    if (!Array.isArray(data.pairings) && data.byTerm) {
+      throw new Error('The partners setting is still in its old per-term form; open Settings in the app once to move it.');
+    }
+    const before = cleanPairingList(data.pairings);
+    const after = change(before);
+    tx.set(PARTNERS_PATH, {
+      ...data,
+      pairings: after.map((p) => ({ id: p.id, members: p.members, startDate: p.startDate, ...(p.endDate ? { endDate: p.endDate } : {}) })),
+    });
+    return { before, after };
+  });
+}
+
+const ListPartnerPairingsInput = z.object({
+  onDay: z.string().regex(DATE_PATTERN).optional().describe('Only pairings that applied on this day (YYYY-MM-DD).'),
+  memberId: z.string().trim().min(1).optional().describe('Only pairings this teammate (uid) is in.'),
+});
+
+const listPartnerPairings: ToolDef = {
+  name: 'list_partner_pairings',
+  title: 'List gospel partner pairings',
+  description:
+    'List the team\'s gospel partner pairings from Settings, each with its members, names, startDate and endDate ' +
+    '(null while still open). A person counts toward a pair in the Semester Review when either partner added them ' +
+    'while that pairing was in place.',
+  inputSchema: ListPartnerPairingsInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = ListPartnerPairingsInput.parse(args);
+    const doc = await ctx.backend.getDoc(PARTNERS_PATH);
+    const names = await userNames(ctx.backend);
+    const pairings = cleanPairingList(doc?.data.pairings)
+      .filter((p) => !input.onDay || (p.startDate <= input.onDay && input.onDay <= (p.endDate || OPEN_END)))
+      .filter((p) => !input.memberId || p.members.includes(input.memberId))
+      .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id));
+    return json({
+      total: pairings.length,
+      ...(doc && !Array.isArray(doc.data.pairings) && doc.data.byTerm ? { legacyByTerm: asRecord(doc.data.byTerm) } : {}),
+      pairings: pairings.map((p) => pairingView(p, names)),
+    });
+  },
+};
+
+const PairPartnersInput = z.object({
+  members: z.array(z.string().trim().min(1)).min(2).max(6).describe('Teammate uids who go out together.'),
+  startDate: z.string().regex(DATE_PATTERN).describe('First day they go out together (YYYY-MM-DD).'),
+  endDate: z.string().regex(DATE_PATTERN).optional().describe('Last day, for a pairing that has already ended.'),
+});
+
+const pairPartners: ToolDef = {
+  name: 'pair_partners',
+  title: 'Pair gospel partners',
+  description:
+    'Record that these teammates go out together from startDate, as re-pairing in Settings does: each member\'s open ' +
+    'pairing that began earlier ends the day before. Refused when it would overlap a pairing that has already ended ' +
+    'or begins on or after startDate; remove a pairing recorded by mistake with remove_partner_pairing first. ' +
+    'Writes an mcp_audit_logs entry.',
+  inputSchema: PairPartnersInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  async run(ctx, args) {
+    const input = PairPartnersInput.parse(args);
+    const members = [...new Set(input.members)];
+    if (members.length < 2) throw new Error('A pairing needs two different teammates.');
+    if (input.endDate && input.endDate < input.startDate) throw new Error('endDate must be on or after startDate.');
+    const names = await userNames(ctx.backend);
+    const unknown = members.filter((uid) => !names.has(uid));
+    if (unknown.length) throw new Error(`No teammate with uid ${unknown.join(', ')}.`);
+
+    const candidate: Pairing = {
+      id: pairingIdOf(members, input.startDate),
+      members,
+      startDate: input.startDate,
+      ...(input.endDate ? { endDate: input.endDate } : {}),
+    };
+    const closedIds: string[] = [];
+    const { after } = await changePairings(ctx.backend, (current) => {
+      const shared = current.filter((p) => p.members.some((uid) => members.includes(uid)));
+      const closable = shared.filter((p) => !p.endDate && p.startDate < input.startDate);
+      const blocking = shared.find((p) => !closable.includes(p) && pairingsOverlap(p, candidate));
+      if (blocking) {
+        throw new Error(
+          `That overlaps ${blocking.members.map((uid) => names.get(uid) ?? uid).join(' & ')} ` +
+            `(${blocking.startDate} to ${blocking.endDate ?? 'now'}, id ${blocking.id}).`,
+        );
+      }
+      const dayBefore = shiftDayKey(input.startDate, -1);
+      closedIds.push(...closable.map((p) => p.id));
+      return [...current.map((p) => (closable.includes(p) ? { ...p, endDate: dayBefore } : p)), candidate];
+    });
+
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'pair_partners',
+      action: 'create',
+      targetType: 'partner_pairing',
+      targetId: candidate.id,
+      summary:
+        `Paired ${members.map((uid) => names.get(uid)).join(' & ')} from ${input.startDate}` +
+        (closedIds.length ? `; ended ${closedIds.join(', ')} the day before` : ''),
+      changes: { pairing: candidate, ended: closedIds },
+    });
+    return json({
+      ok: true,
+      pairing: pairingView(candidate, names),
+      ended: after.filter((p) => closedIds.includes(p.id)).map((p) => pairingView(p, names)),
+    });
+  },
+};
+
+const EndPartnerPairingInput = z.object({
+  pairingId: z.string().trim().min(1),
+  endDate: z.string().regex(DATE_PATTERN).describe('Last day they went out together (YYYY-MM-DD), inclusive.'),
+});
+
+const endPartnerPairing: ToolDef = {
+  name: 'end_partner_pairing',
+  title: 'End a gospel partner pairing',
+  description:
+    'End an open pairing on endDate, as Settings does. An already ended pairing is left alone. ' +
+    'Writes an mcp_audit_logs entry.',
+  inputSchema: EndPartnerPairingInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = EndPartnerPairingInput.parse(args);
+    const names = await userNames(ctx.backend);
+    let ended: Pairing | null = null;
+    await changePairings(ctx.backend, (current) => {
+      const found = current.find((p) => p.id === input.pairingId);
+      if (!found) throw new Error(`No pairing with id "${input.pairingId}".`);
+      if (found.endDate) throw new Error(`That pairing already ended on ${found.endDate}.`);
+      if (input.endDate < found.startDate) throw new Error(`endDate must be on or after ${found.startDate}.`);
+      ended = { ...found, endDate: input.endDate };
+      return current.map((p) => (p === found ? ended! : p));
+    });
+    const pairing = ended as unknown as Pairing;
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'end_partner_pairing',
+      action: 'update',
+      targetType: 'partner_pairing',
+      targetId: input.pairingId,
+      summary: `Ended ${pairing.members.map((uid) => names.get(uid) ?? uid).join(' & ')} on ${input.endDate}`,
+      changes: { endDate: input.endDate },
+    });
+    return json({ ok: true, pairing: pairingView(pairing, names) });
+  },
+};
+
+const RemovePartnerPairingInput = z.object({ pairingId: z.string().trim().min(1) });
+
+const removePartnerPairing: ToolDef = {
+  name: 'remove_partner_pairing',
+  title: 'Remove a mistaken gospel partner pairing',
+  description:
+    'Delete a pairing that was recorded by mistake, so it no longer counts for any day. To record that a real ' +
+    'pairing stopped, use end_partner_pairing instead. The removed record is kept in the mcp_audit_logs entry.',
+  inputSchema: RemovePartnerPairingInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = RemovePartnerPairingInput.parse(args);
+    const names = await userNames(ctx.backend);
+    let removed: Pairing | null = null;
+    await changePairings(ctx.backend, (current) => {
+      removed = current.find((p) => p.id === input.pairingId) ?? null;
+      if (!removed) throw new Error(`No pairing with id "${input.pairingId}".`);
+      return current.filter((p) => p !== removed);
+    });
+    const pairing = removed as unknown as Pairing;
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'remove_partner_pairing',
+      action: 'delete',
+      targetType: 'partner_pairing',
+      targetId: input.pairingId,
+      summary: `Removed ${pairing.members.map((uid) => names.get(uid) ?? uid).join(' & ')} (${pairing.startDate} to ${pairing.endDate ?? 'now'})`,
+      changes: { removed: pairing },
+    });
+    return json({ ok: true, removed: pairingView(pairing, names) });
+  },
+};
+
+const SetContactFoundersInput = z.object({
+  contactId: z.string().trim().min(1),
+  founders: z.array(z.string().trim().min(1)).min(1).max(10).describe('Teammate uids who added this person.'),
+});
+
+const setContactFounders: ToolDef = {
+  name: 'set_contact_founders',
+  title: 'Set who added a person',
+  description:
+    'Replace who added a person (their founders), e.g. to correct a pair after the pairings are fixed. Each uid must ' +
+    'be a teammate. visibleTo is recomputed from every tie. The old list is kept in the mcp_audit_logs entry.',
+  inputSchema: SetContactFoundersInput.shape,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = SetContactFoundersInput.parse(args);
+    const founders = [...new Set(input.founders)];
+    const names = await userNames(ctx.backend);
+    const unknown = founders.filter((uid) => !names.has(uid));
+    if (unknown.length) throw new Error(`No teammate with uid ${unknown.join(', ')}.`);
+    const path = `contacts/${input.contactId}`;
+    const result = await ctx.backend.runTransaction(async (tx) => {
+      const current = await tx.get(path);
+      if (!current) throw new Error(`No person with id "${input.contactId}".`);
+      const previous = asStringArray(current.data.founders);
+      const visibleTo = visibleToOf({ ...current.data, founders });
+      tx.update(path, { founders, visibleTo, updatedAt: new Date().toISOString() });
+      return { previous, visibleTo, name: asString(current.data.name) };
+    });
+    await appendAudit(ctx.backend, ctx, {
+      tool: 'set_contact_founders',
+      action: 'update',
+      targetType: 'contact',
+      targetId: input.contactId,
+      summary: `Set who added ${result.name || input.contactId} to ${founders.map((uid) => names.get(uid)).join(' & ')}`,
+      changes: { founders, previousFounders: result.previous },
+    });
+    return json({
+      ok: true,
+      contactId: input.contactId,
+      founders,
+      founderNames: founders.map((uid) => names.get(uid)),
+      previousFounders: result.previous,
+      visibleTo: result.visibleTo,
+    });
+  },
+};
+
 // ─── Registration ───────────────────────────────────────────────────────────
 
 export const TOOLS: readonly ToolDef[] = [
@@ -3276,6 +3573,11 @@ export const TOOLS: readonly ToolDef[] = [
   getSemesterReviewMeeting,
   createSemesterReviewMeeting,
   updateSemesterReviewMeeting,
+  listPartnerPairings,
+  pairPartners,
+  endPartnerPairing,
+  removePartnerPairing,
+  setContactFounders,
 ];
 
 export function createMcpServer(backend: FirestoreBackend, actor = DEFAULT_ACTOR): McpServer {
@@ -3291,7 +3593,9 @@ export function createMcpServer(backend: FirestoreBackend, actor = DEFAULT_ACTOR
         'prayers, directory stages, the Board\'s coordination docs and its legacy coordination notes. Every write is appended to ' +
         'mcp_audit_logs. Prefer list_contacts / list_tasks before creating anything, and confirm a ' +
         'person\'s id with get_contact before updating or deleting them. For report numbers from the ' +
-        'interaction log use interaction_stats. Combining duplicate people is done in the app.',
+        'interaction log use interaction_stats. Gospel partner pairings: list_partner_pairings, then ' +
+        'pair_partners / end_partner_pairing / remove_partner_pairing; who added a person: set_contact_founders. ' +
+        'Combining duplicate people is done in the app.',
     }
   );
 

@@ -1608,3 +1608,233 @@ describe('list_rhythms and update_rhythm', () => {
     expect((await audits(backend)).at(-1)?.data.tool).toBe('update_rhythm');
   });
 });
+
+describe('gospel partner pairings', () => {
+  async function seedTeam(backend: FirestoreBackend, pairings: unknown[] = [], extra: Record<string, unknown> = {}) {
+    await backend.runTransaction(async (tx) => {
+      for (const [id, name] of [
+        ['u-a', 'Ann'],
+        ['u-b', 'Ben'],
+        ['u-c', 'Cal'],
+        ['u-d', 'Dee'],
+      ]) {
+        tx.set(`users/${id}`, { displayName: name });
+      }
+      tx.set('settings/partners', { pairings, ...extra });
+    });
+  }
+
+  it('lists pairings with names and filters by day and member', async () => {
+    const backend = new MemoryBackend();
+    await seedTeam(backend, [
+      {
+        id: 'u-a+u-b@2026-08-01',
+        members: ['u-a', 'u-b'],
+        startDate: '2026-08-01',
+        endDate: '2026-09-30',
+      },
+      {
+        id: 'u-a+u-c@2026-10-01',
+        members: ['u-a', 'u-c'],
+        startDate: '2026-10-01',
+      },
+    ]);
+    const all = await call(backend, 'list_partner_pairings', {});
+    expect(all.body.total).toBe(2);
+    expect(all.body.pairings[1]).toMatchObject({
+      memberNames: ['Ann', 'Cal'],
+      endDate: null,
+    });
+    const onDay = await call(backend, 'list_partner_pairings', {
+      onDay: '2026-09-15',
+    });
+    expect(onDay.body.pairings.map((p: { id: string }) => p.id)).toEqual(['u-a+u-b@2026-08-01']);
+    const forCal = await call(backend, 'list_partner_pairings', {
+      memberId: 'u-c',
+    });
+    expect(forCal.body.total).toBe(1);
+  });
+
+  it('re-pairs like Settings: ends earlier open pairings the day before and keeps other fields', async () => {
+    const backend = new MemoryBackend();
+    await seedTeam(
+      backend,
+      [
+        {
+          id: 'u-a+u-b@2026-08-01',
+          members: ['u-a', 'u-b'],
+          startDate: '2026-08-01',
+        },
+        {
+          id: 'u-c+u-d@2026-08-01',
+          members: ['u-c', 'u-d'],
+          startDate: '2026-08-01',
+        },
+      ],
+      { byTermNote: 'kept' },
+    );
+    const result = await call(backend, 'pair_partners', {
+      members: ['u-c', 'u-a'],
+      startDate: '2026-10-01',
+    });
+    expect(result.body.pairing).toMatchObject({
+      id: 'u-a+u-c@2026-10-01',
+      memberNames: ['Cal', 'Ann'],
+    });
+    expect(result.body.ended.map((p: { id: string; endDate: string }) => [p.id, p.endDate])).toEqual([
+      ['u-a+u-b@2026-08-01', '2026-09-30'],
+      ['u-c+u-d@2026-08-01', '2026-09-30'],
+    ]);
+    const stored = await backend.getDoc('settings/partners');
+    expect(stored?.data.byTermNote).toBe('kept');
+    expect(stored?.data.pairings).toHaveLength(3);
+    const log = await audits(backend);
+    expect(log).toHaveLength(1);
+    expect(log[0].data).toMatchObject({
+      tool: 'pair_partners',
+      targetType: 'partner_pairing',
+    });
+  });
+
+  it('refuses an overlap it cannot close and unknown teammates', async () => {
+    const backend = new MemoryBackend();
+    await seedTeam(backend, [
+      {
+        id: 'u-a+u-b@2026-08-01',
+        members: ['u-a', 'u-b'],
+        startDate: '2026-08-01',
+        endDate: '2026-12-31',
+      },
+    ]);
+    await expect(
+      call(backend, 'pair_partners', {
+        members: ['u-a', 'u-c'],
+        startDate: '2026-10-01',
+      }),
+    ).rejects.toThrow(/overlaps Ann & Ben/);
+    await expect(
+      call(backend, 'pair_partners', {
+        members: ['u-a', 'u-x'],
+        startDate: '2027-01-01',
+      }),
+    ).rejects.toThrow(/No teammate/);
+    await expect(
+      call(backend, 'pair_partners', {
+        members: ['u-c', 'u-d'],
+        startDate: '2027-01-02',
+        endDate: '2027-01-01',
+      }),
+    ).rejects.toThrow(/on or after/);
+    expect(await audits(backend)).toHaveLength(0);
+  });
+
+  it('ends an open pairing and removes a mistaken one with an audit record', async () => {
+    const backend = new MemoryBackend();
+    await seedTeam(backend, [
+      {
+        id: 'u-a+u-b@2026-08-01',
+        members: ['u-a', 'u-b'],
+        startDate: '2026-08-01',
+      },
+      {
+        id: 'u-c+u-d@2026-08-01',
+        members: ['u-c', 'u-d'],
+        startDate: '2026-08-01',
+      },
+    ]);
+    await expect(
+      call(backend, 'end_partner_pairing', {
+        pairingId: 'u-a+u-b@2026-08-01',
+        endDate: '2026-07-01',
+      }),
+    ).rejects.toThrow(/on or after/);
+    const ended = await call(backend, 'end_partner_pairing', {
+      pairingId: 'u-a+u-b@2026-08-01',
+      endDate: '2026-12-01',
+    });
+    expect(ended.body.pairing.endDate).toBe('2026-12-01');
+    await expect(
+      call(backend, 'end_partner_pairing', {
+        pairingId: 'u-a+u-b@2026-08-01',
+        endDate: '2026-12-02',
+      }),
+    ).rejects.toThrow(/already ended/);
+
+    const removed = await call(backend, 'remove_partner_pairing', {
+      pairingId: 'u-c+u-d@2026-08-01',
+    });
+    expect(removed.body.removed.memberNames).toEqual(['Cal', 'Dee']);
+    const stored = await backend.getDoc('settings/partners');
+    expect((stored?.data.pairings as unknown[]).length).toBe(1);
+    const log = (await audits(backend)).map((entry) => entry.data);
+    expect(log.find((entry) => entry.tool === 'remove_partner_pairing')?.changes).toMatchObject({
+      removed: { id: 'u-c+u-d@2026-08-01' },
+    });
+  });
+
+  it('refuses to write over the old per-term form', async () => {
+    const backend = new MemoryBackend();
+    await backend.runTransaction(async (tx) => {
+      tx.set('users/u-a', { displayName: 'Ann' });
+      tx.set('users/u-b', { displayName: 'Ben' });
+      tx.set('settings/partners', {
+        byTerm: { 'fall-2026': [['u-a', 'u-b']] },
+      });
+    });
+    const list = await call(backend, 'list_partner_pairings', {});
+    expect(list.body.legacyByTerm).toBeDefined();
+    await expect(
+      call(backend, 'pair_partners', {
+        members: ['u-a', 'u-b'],
+        startDate: '2026-10-01',
+      }),
+    ).rejects.toThrow(/old per-term form/);
+  });
+});
+
+describe('who added a person', () => {
+  it('sets founders, recomputes visibleTo and logs the old list', async () => {
+    const backend = new MemoryBackend();
+    await backend.runTransaction(async (tx) => {
+      tx.set('users/u-a', { displayName: 'Ann' });
+      tx.set('users/u-b', { displayName: 'Ben' });
+      tx.set('contacts/c-1', {
+        name: 'Pat',
+        createdBy: 'u-a',
+        founders: ['u-a'],
+        carers: [],
+        visibleTo: ['u-a'],
+      });
+    });
+    const result = await call(backend, 'set_contact_founders', {
+      contactId: 'c-1',
+      founders: ['u-a', 'u-b'],
+    });
+    expect(result.body).toMatchObject({
+      founders: ['u-a', 'u-b'],
+      founderNames: ['Ann', 'Ben'],
+      previousFounders: ['u-a'],
+    });
+    const stored = await backend.getDoc('contacts/c-1');
+    expect(stored?.data.founders).toEqual(['u-a', 'u-b']);
+    expect([...(stored?.data.visibleTo as string[])].sort()).toEqual(['u-a', 'u-b']);
+    const log = await audits(backend);
+    expect(log[0].data).toMatchObject({
+      tool: 'set_contact_founders',
+      targetId: 'c-1',
+    });
+
+    await expect(
+      call(backend, 'set_contact_founders', {
+        contactId: 'c-1',
+        founders: ['u-x'],
+      }),
+    ).rejects.toThrow(/No teammate/);
+    await expect(
+      call(backend, 'set_contact_founders', {
+        contactId: 'nope',
+        founders: ['u-a'],
+      }),
+    ).rejects.toThrow(/No person/);
+  });
+});
