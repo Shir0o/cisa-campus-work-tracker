@@ -199,6 +199,13 @@ a local version source it would try to edit the app config on disk, which fights
 the tag and would let two machines mint the same build number - and it is not
 supported with a dynamic config at all.
 
+## In-app "What's new"
+
+For a user-facing mobile release, add an entry for the new version to
+`apps/mobile/src/lib/releaseNotes.ts` (key = the version release-please will
+set, strings under `mobile.whatsNew` in `apps/mobile/src/locales/en.json`).
+Users see it once after updating; versions with no entry show nothing.
+
 ## Store release notes
 
 Notes are compiled from `content/whats-new/`, the single authored source per

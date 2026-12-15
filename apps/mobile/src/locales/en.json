@@ -1306,6 +1306,20 @@
       "sig_mention_mine": "Mention open {days} days",
       "sig_mention_theirs": "{asker}'s mention open {days} days",
       "cleared_mention": "Cleared · the mention closed"
+    },
+    "whatsNew": {
+      "heading": "What’s new",
+      "got_it": "Got it",
+      "v1_19_0": {
+        "title": "Widgets for your Home and Lock Screen",
+        "quick_add": "Quick add from the Lock Screen and Control Center (iPhone), so a name is saved before you forget it.",
+        "on_you": "“On you” shows how many things are waiting on you.",
+        "around_team": "“Around the team” shows how many people are left to work through (Full-timers).",
+        "not_reached": "“Not reached yet” counts who you haven’t reached.",
+        "today": "“Today” shows your day goal and your to-dos. Mark them done right from the widget.",
+        "prayer": "A daily prayer widget keeps one thing on your heart.",
+        "how_to_add": "To add one, long-press your Home Screen, tap + and pick Widgets."
+      }
     }
   }
 }
