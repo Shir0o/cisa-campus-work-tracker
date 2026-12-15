@@ -54,7 +54,7 @@ JSON string under the key `widgetSnapshot`: on iOS in
   "isFullTimer": false,
   "labels": { "quickAdd", "onYou", "around", "notReached", "today",
               "dayGoal", "noTodos", "prayer", "noPrayer", "signedOut",
-              "forFullTimers" }, // localized
+              "forFullTimers", "markDone" }, // localized; readers treat markDone as optional
   "onYou": { "count": 3 },
   "around": { "count": 5 } | null,      // Full-timers only
   "notReached": { "count": 2 },
@@ -79,6 +79,31 @@ other Full-timers-only widgets show `labels.forFullTimers` to a non-Full-timer.
 To change a field: change `widgetSnapshot.ts` and its test, then both
 `SnapshotStore` readers. For a change that breaks older readers, bump `v` in
 all three.
+
+## How a widget acts
+
+A widget never writes data. It has no Firebase sign-in, and no token goes into
+the App Group or shared preferences. Every tap opens a deep link and the app
+does the work, as the signed-in user, through its normal data layer.
+
+- **Open a screen**: `WidgetLinks.url("path")` (iOS) or
+  `WidgetLinks.open(context, "path")` (Android). An empty path opens My Day.
+- **Mark a to-do done** (Today widget, one button per row):
+  `<scheme>://todo-done?id=<todoId>`, with the id percent-encoded. On iOS the
+  button is a plain `Link`, not `Button(intent:)`: an App Intent can only open a
+  URL through `OpenURLIntent`, which needs iOS 18, and a `Link` works on every
+  iOS the app supports. On Android each button has its own `PendingIntent`
+  (request codes 4..6; the rows use 1..3).
+  The app's side is `app/todo-done.tsx`, which queues the id if an approved user
+  is signed in and lands on My Day. `WidgetTodoDoneHandler` then finds the
+  to-do in the home's own tasks subscription (no new query) and checks it with
+  `decideTodoDone` (`src/lib/widgetTodoDone.ts`). That uses My Day's rule:
+  assigned to the reader, still open, and not while impersonating. If the
+  check passes it calls `setTodoDone`, the same write My Day makes, and shows a
+  snackbar with Undo. Otherwise it shows a short message and writes nothing.
+  The same link arriving twice within 5 s (cold start plus URL event) is
+  handled once. The home's subscription then republishes, and the next
+  snapshot drops the row. The widget keeps showing the row until then.
 
 ## Privacy
 

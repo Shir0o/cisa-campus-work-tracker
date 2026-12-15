@@ -3,6 +3,7 @@ package __PACKAGE__
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
 import java.time.LocalDate
@@ -32,6 +33,8 @@ class TodayWidgetProvider : AppWidgetProvider() {
     val snapshot = SnapshotStore.load(context)
     val signedIn = snapshot?.optBoolean("signedIn", false) == true
     val labels = snapshot?.optJSONObject("labels")
+    val markDone = labels?.optString("markDone")?.takeIf { it.isNotEmpty() }
+      ?: context.getString(R.string.today_widget_mark_done)
     // My Day is the app's home tab. There is no per-to-do screen yet, so a row
     // opens the same place; each row has its own PendingIntent to point later.
     views.setOnClickPendingIntent(R.id.today_widget_root, WidgetLinks.open(context, ""))
@@ -74,6 +77,13 @@ class TodayWidgetProvider : AppWidgetProvider() {
       views.setViewVisibility(row.due, if (due == null) View.GONE else View.VISIBLE)
       views.setTextViewText(row.due, due ?: "")
       views.setOnClickPendingIntent(row.root, WidgetLinks.open(context, "", REQUEST_CODE_BASE + index))
+      // "Mark done" opens the app, which checks the to-do is the reader's and
+      // completes it (app/todo-done.tsx); the widget itself never writes.
+      views.setContentDescription(row.done, markDone)
+      views.setOnClickPendingIntent(
+        row.done,
+        WidgetLinks.open(context, "todo-done?id=${Uri.encode(todo.optString("id"))}", DONE_REQUEST_CODE_BASE + index),
+      )
     }
     return views
   }
@@ -93,15 +103,17 @@ class TodayWidgetProvider : AppWidgetProvider() {
     return date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
   }
 
-  private class Row(val root: Int, val title: Int, val due: Int)
+  private class Row(val root: Int, val title: Int, val due: Int, val done: Int)
 
   companion object {
     /** Request codes 1..3: one PendingIntent per row, so none replaces another. */
     private const val REQUEST_CODE_BASE = 1
+    /** Request codes 4..6: each row's "Mark done", apart from the rows' own. */
+    private const val DONE_REQUEST_CODE_BASE = 4
     private val ROWS = listOf(
-      Row(R.id.today_widget_row_1, R.id.today_widget_row_1_title, R.id.today_widget_row_1_due),
-      Row(R.id.today_widget_row_2, R.id.today_widget_row_2_title, R.id.today_widget_row_2_due),
-      Row(R.id.today_widget_row_3, R.id.today_widget_row_3_title, R.id.today_widget_row_3_due),
+      Row(R.id.today_widget_row_1, R.id.today_widget_row_1_title, R.id.today_widget_row_1_due, R.id.today_widget_row_1_done),
+      Row(R.id.today_widget_row_2, R.id.today_widget_row_2_title, R.id.today_widget_row_2_due, R.id.today_widget_row_2_done),
+      Row(R.id.today_widget_row_3, R.id.today_widget_row_3_title, R.id.today_widget_row_3_due, R.id.today_widget_row_3_done),
     )
   }
 }

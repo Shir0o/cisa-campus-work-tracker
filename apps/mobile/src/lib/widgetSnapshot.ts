@@ -48,6 +48,8 @@ export interface WidgetLabels {
   signedOut: string;
   /** Shown by the Full-timers-only widgets to everyone else. */
   forFullTimers: string;
+  /** The Today widget's per-row button (its accessibility label). */
+  markDone: string;
 }
 
 export interface WidgetTodo {
@@ -117,6 +119,7 @@ function labelsFor(t: TranslateFunction): WidgetLabels {
     noPrayer: t('mobile.widgets.no_prayer'),
     signedOut: t('mobile.widgets.signed_out'),
     forFullTimers: t('mobile.widgets.for_full_timers'),
+    markDone: t('mobile.widgets.mark_done'),
   };
 }
 

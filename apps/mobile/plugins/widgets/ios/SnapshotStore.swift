@@ -17,6 +17,8 @@ struct WidgetSnapshot: Decodable {
     let noPrayer: String
     let signedOut: String
     let forFullTimers: String
+    /// Optional so a snapshot written before it existed still decodes.
+    let markDone: String?
   }
 
   struct Count: Decodable {

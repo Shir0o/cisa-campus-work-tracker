@@ -91,6 +91,7 @@ describe('buildWidgetSnapshot', () => {
       noPrayer: 'No prayer to show yet',
       signedOut: 'Sign in to see this',
       forFullTimers: 'For Full-timers',
+      markDone: 'Mark done',
     });
     for (const value of Object.values(labels)) expect(value).not.toMatch(/^mobile\./);
   });

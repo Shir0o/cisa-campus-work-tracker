@@ -603,6 +603,13 @@ describe('widgets plugin', () => {
     expect(today).toContain('.supportedFamilies([.systemMedium])');
     expect(today).toContain('Link(destination: todoURL(todo))');
     expect(today).toContain('.widgetURL(myDayURL())');
+    // Each row's "Mark done" only opens the app's todo-done link; the widget
+    // holds no credentials and writes nothing itself.
+    expect(today).toContain('Link(destination: markDoneURL(todo))');
+    expect(today).toContain('WidgetLinks.url("todo-done?id=\\(id)")');
+    expect(today).toContain('.accessibilityLabel(Text(snapshot.labels.markDone ?? "Mark done"))');
+    expect(today).not.toMatch(/AppIntent|UserDefaults/);
+    expect(read(extensionDir, 'SnapshotStore.swift')).toContain('let markDone: String?');
     expect(today).toContain('snapshot.labels.noTodos');
     expect(today).not.toMatch(/accessory/);
 
@@ -629,6 +636,18 @@ describe('widgets plugin', () => {
     expect(today).toContain('R.layout.today_widget');
     // One PendingIntent per row, told apart by request code.
     expect(today).toContain('WidgetLinks.open(context, "", REQUEST_CODE_BASE + index)');
+    // Each row's "Mark done" opens the app's todo-done link on its own request
+    // codes, after the rows' 1..3.
+    expect(today).toContain(
+      'WidgetLinks.open(context, "todo-done?id=${Uri.encode(todo.optString("id"))}", DONE_REQUEST_CODE_BASE + index)',
+    );
+    expect(today).toContain('private const val DONE_REQUEST_CODE_BASE = 4');
+    expect(today).toContain('views.setContentDescription(row.done, markDone)');
+    const todayLayout = read(dir, 'app/src/main/res/layout/today_widget.xml');
+    for (const n of [1, 2, 3]) {
+      expect(todayLayout).toContain(`android:id="@+id/today_widget_row_${n}_done"`);
+    }
+    expect(todayLayout).toContain('android:src="@drawable/today_widget_done"');
     expect(read(dir, `${packageDir}/WidgetShared.kt`)).toContain('requestCode: Int = 0');
 
     const prayer = read(dir, `${packageDir}/PrayerWidgetProvider.kt`);
@@ -646,6 +665,7 @@ describe('widgets plugin', () => {
       'layout/today_widget.xml',
       'layout/prayer_widget.xml',
       'drawable/widget_accent_background.xml',
+      'drawable/today_widget_done.xml',
       'values/today_widget_strings.xml',
       'values/prayer_widget_strings.xml',
     ]) {

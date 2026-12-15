@@ -9,6 +9,19 @@ import WidgetKit
 private func myDayURL() -> URL { WidgetLinks.url("") }
 private func todoURL(_ todo: WidgetSnapshot.Todo) -> URL { myDayURL() }
 
+/// The row's "Mark done": `todo-done?id=<id>` opens the app, which checks the
+/// to-do is the reader's and completes it (app/todo-done.tsx). The widget holds
+/// no credentials, so it never writes anything itself. A plain `Link` rather
+/// than `Button(intent:)`: opening a URL from an intent needs OpenURLIntent
+/// (iOS 18), and a Link works the same on every iOS the app supports.
+private func markDoneURL(_ todo: WidgetSnapshot.Todo) -> URL {
+  // ASCII only: anything else is percent-encoded, so the URL always parses.
+  let unreserved = CharacterSet(
+    charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
+  let id = todo.id.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+  return WidgetLinks.url("todo-done?id=\(id)")
+}
+
 /// The stored due date (ISO 8601, with or without time) as a short date.
 private func dueText(_ iso: String?) -> String? {
   guard let iso else { return nil }
@@ -71,8 +84,8 @@ struct TodayWidgetView: View {
           .opacity(0.85)
       } else {
         ForEach(snapshot.today.todos.prefix(3)) { todo in
-          Link(destination: todoURL(todo)) {
-            HStack(spacing: 8) {
+          HStack(spacing: 8) {
+            Link(destination: todoURL(todo)) {
               VStack(alignment: .leading, spacing: 1) {
                 Text(todo.title)
                   .font(.system(size: 13, weight: .semibold))
@@ -83,10 +96,13 @@ struct TodayWidgetView: View {
                     .opacity(0.8)
                 }
               }
-              Spacer(minLength: 0)
-              // Trailing slot: the "Mark done" button goes here.
+              .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Link(destination: markDoneURL(todo)) {
+              Image(systemName: "checkmark.circle")
+                .font(.system(size: 20, weight: .medium))
+            }
+            .accessibilityLabel(Text(snapshot.labels.markDone ?? "Mark done"))
           }
         }
       }

@@ -26,6 +26,7 @@ import { AccessGate } from '../src/components/auth/AccessGate';
 import { initSentry, wrapRootLayout } from '../src/lib/sentry';
 import { MobileNotificationPermissionBanner } from '../src/components/notifications/MobileNotificationPermissionBanner';
 import { WhatsNewSheet } from '../src/components/whatsNew/WhatsNewSheet';
+import { WidgetTodoDoneHandler } from '../src/components/widgets/WidgetTodoDoneHandler';
 
 // Fire error reporting up before anything else can throw (no-op without a DSN).
 initSentry();
@@ -115,6 +116,9 @@ function RootNavigator() {
                 the action routes into the stack. A signed-out cold start still
                 lands on login (the Redirect below). */}
             {user && role && isApproved && <QuickActionRouter />}
+            {/* The Today widget's "Mark done" (app/todo-done.tsx): completes
+                the to-do and confirms it, for a signed-in teammate only. */}
+            {user && role && isApproved && <WidgetTodoDoneHandler />}
             {/* One-time release notes after an update; signed-in, approved only. */}
             {user && role && isApproved && <WhatsNewSheet />}
           </ImpersonateLayer>
