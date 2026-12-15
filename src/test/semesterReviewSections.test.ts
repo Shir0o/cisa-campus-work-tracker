@@ -1344,7 +1344,7 @@ describe('the Trainees section: pairs by step, To ask and weekly checks (#2145)'
   const render = (i: Insight) =>
     Object.entries(i.values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), t(i.key));
 
-  it('gives each pair the people it founded this term, by step, from the founding set', () => {
+  it('gives each pair the people either partner added this term, by step, from the founding set', () => {
     const facts = buildSectionFacts(
       input({
         stages: STAGES,
@@ -1353,8 +1353,10 @@ describe('the Trainees section: pairs by step, To ask and weekly checks (#2145)'
         contacts: [
           founded('f1', 'Fay Young', 'First Contact', '2026-09-02'),
           founded('f2', 'Gus Hall', 'Regular', '2026-09-03'),
-          // Founded by Rowan alone: not this pair's row.
+          // Added by Rowan alone: still this pair's person.
           founded('f3', 'Abe Stone', 'First Contact', '2026-09-04', ['u-tr1']),
+          // Added by someone outside the pair: not this pair's person.
+          founded('f4', 'Cy Lane', 'First Contact', '2026-09-04', ['u-other']),
         ],
         interactions: [touch('f2', '2026-09-06', 'u-tr1')],
       }),
@@ -1363,9 +1365,9 @@ describe('the Trainees section: pairs by step, To ask and weekly checks (#2145)'
     const row = facts.traineePairs[0];
     expect(row.memberIds).toEqual(['u-tr1', 'u-tr2']);
     expect(row.names).toEqual(['Rowan', 'Quinn']);
-    expect(row.founded).toBe(2);
+    expect(row.founded).toBe(3);
     expect(row.stages.map((cell) => [cell.label, cell.people.map((p) => p.name)])).toEqual([
-      ['First Contact', ['Fay Young']],
+      ['First Contact', ['Abe Stone', 'Fay Young']],
       ['Second Contact', []],
       ['Regular', ['Gus Hall']],
     ]);
