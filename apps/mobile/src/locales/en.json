@@ -1230,7 +1230,9 @@
       "day_goal": "New today",
       "no_todos": "Nothing due",
       "prayer": "Prayer",
-      "signed_out": "Sign in to see this"
+      "no_prayer": "No prayer to show yet",
+      "signed_out": "Sign in to see this",
+      "for_full_timers": "For Full-timers"
     },
     "toAsk": {
       "title": "To ask",

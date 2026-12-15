@@ -28,7 +28,20 @@ struct QuickAddWidgetProvider: TimelineProvider {
 }
 
 struct QuickAddWidgetView: View {
+  @Environment(\.widgetFamily) private var family
+
   var body: some View {
+    Group {
+      if #available(iOSApplicationExtension 16.0, *), family != .systemSmall {
+        QuickAddAccessoryView(family: family)
+      } else {
+        small
+      }
+    }
+    .widgetBackground(family == .systemSmall ? .cisaAccent : .clear)
+  }
+
+  private var small: some View {
     VStack(spacing: 6) {
       Image(systemName: "plus.circle.fill")
         .font(.system(size: 22, weight: .semibold))
@@ -43,15 +56,44 @@ struct QuickAddWidgetView: View {
   }
 }
 
+/// The Lock Screen families: the same button, no data (nothing to leak).
+@available(iOSApplicationExtension 16.0, *)
+struct QuickAddAccessoryView: View {
+  let family: WidgetFamily
+
+  var body: some View {
+    switch family {
+    case .accessoryCircular:
+      ZStack {
+        AccessoryWidgetBackground()
+        Image(systemName: "plus")
+          .font(.system(size: 22, weight: .semibold))
+      }
+    case .accessoryRectangular:
+      Label("Quick add", systemImage: "plus.circle.fill")
+        .font(.headline)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    default:
+      Label("Quick add", systemImage: "plus.circle.fill")
+    }
+  }
+}
+
 struct QuickAddWidget: Widget {
+  static var families: [WidgetFamily] {
+    if #available(iOSApplicationExtension 16.0, *) {
+      return [.systemSmall, .accessoryCircular, .accessoryRectangular, .accessoryInline]
+    }
+    return [.systemSmall]
+  }
+
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "QuickAddWidget", provider: QuickAddWidgetProvider()) { _ in
       QuickAddWidgetView()
         .widgetURL(quickAddURL)
-        .widgetBackground(.cisaAccent)
     }
     .configurationDisplayName("Quick add")
     .description("Open Quick add.")
-    .supportedFamilies([.systemSmall])
+    .supportedFamilies(Self.families)
   }
 }

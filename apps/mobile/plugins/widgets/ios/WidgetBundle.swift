@@ -7,5 +7,13 @@ import WidgetKit
 struct CisaWidgets: WidgetBundle {
   var body: some Widget {
     QuickAddWidget()
+    OnYouWidget()
+    AroundWidget()
+    NotReachedWidget()
+    if #available(iOS 18.0, *) {
+      QuickAddControl()
+    }
+    TodayWidget()
+    PrayerWidget()
   }
 }

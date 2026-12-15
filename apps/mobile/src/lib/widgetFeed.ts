@@ -15,8 +15,8 @@ export interface WidgetFeed {
   events: Event[];
   tasks: Task[];
   /** Full-timers' Around the team inputs; null for a Trainee. `reviewed` (the
-   *  Reviewed stamps in `inboxState/{uid}`) is not read on mobile yet, and the
-   *  count stays null until it is. */
+   *  Reviewed stamps in `inboxState/{uid}`) is null until that doc arrives, and
+   *  the Around count stays null until then. */
   around: {
     threads: ThreadMessageWithContact[];
     personalContactIds: string[] | null;

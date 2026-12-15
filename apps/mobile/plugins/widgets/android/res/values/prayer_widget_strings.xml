@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="prayer_widget_label">Prayer</string>
+  <string name="prayer_widget_description">One of your prayers, a new one each day.</string>
+</resources>

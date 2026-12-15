@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="on_you_widget_label">On you</string>
+  <string name="on_you_widget_description">How many things are waiting on you.</string>
+  <string name="around_widget_label">Around the team</string>
+  <string name="around_widget_description">How many people are left to work through. Full-timers only.</string>
+  <string name="not_reached_widget_label">Not reached yet</string>
+  <string name="not_reached_widget_description">How many people you have not reached yet.</string>
+</resources>

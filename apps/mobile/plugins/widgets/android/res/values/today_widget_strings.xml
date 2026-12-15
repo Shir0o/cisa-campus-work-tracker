@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="today_widget_label">Today</string>
+  <string name="today_widget_description">Your day goal and to-dos due soon.</string>
+</resources>

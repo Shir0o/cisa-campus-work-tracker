@@ -52,6 +52,11 @@ const IOS_ENTITLEMENTS_FILE = `${IOS_WIDGET_NAME}.entitlements`;
  */
 const ANDROID_WIDGETS = [
   { provider: 'QuickAddWidgetProvider', info: 'quick_add_widget_info', label: 'quick_add_widget_label' },
+  { provider: 'OnYouWidgetProvider', info: 'on_you_widget_info', label: 'on_you_widget_label' },
+  { provider: 'AroundWidgetProvider', info: 'around_widget_info', label: 'around_widget_label' },
+  { provider: 'NotReachedWidgetProvider', info: 'not_reached_widget_info', label: 'not_reached_widget_label' },
+  { provider: 'TodayWidgetProvider', info: 'today_widget_info', label: 'today_widget_label' },
+  { provider: 'PrayerWidgetProvider', info: 'prayer_widget_info', label: 'prayer_widget_label' },
 ];
 
 /** The app's first configured URL scheme, which the widgets deep-link through. */

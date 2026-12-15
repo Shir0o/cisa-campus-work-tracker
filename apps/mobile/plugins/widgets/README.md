@@ -53,7 +53,8 @@ JSON string under the key `widgetSnapshot`: on iOS in
   "signedIn": true,
   "isFullTimer": false,
   "labels": { "quickAdd", "onYou", "around", "notReached", "today",
-              "dayGoal", "noTodos", "prayer", "signedOut" }, // localized
+              "dayGoal", "noTodos", "prayer", "noPrayer", "signedOut",
+              "forFullTimers" }, // localized
   "onYou": { "count": 3 },
   "around": { "count": 5 } | null,      // Full-timers only
   "notReached": { "count": 2 },
@@ -70,9 +71,9 @@ uses for it. The snapshot is built from data the role home already subscribes
 to (`src/lib/widgetFeed.ts`). Do not add Firestore queries for a widget. A new
 query needs its contract in `src/test/queryContract.test.ts`.
 
-`around` stays `null` for now: its Reviewed stamps (`inboxState/{uid}`) are not
-read on mobile yet. Adding that read, with its query contract, and setting
-`reviewed` in `useFtHomeData`'s feed is part of the Around widget.
+`around` is `null` until the Full-timer's Reviewed stamps (`inboxState/{uid}`,
+read by `useFtHomeData`) have arrived, and always for a Trainee. The Around and
+other Full-timers-only widgets show `labels.forFullTimers` to a non-Full-timer.
 
 To change a field: change `widgetSnapshot.ts` and its test, then both
 `SnapshotStore` readers. For a change that breaks older readers, bump `v` in

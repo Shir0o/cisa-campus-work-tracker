@@ -14,7 +14,9 @@ struct WidgetSnapshot: Decodable {
     let dayGoal: String
     let noTodos: String
     let prayer: String
+    let noPrayer: String
     let signedOut: String
+    let forFullTimers: String
   }
 
   struct Count: Decodable {

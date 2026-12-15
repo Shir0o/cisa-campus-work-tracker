@@ -89,6 +89,7 @@ import { activitiesPageQuery, countActivities } from '../../packages/core/src/da
 import { saveSeasonSettings } from '../../packages/core/src/data/seasons';
 import { markGotIt, postAnnouncement, subscribeAnnouncements } from '../../packages/core/src/data/announcements';
 import type { Announcement } from '../../packages/core/src/announcements';
+import { subscribeReviewedStackIds } from '../../packages/core/src/data/inboxState';
 import { setTeamPrayer } from '../../packages/core/src/data/prayers';
 import { submitSignUp } from '../../packages/core/src/data/signup';
 import { buildQueue } from '../../packages/core/src/queue';
@@ -264,6 +265,11 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
       // The Full-timer's private To ask notepad (#1649).
       await seedDoc(db, 'toAskNotes/admin1', {
         lines: [{ id: 'n1', text: 'Ask Jae about Sam', group: 'jae', createdAt: ISO }],
+      });
+
+      // The Full-timer's Reviewed stamps, read by the mobile Around widget.
+      await seedDoc(db, 'inboxState/admin1', {
+        completed: { 'att:contact:c-reviewed': new Date().toISOString() },
       });
 
       // An announcement a Full-timer posted for the whole team (§20).
@@ -559,6 +565,25 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     );
     expect(trainee.ok).toBe(false);
     await expect(saveToAskNotepad(dbFor(TRAINEE), ADMIN, { lines: [] })).rejects.toBeTruthy();
+  });
+
+  // The mobile Around the team widget reads the Full-timer's own Reviewed
+  // stamps (`inboxState/{uid}`) with this builder; rules: owner only.
+  it('inboxState — a Full-timer reads their own Reviewed stamps', async () => {
+    const res = await awaitSnapshot<Set<string>>((cb, onError) =>
+      subscribeReviewedStackIds(dbFor(ADMIN), ADMIN, cb, onError),
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect([...res.value]).toEqual(['att:contact:c-reviewed']);
+  });
+
+  it('inboxState — another Full-timer, a Trainee and an unapproved user are denied (negative)', async () => {
+    for (const uid of [ADMIN_FRESH, TRAINEE, PENDING]) {
+      const res = await awaitSnapshot<Set<string>>((cb, onError) =>
+        subscribeReviewedStackIds(dbFor(uid), ADMIN, cb, onError),
+      );
+      expect(res.ok, uid).toBe(false);
+    }
   });
 
   // Row 22b: a merge write never removes a nested key, so Undo Asked and the

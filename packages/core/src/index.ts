@@ -58,6 +58,7 @@ export * from './data/interactions';
 export * from './data/comments';
 export * from './data/contactActivity';
 export * from './data/goal';
+export * from './data/inboxState';
 export * from './data/standardTags';
 export * from './todoNotifications';
 export * from './bibleStudy';

@@ -13,8 +13,9 @@ object WidgetLinks {
   /** `<scheme>://<path>`, e.g. `url("quick-add")` opens app/quick-add.tsx. */
   fun url(path: String): String = "$SCHEME://$path"
 
-  /** A tap that opens `path` in the app. */
-  fun open(context: Context, path: String): PendingIntent {
+  /** A tap that opens `path` in the app. Taps that share a `path` but must
+   *  stay separate (one per list row) need distinct `requestCode`s. */
+  fun open(context: Context, path: String, requestCode: Int = 0): PendingIntent {
     val intent = Intent(context, MainActivity::class.java).apply {
       action = Intent.ACTION_VIEW
       data = Uri.parse(url(path))
@@ -22,7 +23,7 @@ object WidgetLinks {
     }
     return PendingIntent.getActivity(
       context,
-      0,
+      requestCode,
       intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )

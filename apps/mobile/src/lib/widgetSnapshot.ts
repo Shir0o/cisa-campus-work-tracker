@@ -44,7 +44,10 @@ export interface WidgetLabels {
   dayGoal: string;
   noTodos: string;
   prayer: string;
+  noPrayer: string;
   signedOut: string;
+  /** Shown by the Full-timers-only widgets to everyone else. */
+  forFullTimers: string;
 }
 
 export interface WidgetTodo {
@@ -105,7 +108,9 @@ function labelsFor(t: TranslateFunction): WidgetLabels {
     dayGoal: t('mobile.widgets.day_goal'),
     noTodos: t('mobile.widgets.no_todos'),
     prayer: t('mobile.widgets.prayer'),
+    noPrayer: t('mobile.widgets.no_prayer'),
     signedOut: t('mobile.widgets.signed_out'),
+    forFullTimers: t('mobile.widgets.for_full_timers'),
   };
 }
 

@@ -37,3 +37,39 @@ extension View {
     modifier(WidgetBackground(color: color))
   }
 }
+
+/// The next local midnight after `date`: when day-based content (today's
+/// to-dos, the prayer of the day) rolls over.
+func nextLocalMidnight(after date: Date = Date()) -> Date {
+  Calendar.current.nextDate(
+    after: date,
+    matching: DateComponents(hour: 0, minute: 0, second: 0),
+    matchingPolicy: .nextTime
+  ) ?? date.addingTimeInterval(86_400)
+}
+
+/// What a snapshot-driven widget draws: the snapshot as it was when the entry
+/// was made (nil = the app has not written one yet).
+struct SnapshotEntry: TimelineEntry {
+  let date: Date
+  let snapshot: WidgetSnapshot?
+}
+
+/// One entry now, re-read at the next local midnight. The app reloads every
+/// timeline whenever it writes a snapshot (modules/widget-bridge), so the
+/// midnight refresh is only for the day rolling over with the app closed.
+struct SnapshotTimelineProvider: TimelineProvider {
+  func placeholder(in context: Context) -> SnapshotEntry {
+    SnapshotEntry(date: Date(), snapshot: nil)
+  }
+
+  func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
+    completion(SnapshotEntry(date: Date(), snapshot: SnapshotStore.load()))
+  }
+
+  func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
+    let now = Date()
+    let entry = SnapshotEntry(date: now, snapshot: SnapshotStore.load())
+    completion(Timeline(entries: [entry], policy: .after(nextLocalMidnight(after: now))))
+  }
+}

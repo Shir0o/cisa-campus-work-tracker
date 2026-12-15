@@ -387,7 +387,13 @@ describe('widgets plugin', () => {
 
     const swiftFiles = iosWidgetSources();
     expect(swiftFiles).toEqual(
-      expect.arrayContaining(['QuickAddWidget.swift', 'SnapshotStore.swift', 'WidgetBundle.swift']),
+      expect.arrayContaining([
+        'QuickAddWidget.swift',
+        'TodayWidget.swift',
+        'PrayerWidget.swift',
+        'SnapshotStore.swift',
+        'WidgetBundle.swift',
+      ]),
     );
     expect(compiled).toEqual(swiftFiles);
     // None of them leak into the app target.
@@ -566,7 +572,7 @@ describe('widgets plugin', () => {
     expect(quickAdd).toContain('.widgetURL(quickAddURL)');
     expect(quickAdd).toContain('WidgetLinks.url("quick-add")');
     expect(quickAdd).toContain('Text("Quick add")');
-    expect(quickAdd).toContain('.supportedFamilies([.systemSmall])');
+    expect(quickAdd).toContain('.supportedFamilies(Self.families)');
     expect(swift['WidgetShared.swift']).toContain('static let scheme = "cisacampus"');
     expect(swift['WidgetShared.swift']).toContain('containerBackground');
 
@@ -577,6 +583,193 @@ describe('widgets plugin', () => {
     const entitlements = read(extensionDir, 'QuickAddWidget.entitlements');
     expect(entitlements).toContain('com.apple.security.application-groups');
     expect(entitlements).toContain(`<string>${APP_GROUP}</string>`);
+  });
+
+  it('writes the Today and Prayer widgets for iOS: Home Screen families only, with their links', async () => {
+    const dir = tempDir();
+    const iosRoot = path.join(dir, 'ios');
+    fs.mkdirSync(iosRoot);
+
+    const config = plugin(baseConfig());
+    await config.mods.ios.dangerous({ ...config, modRequest: modRequest(iosRoot, 'ios') });
+    const extensionDir = path.join(iosRoot, IOS_WIDGET_NAME);
+
+    const bundle = read(extensionDir, 'WidgetBundle.swift');
+    expect(bundle).toContain('TodayWidget()');
+    expect(bundle).toContain('PrayerWidget()');
+
+    const today = read(extensionDir, 'TodayWidget.swift');
+    expect(today).toContain('StaticConfiguration(kind: "TodayWidget"');
+    expect(today).toContain('.supportedFamilies([.systemMedium])');
+    expect(today).toContain('Link(destination: todoURL(todo))');
+    expect(today).toContain('.widgetURL(myDayURL())');
+    expect(today).toContain('snapshot.labels.noTodos');
+    expect(today).not.toMatch(/accessory/);
+
+    const prayer = read(extensionDir, 'PrayerWidget.swift');
+    expect(prayer).toContain('StaticConfiguration(kind: "PrayerWidget"');
+    expect(prayer).toContain('.supportedFamilies([.systemSmall, .systemMedium])');
+    expect(prayer).toContain('.widgetURL(WidgetLinks.url("prayer-log"))');
+    expect(prayer).toContain('snapshot.labels.noPrayer');
+    expect(prayer).not.toMatch(/accessory/);
+
+    // Both re-read the snapshot at the next local midnight, so the day rolls over.
+    const shared = read(extensionDir, 'WidgetShared.swift');
+    expect(shared).toContain('.after(nextLocalMidnight(after: now))');
+  });
+
+  it('writes the Today and Prayer widgets for Android and registers their receivers', async () => {
+    const dir = tempDir();
+    const config = plugin(baseConfig());
+    await config.mods.android.dangerous({ ...config, modRequest: modRequest(dir, 'android') });
+
+    const packageDir = 'app/src/main/java/com/example/demo';
+    const today = read(dir, `${packageDir}/TodayWidgetProvider.kt`);
+    expect(today).toContain('package com.example.demo');
+    expect(today).toContain('R.layout.today_widget');
+    // One PendingIntent per row, told apart by request code.
+    expect(today).toContain('WidgetLinks.open(context, "", REQUEST_CODE_BASE + index)');
+    expect(read(dir, `${packageDir}/WidgetShared.kt`)).toContain('requestCode: Int = 0');
+
+    const prayer = read(dir, `${packageDir}/PrayerWidgetProvider.kt`);
+    expect(prayer).toContain('WidgetLinks.open(context, "prayer-log")');
+    expect(prayer).toContain('R.layout.prayer_widget');
+
+    const todayInfo = read(dir, 'app/src/main/res/xml/today_widget_info.xml');
+    expect(todayInfo).toContain('android:targetCellWidth="4"');
+    expect(todayInfo).toContain('android:targetCellHeight="2"');
+    expect(todayInfo).toContain('android:widgetCategory="home_screen"');
+    const prayerInfo = read(dir, 'app/src/main/res/xml/prayer_widget_info.xml');
+    expect(prayerInfo).toContain('android:widgetCategory="home_screen"');
+
+    for (const file of [
+      'layout/today_widget.xml',
+      'layout/prayer_widget.xml',
+      'drawable/widget_accent_background.xml',
+      'values/today_widget_strings.xml',
+      'values/prayer_widget_strings.xml',
+    ]) {
+      const contents = read(dir, `app/src/main/res/${file}`);
+      expect({ file, leftover: TOKEN.exec(contents)?.[0] ?? null }).toEqual({ file, leftover: null });
+    }
+
+    const manifest = {
+      manifest: {
+        $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+        application: [{ $: { 'android:name': '.MainApplication' } }],
+      },
+    };
+    plugin.addAndroidWidgetReceivers(manifest);
+    const names = manifest.manifest.application[0].receiver.map((r) => r.$['android:name']);
+    expect(names).toEqual(expect.arrayContaining(['.TodayWidgetProvider', '.PrayerWidgetProvider']));
+  });
+
+  it('writes the count widgets and the Quick add control for iOS, with their families and links', async () => {
+    const dir = tempDir();
+    const iosRoot = path.join(dir, 'ios');
+    fs.mkdirSync(iosRoot);
+
+    const config = plugin(baseConfig());
+    await config.mods.ios.dangerous({ ...config, modRequest: modRequest(iosRoot, 'ios') });
+    const extensionDir = path.join(iosRoot, IOS_WIDGET_NAME);
+    for (const file of [
+      'CountWidget.swift',
+      'OnYouWidget.swift',
+      'AroundWidget.swift',
+      'NotReachedWidget.swift',
+      'QuickAddControl.swift',
+    ]) {
+      expect(iosWidgetSources()).toContain(file);
+      expect({ file, leftover: TOKEN.exec(read(extensionDir, file))?.[0] ?? null }).toEqual({
+        file,
+        leftover: null,
+      });
+    }
+
+    // The control sits behind an iOS 18 check so the bundle compiles on the
+    // extension's older deployment target.
+    const bundle = read(extensionDir, 'WidgetBundle.swift');
+    for (const widget of ['OnYouWidget()', 'AroundWidget()', 'NotReachedWidget()']) {
+      expect(bundle).toContain(widget);
+    }
+    expect(bundle).toMatch(/if #available\(iOS 18\.0, \*\) \{\s*QuickAddControl\(\)\s*\}/);
+    const control = read(extensionDir, 'QuickAddControl.swift');
+    expect(control).toContain('@available(iOS 18.0, *)\nstruct QuickAddControl: ControlWidget');
+    expect(control).toContain('OpenURLIntent(WidgetLinks.url("quick-add"))');
+
+    // Lock Screen families (iOS 16) on Quick add and on every count widget.
+    const quickAdd = read(extensionDir, 'QuickAddWidget.swift');
+    expect(quickAdd).toContain('.accessoryCircular, .accessoryRectangular, .accessoryInline');
+    expect(quickAdd).toContain('.systemSmall');
+    const count = read(extensionDir, 'CountWidget.swift');
+    expect(count).toContain('[.systemSmall]');
+    expect(count).toContain('.accessoryCircular, .accessoryRectangular, .accessoryInline');
+
+    // Where each count widget opens.
+    expect(read(extensionDir, 'OnYouWidget.swift')).toContain('url: WidgetLinks.url("")');
+    expect(read(extensionDir, 'AroundWidget.swift')).toContain('url: WidgetLinks.url("")');
+    expect(read(extensionDir, 'AroundWidget.swift')).toContain('fullTimersOnly: true');
+    expect(read(extensionDir, 'NotReachedWidget.swift')).toContain('url: WidgetLinks.url("to-ask")');
+
+    // Signed-out and non-Full-timer snapshots never reach a count.
+    const body = count.slice(count.indexOf('func content(for'));
+    expect(body.indexOf('snapshot.signedIn')).toBeLessThan(body.indexOf('count(snapshot)'));
+    expect(body).toContain('snapshot.labels.signedOut');
+    expect(body).toContain('snapshot.labels.forFullTimers');
+    // Counts and labels only: no name, title or prayer text on the Lock Screen.
+    expect(count).not.toMatch(/todos|prayer|\.name|\.title\b.*snapshot/);
+  });
+
+  it('writes the count widgets for Android and registers their receivers', async () => {
+    const dir = tempDir();
+    const config = plugin(baseConfig());
+    await config.mods.android.dangerous({ ...config, modRequest: modRequest(dir, 'android') });
+
+    const packageDir = 'app/src/main/java/com/example/demo';
+    const base = read(dir, `${packageDir}/CountWidgetProvider.kt`);
+    expect(base).toContain('abstract class CountWidgetProvider : AppWidgetProvider()');
+    expect(base).toContain('R.layout.count_widget');
+    // A signed-out snapshot is handled before any count is read.
+    expect(base.indexOf('signedIn')).toBeLessThan(base.indexOf('optJSONObject(countKey)'));
+
+    const expected = {
+      OnYouWidgetProvider: ['path = ""', 'countKey = "onYou"'],
+      AroundWidgetProvider: ['path = ""', 'countKey = "around"', 'fullTimersOnly = true'],
+      NotReachedWidgetProvider: ['path = "to-ask"', 'countKey = "notReached"'],
+    };
+    for (const [provider, lines] of Object.entries(expected)) {
+      const source = read(dir, `${packageDir}/${provider}.kt`);
+      expect(source).toContain('package com.example.demo');
+      for (const line of lines) expect(source).toContain(line);
+    }
+
+    for (const file of [
+      'layout/count_widget.xml',
+      'values/count_widgets_strings.xml',
+      'xml/on_you_widget_info.xml',
+      'xml/around_widget_info.xml',
+      'xml/not_reached_widget_info.xml',
+    ]) {
+      const contents = read(dir, `app/src/main/res/${file}`);
+      expect({ file, leftover: TOKEN.exec(contents)?.[0] ?? null }).toEqual({ file, leftover: null });
+      if (file.startsWith('xml/')) expect(contents).toContain('android:widgetCategory="home_screen"');
+    }
+
+    const manifest = {
+      manifest: {
+        $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+        application: [{ $: { 'android:name': '.MainApplication' } }],
+      },
+    };
+    plugin.addAndroidWidgetReceivers(manifest);
+    const names = manifest.manifest.application[0].receiver.map((r) => r.$['android:name']);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        '.OnYouWidgetProvider',
+        '.AroundWidgetProvider',
+        '.NotReachedWidgetProvider',
+      ]),
+    );
   });
 
   it('adds a receiver to the manifest for every Android widget, once', () => {
@@ -611,8 +804,8 @@ describe('widgets plugin', () => {
       .map((file) => read(androidDir, 'res', 'values', file))
       .join('\n');
     for (const widget of ANDROID_WIDGETS) {
-      expect(read(androidDir, 'java', `${widget.provider}.kt`)).toContain(
-        `class ${widget.provider} : AppWidgetProvider()`,
+      expect(read(androidDir, 'java', `${widget.provider}.kt`)).toMatch(
+        new RegExp(`class ${widget.provider} : (AppWidget|CountWidget)Provider\\(\\)`),
       );
       expect(fs.existsSync(path.join(androidDir, 'res', 'xml', `${widget.info}.xml`))).toBe(true);
       expect(strings).toContain(`<string name="${widget.label}">`);
