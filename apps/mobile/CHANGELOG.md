@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.3](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.2...v1.18.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** override css-what to &gt;=8.1.0 (alerts 268-270, 273) ([#2233](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2233)) ([2aa8d1d](https://github.com/Shir0o/cisa-campus-work-tracker/commit/2aa8d1d3a8da33443227a54368d12995f082e737))
+
 ## [1.18.2](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.1...v1.18.2) (2026-12-09)
 
 
