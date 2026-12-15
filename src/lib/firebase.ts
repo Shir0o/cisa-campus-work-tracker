@@ -43,15 +43,26 @@ const app = initializeApp(finalConfig);
 function initAppCheck(): AppCheck | null {
   if (typeof window === 'undefined') return null;
 
-  const debugToken =
+  // ADR 0028: emulator runs use a debug CustomProvider so they never depend
+  // on reCAPTCHA. Without a fallback token the SDK calls Google's reCAPTCHA
+  // script, gets 400s on the emulator, and throttles token retrieval — which
+  // can delay the auth shell past the E2E timeout.
+  const localRuntime = import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
+
+  const explicitDebugToken =
     import.meta.env.VITE_APP_CHECK_DEBUG_TOKEN ||
     ((import.meta.env.DEV || import.meta.env.VITE_E2E_MODE === 'true') &&
     typeof (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN === 'string'
       ? (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN
       : undefined);
 
-  if (debugToken) {
-    (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
+  const debugToken =
+    explicitDebugToken || (localRuntime ? '00000000-0000-4000-8000-000000000000' : undefined);
+
+  // Only the explicit debug-token flow sets the SDK's global; the automatic
+  // emulator token is served directly by CustomProvider with no token exchange.
+  if (explicitDebugToken) {
+    (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = explicitDebugToken;
   }
 
   const recaptchaKey =
