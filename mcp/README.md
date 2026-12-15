@@ -79,6 +79,11 @@ it. Each entry records the actor, tool, action, target and a short change summar
 | `get_semester_review_meeting` | read | One meeting's full Markdown notes |
 | `create_semester_review_meeting` | write | Adds a meeting (title, date, optional notes and source link); refused when the term already has one with the same title and date |
 | `update_semester_review_meeting` | write | Edits a meeting's title, date, notes or source link with its current `updatedAt`; stale writes are refused |
+| `list_partner_pairings` | read | Gospel partner pairings from Settings with names, start and end dates; filter by day or teammate |
+| `pair_partners` | write | Pairs teammates from a start date like re-pairing in Settings: their earlier open pairings end the day before; refuses other overlaps |
+| `end_partner_pairing` | write | Ends an open pairing on a date |
+| `remove_partner_pairing` | write (destructive) | Deletes a pairing recorded by mistake; the removed record stays in the audit log |
+| `set_contact_founders` | write | Replaces who added a person (`founders`), recomputes `visibleTo`, logs the old list |
 
 Interaction types match the app: `chat`, `email`, `call`, `meeting`. Absent
 `teamPrayer` means the team carries a prayer, exactly as the app reads it.
