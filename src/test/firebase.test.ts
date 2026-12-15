@@ -2,6 +2,7 @@ import { vi, describe, it, expect, beforeEach, afterEach, beforeAll } from 'vite
 import { signInWithEmailAndPassword, connectAuthEmulator } from 'firebase/auth';
 import { initializeApp } from 'firebase/app';
 import { connectFirestoreEmulator } from 'firebase/firestore';
+import { CustomProvider, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 
 // 1. Mock firebase configuration files
 vi.mock('../../firebase-applet-config.json', () => ({
@@ -254,6 +255,7 @@ describe('Firebase Service Helpers', () => {
     });
 
     it('applies env overrides and wires emulator, e2e sign-in, rtdb, and offline testConnection', async () => {
+      vi.clearAllMocks();
       vi.stubEnv('VITE_FIREBASE_API_KEY', 'env-api-key');
       vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'env-project-id');
       vi.stubEnv('VITE_FIREBASE_FIRESTORE_DB_ID', 'env-db-id');
@@ -281,6 +283,11 @@ describe('Firebase Service Helpers', () => {
         expect.anything(),
         expect.objectContaining({ isTokenAutoRefreshEnabled: true })
       );
+      // Emulator/E2E runs must use the debug CustomProvider (ADR 0028), not
+      // reCAPTCHA: the emulator returns 400s for it and the retry throttling
+      // delays auth until the shell timeout can fire.
+      expect(CustomProvider).toHaveBeenCalled();
+      expect(ReCaptchaEnterpriseProvider).not.toHaveBeenCalled();
     });
   });
 });
