@@ -45,6 +45,12 @@ struct WidgetSnapshot: Decodable {
     let text: String
   }
 
+  struct PrayerDay: Decodable {
+    let date: String  // local YYYY-MM-DD
+    let id: String
+    let text: String
+  }
+
   let v: Int
   let updatedAt: String
   let signedIn: Bool
@@ -56,6 +62,19 @@ struct WidgetSnapshot: Decodable {
   let notReached: Count
   let today: Today
   let prayer: Prayer?
+  /// Optional so a snapshot written before it existed still decodes.
+  let prayerWeek: [PrayerDay]?
+
+  /// The prayer for the local day `date` falls on: from `prayerWeek` when it
+  /// covers that day, else the prayer picked when the snapshot was written.
+  func prayer(on date: Date) -> Prayer? {
+    let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    let key = String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    if let day = prayerWeek?.first(where: { $0.date == key }) {
+      return Prayer(id: day.id, text: day.text)
+    }
+    return prayer
+  }
 }
 
 enum SnapshotStore {

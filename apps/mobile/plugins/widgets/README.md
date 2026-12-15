@@ -63,6 +63,7 @@ JSON string under the key `widgetSnapshot`: on iOS in
     "todos": [{ "id", "title", "due": "ISO" | null }]  // at most 3
   },
   "prayer": { "id", "text" } | null      // one of your own prayers, changes daily
+  "prayerWeek": [{ "date", "id", "text" }] // today + next 6 local days (YYYY-MM-DD), for midnight rollover
 }
 ```
 

@@ -75,6 +75,12 @@ export interface WidgetSnapshot {
   };
   /** One of the reader's own open prayers, the same one all day. */
   prayer: { id: string; text: string } | null;
+  /**
+   * The prayer for today and each of the next six local days (`YYYY-MM-DD`), so
+   * a widget can roll over at midnight while the app is closed. Empty with no
+   * open prayer.
+   */
+  prayerWeek: { date: string; id: string; text: string }[];
 }
 
 export interface WidgetSnapshotInput {
@@ -127,8 +133,15 @@ export function emptySnapshot(t: TranslateFunction, now: number = Date.now()): W
     notReached: { count: 0 },
     today: { dayGoal: null, todos: [] },
     prayer: null,
+    prayerWeek: [],
   };
 }
+
+const PRAYER_WEEK_DAYS = 7;
+
+/** `YYYY-MM-DD` for the local calendar day of `d`. */
+const localDateKey = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** The local calendar day `now` falls on, as a whole day number. */
 const localDayNumber = (now: number) => {
@@ -185,7 +198,14 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
   const open = splitPrayers([], new Set(), input.personalPrayers).activePersonalPrayers
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  const picked = open.length ? open[localDayNumber(now) % open.length] : null;
+  const pickFor = (at: number) => (open.length ? open[localDayNumber(at) % open.length] : null);
+  const picked = pickFor(now);
+  const prayerWeek = Array.from({ length: open.length ? PRAYER_WEEK_DAYS : 0 }, (_, i) => {
+    const day = new Date(now);
+    day.setDate(day.getDate() + i);
+    const p = pickFor(day.getTime())!;
+    return { date: localDateKey(day), id: p.id, text: p.title };
+  });
 
   return {
     ...emptySnapshot(input.t, now),
@@ -201,5 +221,6 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
         .map((task) => ({ id: task.id, title: task.title, due: task.dueDate ?? null })),
     },
     prayer: picked ? { id: picked.id, text: picked.title } : null,
+    prayerWeek,
   };
 }

@@ -70,6 +70,7 @@ describe('emptySnapshot', () => {
       notReached: { count: 0 },
       today: { dayGoal: null, todos: [] },
       prayer: null,
+      prayerWeek: [],
     });
   });
 });
@@ -239,6 +240,24 @@ describe('buildWidgetSnapshot', () => {
 
       expect(day2!.id).not.toBe(day1!.id);
       expect(buildWidgetSnapshot(input({ personalPrayers: [...prayers].reverse() })).prayer).toEqual(day1);
+    });
+
+    it('carries a week of prayers by local date, starting with today’s pick, so widgets roll over at midnight', () => {
+      const now = new Date(2026, 11, 30, 22).getTime();
+      const snap = buildWidgetSnapshot(input({ now, personalPrayers: prayers }));
+
+      expect(snap.prayerWeek.map((p) => p.date)).toEqual([
+        '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05',
+      ]);
+      expect(snap.prayerWeek[0]).toEqual({ date: '2026-12-30', ...snap.prayer });
+      snap.prayerWeek.forEach((day, i) => {
+        const that = buildWidgetSnapshot(input({ now: new Date(2026, 11, 30 + i, 9).getTime(), personalPrayers: prayers }));
+        expect({ id: day.id, text: day.text }).toEqual(that.prayer);
+      });
+    });
+
+    it('has an empty week with no open prayer', () => {
+      expect(buildWidgetSnapshot(input({ personalPrayers: [] })).prayerWeek).toEqual([]);
     });
 
     it('is null with no open prayer', () => {
