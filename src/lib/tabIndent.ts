@@ -29,14 +29,46 @@ interface ItemRun {
   last: number;
 }
 
-/** The direct children of `list` (at `listPos`) that the range [from, to] touches. */
+/** Whether a node's own content overlaps the selection [from, to]. A selection
+ *  ending at the content's start (or starting at its end) touches nothing in it. */
+function overlaps(node: PMNode, pos: number, from: number, to: number): boolean {
+  return pos + 1 < to && pos + node.nodeSize - 1 > from;
+}
+
+/** Whether the selection touches the item's own text, not only a nested list. */
+function itemContentTouched(item: PMNode, itemPos: number, from: number, to: number): boolean {
+  let touched = false;
+  item.forEach((child, offset) => {
+    if (isList(child)) return;
+    if (overlaps(child, itemPos + 1 + offset, from, to)) touched = true;
+  });
+  return touched;
+}
+
+/** The direct children of `list` (at `listPos`) whose own content the range [from, to] touches. */
 function touchedItems(list: PMNode, listPos: number, from: number, to: number) {
   const items: { node: PMNode; pos: number; index: number }[] = [];
   list.forEach((node, offset, index) => {
     const pos = listPos + 1 + offset;
-    if (pos < to && pos + node.nodeSize > from) items.push({ node, pos, index });
+    if (itemContentTouched(node, pos, from, to)) items.push({ node, pos, index });
   });
   return items;
+}
+
+/** Runs `visit` on each nested list whose content overlaps the selection. */
+function eachTouchedChildList(
+  list: PMNode,
+  listPos: number,
+  from: number,
+  to: number,
+  visit: (node: PMNode, pos: number) => void,
+) {
+  list.forEach((item, offset) => {
+    const pos = listPos + 1 + offset;
+    for (const child of childLists(item, pos)) {
+      if (overlaps(child.node, child.pos, from, to)) visit(child.node, child.pos);
+    }
+  });
 }
 
 /** Lists nested directly inside an item. */
@@ -55,7 +87,11 @@ function childLists(item: PMNode, itemPos: number) {
  */
 function runsToIndent(list: PMNode, listPos: number, from: number, to: number, out: ItemRun[]) {
   const items = touchedItems(list, listPos, from, to);
-  if (!items.length) return;
+  if (!items.length) {
+    // The selection is inside a nested list: move that list's items, not this one's.
+    eachTouchedChildList(list, listPos, from, to, (child, pos) => runsToIndent(child, pos, from, to, out));
+    return;
+  }
   const movable = items[0].index === 0 ? items.slice(1) : items;
   if (movable.length) {
     out.push({ first: movable[0].pos, last: movable[movable.length - 1].pos });
@@ -79,17 +115,16 @@ function runsToOutdent(
   nested: boolean,
   out: ItemRun[],
 ) {
-  const items = touchedItems(list, listPos, from, to);
-  if (!items.length) return;
   if (nested) {
-    out.push({ first: items[0].pos, last: items[items.length - 1].pos });
-    return;
-  }
-  for (const item of items) {
-    for (const child of childLists(item.node, item.pos)) {
-      runsToOutdent(child.node, child.pos, from, to, true, out);
+    const items = touchedItems(list, listPos, from, to);
+    if (items.length) {
+      out.push({ first: items[0].pos, last: items[items.length - 1].pos });
+      return;
     }
   }
+  // A top-level item has no level to leave (and a nested list may hold the
+  // selection): descend into each nested list the selection touches.
+  eachTouchedChildList(list, listPos, from, to, (child, pos) => runsToOutdent(child, pos, from, to, true, out));
 }
 
 /** Where each plain line in [from, to] starts: textblocks outside lists and tables, and each hard break. */
@@ -103,10 +138,19 @@ function lineStarts(doc: PMNode, from: number, to: number, lists: { node: PMNode
     if (node.type.spec.tableRole === 'table') return false;
     if (!node.isTextblock) return true;
     const textStart = pos + 1;
-    starts.push(textStart);
+    const end = pos + node.nodeSize - 1;
+    const addLine = (start: number, lineEnd: number) => {
+      if (start < to && lineEnd > from) starts.push(start);
+    };
+    let lineStart = textStart;
     node.descendants((child, childPos) => {
-      if (child.type.name === 'hardBreak') starts.push(textStart + childPos + child.nodeSize);
+      if (child.type.name === 'hardBreak') {
+        const breakPos = textStart + childPos;
+        addLine(lineStart, breakPos);
+        lineStart = breakPos + child.nodeSize;
+      }
     });
+    addLine(lineStart, end);
     return false;
   });
   return [...new Set(starts)];
