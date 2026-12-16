@@ -11,6 +11,7 @@ import type { AskNoteLine, ToAskNotepad, ToAskUpdate } from "../../packages/core
 // pointer card read the same count by construction). Only the storage is
 // mirrored here, because this app initialises its own Firebase `db`.
 export * from "../../packages/core/src/toAsk";
+export * from "../../packages/core/src/toAskNote";
 
 export function subscribeToAskNotepad(
   uid: string,

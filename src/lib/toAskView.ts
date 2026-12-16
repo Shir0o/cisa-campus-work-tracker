@@ -8,6 +8,7 @@ import type {
   ToAskClearedBy,
   ToAskUpdateDest,
   ToAskInteraction,
+  ToAskLine,
   ToAskPerson,
   ToAskSignalMeta,
   ToAskThreadMessage,
@@ -247,4 +248,44 @@ export function destHint(
       : t("toAsk.hint_contact", "Logs it on {contact}'s page, so it counts as reached.").replace("{contact}", contact);
   }
   return t("toAsk.hint_line", "Kept on this line. Only you see it.");
+}
+
+/** Where a line came from, for the small pill under it: the reader's own note
+ *  (with the day they wrote it), or the person's page or Thread it was drafted
+ *  from. `contactId` is the page the pill opens; null for a plain note. */
+export interface ToAskLineSource {
+  kind: "added" | "page" | "thread";
+  label: string;
+  contactId: string | null;
+}
+
+const sourceDay = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+};
+
+export function lineSource(
+  line: Pick<ToAskLine, "kind" | "at" | "contactId" | "signal">,
+  t: Translate,
+): ToAskLineSource {
+  if (line.kind === "handwritten" || !line.signal) {
+    const day = sourceDay(line.at);
+    return {
+      kind: "added",
+      label: day
+        ? t("toAsk.source_added", "Added by you · {date}").replace("{date}", day)
+        : t("toAsk.source_added_undated", "Added by you"),
+      contactId: null,
+    };
+  }
+  const name = line.signal.contactName;
+  const onPage = line.kind === "notReached" || line.kind === "noReply";
+  return {
+    kind: onPage ? "page" : "thread",
+    label: (onPage
+      ? t("toAsk.source_page", "From {name}'s page")
+      : t("toAsk.source_thread", "From {name}'s Thread")
+    ).replace("{name}", name),
+    contactId: line.contactId ?? null,
+  };
 }

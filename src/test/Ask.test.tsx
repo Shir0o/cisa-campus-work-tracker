@@ -217,6 +217,34 @@ describe('To ask page (#1649)', () => {
     expect(patch.lines.at(-1)).toMatchObject({ text: 'Who drives Friday?', group: 'jae' });
   });
 
+  it('links a "Name: note" line to that person and says so while typing', async () => {
+    renderAsk();
+    await waitFor(() => expect(screen.getByText('Priya Nair — not reached yet')).toBeTruthy());
+    const input = screen.getByLabelText('Add a line for Jae Kim…');
+    fireEvent.change(input, { target: { value: 'Who drives' } });
+    expect(screen.getByText('Start with a name and a colon to link the person.')).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'Priya: coming to small group Friday' } });
+    expect(screen.getByText('Links to Priya Nair')).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+    const patch = h.save.mock.calls.find((c) => c[1]?.lines)?.[1];
+    expect(patch.lines.at(-1)).toMatchObject({
+      text: 'coming to small group Friday',
+      group: 'jae',
+      contactId: 'c1',
+    });
+  });
+
+  it('labels each line with where it came from', async () => {
+    h.notepad = {
+      lines: [{ id: 'n1', text: 'Who drives Friday?', group: 'jae', createdAt: '2026-12-11T20:00:00.000Z' }],
+    };
+    renderAsk();
+    await waitFor(() => expect(screen.getByText('Who drives Friday?')).toBeTruthy());
+    expect(screen.getByText('Added by you · Dec 11')).toBeTruthy();
+    expect(screen.getByRole('button', { name: "From Priya Nair's page" })).toBeTruthy();
+  });
+
   it('has no team filter and no Clear done button (cut-or-keep §10)', async () => {
     h.notepad = { lines: [{ id: 'n1', text: 'old note', group: 'jae', createdAt: ago(30), askedAt: ago(1) }] };
     renderAsk();

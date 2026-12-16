@@ -4,6 +4,7 @@ import {
   destHint,
   destLabel,
   draftText,
+  lineSource,
   signalChip,
   updateAgo,
   updateWhere,
@@ -251,5 +252,56 @@ describe('toAskView — Post an update words', () => {
       ];
       expect(words.join(' ')).not.toContain('{');
     }
+  });
+});
+
+describe('toAskView — where a line came from', () => {
+  const base = {
+    key: 'k',
+    text: 'x',
+    reworded: false,
+    state: 'open' as const,
+    at: '2026-12-11T20:00:00.000Z',
+    updates: [],
+  };
+  const sig = (kind: 'notReached' | 'ask' | 'question' | 'noReply' | 'mention') => ({
+    ...base,
+    kind,
+    contactId: 'c1',
+    signal: { kind, contactName: 'Jordan Blake', days: 3 },
+  });
+
+  it('dates a hand-written line as added by you', () => {
+    expect(lineSource({ ...base, kind: 'handwritten', contactId: null }, t)).toEqual({
+      kind: 'added',
+      label: 'Added by you · Dec 11',
+      contactId: null,
+    });
+  });
+
+  it("points a reach line at the person's page", () => {
+    expect(lineSource(sig('notReached'), t)).toEqual({
+      kind: 'page',
+      label: "From Jordan Blake's page",
+      contactId: 'c1',
+    });
+    expect(lineSource(sig('noReply'), t).kind).toBe('page');
+  });
+
+  it("points an ask, question or mention at the person's Thread", () => {
+    for (const kind of ['ask', 'question', 'mention'] as const) {
+      expect(lineSource(sig(kind), t)).toEqual({
+        kind: 'thread',
+        label: "From Jordan Blake's Thread",
+        contactId: 'c1',
+      });
+    }
+  });
+
+  it('reads the shipped strings with every placeholder filled', () => {
+    const shipped = dictionaryT(en);
+    expect(lineSource({ ...base, kind: 'handwritten' }, shipped).label).toBe('Added by you · Dec 11');
+    expect(lineSource(sig('ask'), shipped).label).toBe("From Jordan Blake's Thread");
+    expect(lineSource(sig('notReached'), shipped).label).toBe("From Jordan Blake's page");
   });
 });

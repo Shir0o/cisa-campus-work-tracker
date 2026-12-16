@@ -10,6 +10,7 @@ export * from './stream';
 export * from './reminders';
 export * from './aroundTeam';
 export * from './toAsk';
+export * from './toAskNote';
 export * from './goal';
 export * from './inbox';
 export * from './seasons';
