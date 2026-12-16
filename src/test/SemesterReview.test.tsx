@@ -499,12 +499,19 @@ describe('Semester review page', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 
-  it('keeps every section in the page for printing', async () => {
+  it('offers no Print control', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    expect(screen.queryByRole('button', { name: /print/i })).toBeNull();
+  });
+
+  it('keeps every section in the page, one at a time', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
 
     // One pane per section, all in the document; only the open one shows on
-    // screen, and every pane prints.
+    // screen.
     for (const position of [
       'numbers',
       'students',
@@ -518,7 +525,7 @@ describe('Semester review page', () => {
       'misc',
       'report',
     ]) {
-      expect(screen.getByTestId(`semester-pane-${position}`)).toHaveClass('print:block!');
+      expect(screen.getByTestId(`semester-pane-${position}`)).toBeInTheDocument();
     }
     expect(screen.getByTestId('semester-pane-numbers')).not.toHaveAttribute('hidden');
     expect(screen.getByTestId('semester-pane-campus')).toHaveAttribute('hidden');
@@ -1653,7 +1660,6 @@ describe('meeting notes', () => {
     fireEvent.click(within(rail()).getByRole('button', { name: /^Team Review Dec 8/ }));
     const pane = screen.getByTestId('semester-pane-meeting:m-review');
     expect(pane).not.toHaveAttribute('hidden');
-    expect(pane).toHaveClass('print:block!');
     expect(within(pane).getByRole('heading', { name: 'Team Review Dec 8, 2026 Tue AM' })).toBeInTheDocument();
     expect(within(pane).getByLabelText('Date')).toHaveValue('2026-12-08');
     expect(within(pane).getByLabelText('Source')).toHaveValue('https://docs.google.com/document/d/abc');
@@ -1750,7 +1756,7 @@ describe('meeting notes', () => {
     expect(within(rail()).queryByRole('button', { name: /^Team Review/ })).toBeNull();
   });
 
-  it('steps through the meetings with Next after the last section, and prints them after the team sections', async () => {
+  it('steps through the meetings with Next after the last section, and keeps them after the team sections', async () => {
     seed(review, kickoff);
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
@@ -1763,10 +1769,9 @@ describe('meeting notes', () => {
     expect(screen.getByTestId('semester-pane-meeting:m-review')).not.toHaveAttribute('hidden');
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
 
-    // Every meeting pane is in the document, after the team sections, and prints.
+    // Every meeting pane is in the document, after the team sections.
     const order = screen.getAllByTestId(/^semester-pane-/).map((pane) => pane.getAttribute('data-testid'));
     expect(order.slice(-3)).toEqual(['semester-pane-report', 'semester-pane-meeting:m-kickoff', 'semester-pane-meeting:m-review']);
-    expect(screen.getByTestId('semester-pane-meeting:m-kickoff')).toHaveClass('print:block!');
   });
 
   it('presents the meetings after the team sections, read only', async () => {
@@ -2018,7 +2023,7 @@ describe('a pin whose insight no longer applies (#2169)', () => {
  * #2183: the pins strip named a pin by looking it up in the section's cards,
  * which are capped at three. A pin saved while it led its section has to keep
  * reading there once the term's numbers push it to fourth — otherwise the team
- * can neither see nor unpin what the frozen page still prints.
+ * can neither see nor unpin what the frozen page still shows.
  *
  * Four campus Rhythms move by different amounts, so the section holds four
  * trend insights and only its three strongest become cards; the slowest one is

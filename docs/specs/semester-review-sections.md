@@ -25,7 +25,7 @@ covers the page's layout and navigation.
 ## Layout and navigation
 
 - **A: the overlay with a section rail** is the page. Top bar: close, term
-  switcher, "n of m sections written" progress, Present, Print, Freeze to Board.
+  switcher, "n of m sections written" progress, Present, Freeze to Board.
   Left rail: Review (Numbers, Students, Not on the list), Team sections and Meeting notes (below), each
   with a written / not-started dot. Main column: section header with
   Previous/Next, the notes as sub-sections (each a `## Title` block of the
@@ -116,8 +116,8 @@ and the numbers are read together.
   action behind a confirm. A Full-timer adds, edits and deletes, like the review
   itself.
 - **Not sections.** Meetings are not counted in "n of m sections written" and are
-  not in Freeze to Board; the frozen page is unchanged. Previous/Next, Present
-  and Print step through them after the team sections; in Present the notes
+  not in Freeze to Board; the frozen page is unchanged. Previous/Next and
+  Present step through them after the team sections; in Present the notes
   read as Markdown with no editor, delete or field to change.
 - **Data.** `semester_reviews/{termId}/meetings/{meetingId}`: `title` (≤ 200),
   `date` (`yyyy-MM-dd`), `notes` (Markdown, ≤ 100000, the Board page's ceiling),

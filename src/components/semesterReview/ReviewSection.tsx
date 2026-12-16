@@ -391,7 +391,7 @@ export default function ReviewSection({
             type="button"
             aria-expanded={showAllOneOffs}
             onClick={() => setShowAllOneOffs((on) => !on)}
-            className="ml-3 mt-2 h-8 rounded-[10px] border border-outline-variant px-3 text-[12px] font-medium text-on-surface hover:bg-surface-variant print:hidden"
+            className="ml-3 mt-2 h-8 rounded-[10px] border border-outline-variant px-3 text-[12px] font-medium text-on-surface hover:bg-surface-variant"
           >
             {showAllOneOffs
               ? t('semester_review.oneoffs_show_less')
@@ -688,7 +688,7 @@ export default function ReviewSection({
                     type="button"
                     aria-label={fill(t('semester_review.todo_done'), { title: todo.title })}
                     onClick={() => void markDone(todo)}
-                    className="mt-0.5 shrink-0 rounded-[6px] border border-outline-variant p-1 text-on-surface-variant hover:bg-on-surface/[0.06] print:hidden"
+                    className="mt-0.5 shrink-0 rounded-[6px] border border-outline-variant p-1 text-on-surface-variant hover:bg-on-surface/[0.06]"
                   >
                     <Check className="h-3 w-3" aria-hidden="true" />
                   </button>
@@ -1022,7 +1022,7 @@ export default function ReviewSection({
     <button
       type="button"
       onClick={() => copyFromLast(missingLast.map((section) => ({ title: shownLast(section), body: section.body })))}
-      className="h-8 shrink-0 whitespace-nowrap rounded-[12px] border border-outline-variant bg-background px-3 text-[12px] font-medium text-on-surface hover:bg-surface-variant print:hidden"
+      className="h-8 shrink-0 whitespace-nowrap rounded-[12px] border border-outline-variant bg-background px-3 text-[12px] font-medium text-on-surface hover:bg-surface-variant"
     >
       {t('semester_review.notes_copy_all')}
     </button>
@@ -1081,7 +1081,7 @@ export default function ReviewSection({
                     type="button"
                     onClick={() => void (insight ? setPin(insight, false) : unpinById(id))}
                     aria-label={`${t('semester_review.insight_unpin')}: ${sentence}`}
-                    className="shrink-0 rounded-full p-0.5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface print:hidden"
+                    className="shrink-0 rounded-full p-0.5 text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface"
                   >
                     <X className="w-3 h-3" aria-hidden="true" />
                   </button>
@@ -1141,7 +1141,7 @@ export default function ReviewSection({
     />
   );
   const lastBlock = !last ? null : foldLast ? (
-    <details className="rounded-[14px] border border-outline-variant p-3 print:hidden" data-testid={`semester-last-${sectionKey}`}>
+    <details className="rounded-[14px] border border-outline-variant p-3" data-testid={`semester-last-${sectionKey}`}>
       <summary className="cursor-pointer select-none px-1 text-xs font-semibold text-on-surface">{lastTitle}</summary>
       <div className="mt-2 space-y-2">{lastCards}</div>
     </details>
@@ -1168,7 +1168,7 @@ export default function ReviewSection({
   );
 
   // Beside the notes in the default layout: the facts and last term's notes as
-  // two tabs, the facts first. Printing shows both.
+  // two tabs, the facts first.
   const tabs = [
     { key: 'facts' as const, label: t('semester_review.facts_heading'), body: factsBlock },
     {
@@ -1183,7 +1183,7 @@ export default function ReviewSection({
       <div
         role="tablist"
         aria-label={t('semester_review.beside_notes')}
-        className="grid grid-cols-2 gap-1 rounded-[14px] bg-surface-variant p-1 print:hidden"
+        className="grid grid-cols-2 gap-1 rounded-[14px] bg-surface-variant p-1"
         onKeyDown={(e) => {
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
           const next = besideTab === 'facts' ? 'last' : 'facts';
@@ -1217,8 +1217,6 @@ export default function ReviewSection({
           id={`${tabId(tab.key)}-panel`}
           aria-labelledby={`${tabId(tab.key)}-tab`}
           hidden={besideTab !== tab.key}
-          // `!` overrides the `hidden` attribute Tailwind makes !important.
-          className="print:block!"
         >
           {tab.body}
         </div>
