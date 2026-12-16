@@ -17,6 +17,7 @@ import { TaskDoneDate } from '../../lib/taskDoneDate';
 import { TodoUpdate } from '../../lib/todoUpdate';
 import { SECTION_NOTES_MAX } from '../../lib/data/semesterReview';
 import { editorMarkdown, notesExtensions } from '../../lib/liveMarkdown';
+import { registerPendingSave, trackSave } from '../../lib/pendingSaves';
 import type { LiveUser } from '../../lib/reviewCollab';
 
 // One section's team notes, written the way Coordination notes are: a rich-text
@@ -104,7 +105,7 @@ export default function SectionNotesEditor({
     onSaveRef.current = onSave;
   });
 
-  const save = (md: string) => {
+  const save = (md: string): Promise<void> | undefined => {
     if (timer.current) {
       clearTimeout(timer.current);
       timer.current = null;
@@ -112,8 +113,7 @@ export default function SectionNotesEditor({
     pending.current = null;
     if (md === saved.current) return;
     setState('saving');
-    onSaveRef
-      .current(md)
+    return trackSave(onSaveRef.current(md))
       .then(() => {
         saved.current = md;
         setState('saved');
@@ -219,8 +219,23 @@ export default function SectionNotesEditor({
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
-      if (pending.current !== null) void onSaveRef.current(pending.current).catch(() => undefined);
+      if (pending.current !== null) void trackSave(onSaveRef.current(pending.current)).catch(() => undefined);
     },
+    [],
+  );
+
+  // A reload (the app picking up a release) or closing the tab sends the
+  // waiting text first, instead of dropping it.
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  });
+  useEffect(
+    () =>
+      registerPendingSave({
+        pending: () => pending.current !== null,
+        flush: () => (pending.current !== null ? saveRef.current(pending.current) : undefined),
+      }),
     [],
   );
 

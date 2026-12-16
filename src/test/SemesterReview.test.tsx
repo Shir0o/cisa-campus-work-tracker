@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { readLiveItems, seedLiveItems, writeLiveItems } from '../lib/liveNotesSections';
 import { MemoryRouter } from 'react-router-dom';
 import SemesterReview from '../views/SemesterReview';
+import { flushPendingSaves, hasPendingSaves } from '../lib/pendingSaves';
 import { todayISO } from '../lib/board';
 import { termId, termTag, termForDay, termWindow, termLabel, previousTerm } from '../lib/semesterReview';
 import type { SectionKey } from '../lib/semesterReviewSections';
@@ -678,6 +679,28 @@ describe('Semester review page', () => {
         expect.objectContaining({ burden: 'Come to the YP meeting' }),
         { uid: 'u-tony', name: 'Tony' },
       ),
+    );
+  });
+
+  it('saves typing not yet left before the app reloads for a release', async () => {
+    reviewDataset = ypDataset();
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    openSection('YP');
+    const pane = screen.getByTestId('semester-pane-yp');
+    const card = (await within(pane).findAllByTestId('semester-student')).find((el) =>
+      el.textContent?.includes('Yara Senior'),
+    )!;
+    fireEvent.change(within(card).getByLabelText('Burden'), { target: { value: 'Typed just before the reload' } });
+    expect(hasPendingSaves()).toBe(true);
+    expect(saveReviewNote).not.toHaveBeenCalled();
+    await act(() => flushPendingSaves());
+    expect(saveReviewNote).toHaveBeenCalledWith(
+      expect.anything(),
+      nowKey,
+      'y1',
+      expect.objectContaining({ burden: 'Typed just before the reload' }),
+      { uid: 'u-tony', name: 'Tony' },
     );
   });
 

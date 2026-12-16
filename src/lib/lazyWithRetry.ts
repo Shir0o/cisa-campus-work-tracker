@@ -1,4 +1,5 @@
 import React from 'react';
+import { reloadAfterSaving } from './pendingSaves';
 
 /**
  * Utility function to check if an error is caused by a failed dynamic module import.
@@ -50,7 +51,8 @@ export function lazyWithRetry<T extends React.ComponentType<any>>(
       if (isDynamicImportError(error) && !pageHasAlreadyBeenReloaded) {
         if (typeof window !== 'undefined' && window.sessionStorage) {
           window.sessionStorage.setItem('cisa_dynamic_import_reloaded', 'true');
-          window.location.reload();
+          // Text still waiting to save (Semester Review's boxes) goes out first.
+          void reloadAfterSaving();
         }
         // Trigger the reload and then re-throw the error to ensure it propagates
         // if the reload is delayed or blocked, preventing a hanging suspense state.

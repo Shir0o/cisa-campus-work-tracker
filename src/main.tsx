@@ -4,9 +4,11 @@ import App from './App.tsx';
 import './index.css';
 import { initSentry } from './lib/sentry';
 import { installInputTrace } from './lib/inputTrace';
+import { installUnloadGuard } from './lib/pendingSaves';
 
 initSentry();
 installInputTrace();
+installUnloadGuard();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('unhandledrejection', (event) => {
