@@ -1,5 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
 import { isDynamicImportError } from "../lib/lazyWithRetry";
+import { reloadAfterSaving } from "../lib/pendingSaves";
 
 interface Props {
   children?: ReactNode;
@@ -33,7 +34,7 @@ export class ErrorBoundary extends Component<Props, State> {
       if (window.sessionStorage) {
         window.sessionStorage.removeItem("cisa_dynamic_import_reloaded");
       }
-      window.location.reload();
+      void reloadAfterSaving();
     }
   };
 

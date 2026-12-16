@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Plus, Snowflake, X } from 'lucide-react';
 import type * as Y from 'yjs';
 import { db, rtdb, handleFirestoreError, OperationType } from '../lib/firebase';
 import { reviewLiveDocId, useLiveReviewDoc } from '../lib/reviewCollab';
+import { registerPendingSave, trackSave } from '../lib/pendingSaves';
 import LiveBadge from '../components/semesterReview/LiveBadge';
 import { applyTextEdit, mapIndex } from '../lib/liveText';
 import { useAuth } from '../components/AuthProvider';
@@ -2093,7 +2094,7 @@ function StudentCard({
     if (sameNote(next, emptyNote(noteRef.current))) return true;
     setState('saving');
     try {
-      await saveReviewNote(db, termKey, row.id, next, by);
+      await trackSave(saveReviewNote(db, termKey, row.id, next, by));
       setState('saved');
       return true;
     } catch {
@@ -2143,7 +2144,7 @@ function StudentCard({
     if (!by) return false;
     setState('saving');
     try {
-      await saveReviewNote(db, termKey, row.id, draft, by);
+      await trackSave(saveReviewNote(db, termKey, row.id, draft, by));
       setDraft(null);
       setState('saved');
       return true;
@@ -2162,6 +2163,16 @@ function StudentCard({
   useEffect(() => {
     saveRef.current = save;
   });
+  // A reload (the app picking up a release) or closing the tab sends the
+  // card's unsaved typing first, instead of dropping it.
+  useEffect(
+    () =>
+      registerPendingSave({
+        pending: () => draftRef.current !== null || liveTimer.current !== null,
+        flush: () => saveRef.current(),
+      }),
+    [],
+  );
 
   const moveTo = async (targetUid: string) => {
     const move = onMove;

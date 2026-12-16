@@ -7,6 +7,7 @@ import type { LiveUser } from '../../lib/reviewCollab';
 import { composeNotesSections, copiedTitle, hasSectionTitle, parseNotesSections, type NotesSection } from '../../lib/notesSections';
 import { bodyField, newItemId, readLiveItems, writeLiveItems } from '../../lib/liveNotesSections';
 import SectionNotesEditor, { type SaveNotes } from './SectionNotesEditor';
+import { registerPendingSave, trackSave } from '../../lib/pendingSaves';
 import NotesMarkdown from './NotesMarkdown';
 
 // A review section's team notes as sub-sections (the `## Title` blocks of its
@@ -53,7 +54,7 @@ export function useNotesSections(notes: string, save: SaveNotes) {
   const update = (change: (prev: NotesItem[]) => NotesItem[]) => {
     const next = change(itemsRef.current);
     set(next);
-    return save(composeNotesSections(next));
+    return trackSave(save(composeNotesSections(next)));
   };
   const append = (sections: NotesSection[]) => update((prev) => [...prev, ...withIds(sections)]);
   return { items, itemsRef, editing, setEditing, set, update, append, doc: null as Y.Doc | null };
@@ -83,7 +84,7 @@ export function useLiveNotesSections(doc: Y.Doc | null, notes: string, save: Sav
     if (!doc) return Promise.resolve();
     const md = composeNotesSections(readLiveItems(doc));
     if (md === notesRef.current) return Promise.resolve();
-    return saveRef.current(md);
+    return trackSave(saveRef.current(md));
   }, [doc]);
   const schedule = React.useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -110,6 +111,16 @@ export function useLiveNotesSections(doc: Y.Doc | null, notes: string, save: Sav
       if (timer.current) void persist().catch(() => undefined);
     };
   }, [doc, schedule, persist]);
+
+  // A reload or closing the tab sends the live text to the stored copy first.
+  React.useEffect(
+    () =>
+      registerPendingSave({
+        pending: () => timer.current !== null,
+        flush: () => persist(),
+      }),
+    [persist],
+  );
 
   // The stored copy fell behind the live text (a pin saved the notes as they
   // stood a moment ago, or an older copy of the app saved): put it right.
@@ -200,6 +211,26 @@ export function CurrentNotes({
     const next = titled(item);
     if (next.title !== item.title) run(update((prev) => prev.map((it) => (it.id === item.id ? next : it))));
   };
+  // A title typed but not yet left saves before a reload or on closing the tab.
+  // Refreshed each render, so it always reads the title as typed now.
+  const titleSave = React.useRef<() => (() => Promise<void>) | null>(() => null);
+  React.useEffect(() => {
+    titleSave.current = () => {
+      const item = editing === null ? undefined : itemsRef.current.find((it) => it.id === editing);
+      if (!item) return null;
+      const next = titled(item);
+      if (next.title === item.title) return null;
+      return () => update((prev) => prev.map((it) => (it.id === item.id ? next : it)));
+    };
+  });
+  React.useEffect(
+    () =>
+      registerPendingSave({
+        pending: () => titleSave.current() !== null,
+        flush: () => titleSave.current()?.(),
+      }),
+    [],
+  );
   const remove = (item: NotesItem, index: number) => {
     setRemoved({ item, index });
     run(update((prev) => prev.filter((it) => it.id !== item.id)));
