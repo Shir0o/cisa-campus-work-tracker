@@ -10,6 +10,7 @@ import { seedLiveItems } from '../../lib/liveNotesSections';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
 import { insightSentence } from '../../lib/semesterReviewInsights';
+import { formatMinutes } from '../../lib/semesterReviewSections';
 import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoRow, TraineePairRow } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
@@ -593,6 +594,71 @@ export default function ReviewSection({
     </FactGroup>
   );
 
+  // Each teammate's contacts on the campus days, and their meet-ups, so a low
+  // count is read beside the appointments behind it. Time shows only where a
+  // meet-up carries a length.
+  const teamDaysTable = () => {
+    const timed = facts.teamDays.some((r) => r.timedMeetups > 0);
+    return (
+      <FactGroup heading={t('semester_review.team_days_heading')}>
+        {facts.teamDays.length ? (
+          <>
+            <div className="quiet-x-scroll rounded-[12px] bg-background" data-testid="semester-team-days">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left">
+                    <th scope="col" className={cn(TABLE_HEAD, 'pl-3')}>{t('semester_review.team_days_teammate')}</th>
+                    <th scope="col" className={cn(TABLE_HEAD, 'text-right')}>{t('semester_review.team_days_contacts')}</th>
+                    <th scope="col" className={cn(TABLE_HEAD, 'text-right')}>{t('semester_review.team_days_tue')}</th>
+                    <th scope="col" className={cn(TABLE_HEAD, 'text-right')}>{t('semester_review.team_days_wed')}</th>
+                    <th scope="col" className={cn(TABLE_HEAD, timed ? 'text-right' : 'pr-3 text-right')}>
+                      {t('semester_review.team_days_meetups')}
+                    </th>
+                    {timed && (
+                      <th scope="col" className={cn(TABLE_HEAD, 'pr-3 text-right')}>{t('semester_review.team_days_time_col')}</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {facts.teamDays.map((r) => (
+                    <tr key={r.uid} className="border-t border-outline-variant/60">
+                      <th scope="row" className="py-2 pl-3 pr-2 text-left font-medium">
+                        <button
+                          type="button"
+                          className="text-left text-on-surface hover:underline"
+                          onClick={() => onShow({ kind: 'contacts', title: r.name, subtitle: termLabel(term), items: r.items })}
+                        >
+                          {r.name}
+                        </button>
+                      </th>
+                      <td className="px-2 py-2 text-right font-semibold tabular-nums">{r.contacts}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{r.tuesday}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{r.wednesday}</td>
+                      <td className={cn('py-2 pl-2 text-right tabular-nums', timed ? 'pr-2' : 'pr-3')}>{r.meetups}</td>
+                      {timed && (
+                        <td className="py-2 pl-2 pr-3 text-right tabular-nums">
+                          {r.timedMeetups
+                            ? fill(t('semester_review.team_days_time_of'), {
+                                time: formatMinutes(r.meetupMinutes),
+                                n: r.timedMeetups,
+                              })
+                            : '—'}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {!timed && <p className="mt-1.5 text-xs text-on-surface-variant">{t('semester_review.team_days_no_time')}</p>}
+          </>
+        ) : (
+          <p className="text-sm text-on-surface-variant">{t('semester_review.no_team_contacts')}</p>
+        )}
+      </FactGroup>
+    );
+  };
+
   let known: React.ReactNode = null;
   if (sectionKey === 'coordination') {
     // A schedule review: the term's one-offs from the shared calendar across
@@ -649,6 +715,7 @@ export default function ReviewSection({
     known = (
       <>
         <FactGroup heading={t('semester_review.campus_meetings_heading')}>{campusRows()}</FactGroup>
+        {teamDaysTable()}
         {clubRushRows()}
         {gospelRows()}
         {oneOffRows('campus')}

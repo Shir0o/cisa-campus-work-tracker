@@ -971,6 +971,31 @@ describe('Semester review page', () => {
     );
   });
 
+  it("splits each teammate's contacts by Tuesday and Wednesday beside their meet-ups, and says when no length was logged", async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    const facts = screen.getByTestId('semester-facts-campus');
+    const table = within(facts).getByTestId('semester-team-days');
+    for (const name of ['Teammate', 'Contacts', 'Tue', 'Wed', 'Meet-ups']) {
+      expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
+    }
+    // Nothing in the fixture carries a length, so there is no Time column.
+    expect(within(table).queryByRole('columnheader', { name: 'Time' })).toBeNull();
+    const weekday = new Date(`${baseDay}T00:00:00Z`).getUTCDay();
+    const tue = String(weekday === 2 ? 1 : 0);
+    const wed = String(weekday === 3 ? 1 : 0);
+    const cells = (name: string) =>
+      within(within(table).getByRole('rowheader', { name }).closest('tr')!)
+        .getAllByRole('cell')
+        .map((c) => c.textContent);
+    // Kevin met Sam in person; Trina's one contact was a call, so no meet-up.
+    expect(cells('Kevin')).toEqual(['1', tue, wed, '1']);
+    expect(cells('Trina')).toEqual(['1', tue, wed, '0']);
+    expect(facts).toHaveTextContent("The log form doesn't ask how long a meet-up was, so only the count shows.");
+  });
+
   it("shows each campus event's numbers, a no-attendance gap and the gospel follow-through (#2143)", async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'This semester in numbers' });
