@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.5](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.4...v1.18.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** patch semver ReDoS in functions and mobile (alerts [#276](https://github.com/Shir0o/cisa-campus-work-tracker/issues/276), [#277](https://github.com/Shir0o/cisa-campus-work-tracker/issues/277), [#278](https://github.com/Shir0o/cisa-campus-work-tracker/issues/278)) ([#2260](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2260)) ([97ed5c7](https://github.com/Shir0o/cisa-campus-work-tracker/commit/97ed5c73629a53a1396c5028faf62b36963dadc4))
+
 ## [1.18.4](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.3...v1.18.4) (2026-12-16)
 
 
