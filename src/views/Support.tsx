@@ -2,32 +2,36 @@ import React from "react";
 import { LifeBuoy, ArrowLeft, Mail, Shield, Smartphone, HelpCircle } from "lucide-react";
 import { useNavigate, Link } from "react-router-dom";
 import { useLanguage } from "../components/LanguageProvider";
+import { useAuth } from "../components/AuthProvider";
 
 export default function Support() {
   const navigate = useNavigate();
   const { t } = useLanguage();
+  const { user } = useAuth();
 
   return (
     <main className="min-h-screen bg-background text-on-surface py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-3xl mx-auto space-y-8">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             onClick={() => navigate("/")}
-            className="inline-flex items-center text-sm text-accent hover:opacity-80 transition-opacity gap-2 underline underline-offset-2"
+            className="inline-flex min-h-[44px] items-center text-sm text-accent hover:opacity-80 transition-opacity gap-2 underline underline-offset-2"
           >
             <ArrowLeft className="w-4 h-4" />
             {t('support.back_to_app')}
           </button>
-          <Link
-            to="/help"
-            className="inline-flex items-center text-sm text-on-surface-variant hover:text-accent transition-colors gap-1.5 underline underline-offset-2"
-          >
-            <HelpCircle className="w-4 h-4" />
-            {t('support.help_link')}
-          </Link>
+          {user && (
+            <Link
+              to="/help"
+              className="inline-flex min-h-[44px] items-center text-sm text-on-surface-variant hover:text-accent transition-colors gap-1.5 underline underline-offset-2"
+            >
+              <HelpCircle className="w-4 h-4" />
+              {t('support.help_link')}
+            </Link>
+          )}
           <Link
             to="/privacy"
-            className="inline-flex items-center text-sm text-on-surface-variant hover:text-accent transition-colors gap-1.5 underline underline-offset-2"
+            className="inline-flex min-h-[44px] items-center text-sm text-on-surface-variant hover:text-accent transition-colors gap-1.5 underline underline-offset-2"
           >
             <Shield className="w-4 h-4" />
             {t('support.privacy_policy')}
