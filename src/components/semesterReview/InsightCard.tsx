@@ -52,7 +52,7 @@ export default function InsightCard({
       </p>
       <p className="mt-1 text-sm text-on-surface">{sentence}</p>
       <p className="mt-0.5 text-xs text-on-surface-variant">{insightCompareLabel(insight, t)}</p>
-      <div className="mt-2 flex flex-wrap gap-2 print:hidden">
+      <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" onClick={onShow} className={action}>
           {t(SEE_KEYS[insightDetailKind(insight)])}
         </button>

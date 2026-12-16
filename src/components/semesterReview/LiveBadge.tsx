@@ -22,7 +22,7 @@ export default function LiveBadge({
   if (state === 'single') return null;
   const live = state === 'live';
   return (
-    <span className="inline-flex items-center gap-2 print:hidden" data-testid={testId}>
+    <span className="inline-flex items-center gap-2" data-testid={testId}>
       {live && peers.length > 0 && (
         <span
           className="flex -space-x-1.5"

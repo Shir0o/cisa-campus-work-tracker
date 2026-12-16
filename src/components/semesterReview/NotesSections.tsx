@@ -216,7 +216,7 @@ export function CurrentNotes({
     );
   };
 
-  const addButton = 'inline-flex items-center gap-1.5 rounded-[12px] text-[13px] font-medium text-on-surface print:hidden';
+  const addButton = 'inline-flex items-center gap-1.5 rounded-[12px] text-[13px] font-medium text-on-surface';
   const iconButton =
     'h-9 w-9 inline-flex items-center justify-center rounded-[12px] text-on-surface-variant hover:bg-surface-variant hover:text-on-surface';
 
@@ -240,7 +240,7 @@ export function CurrentNotes({
       {removed && (
         <div
           role="status"
-          className="mb-2 flex items-center gap-3 rounded-[14px] bg-surface-variant px-3 py-2 text-[13px] text-on-surface print:hidden"
+          className="mb-2 flex items-center gap-3 rounded-[14px] bg-surface-variant px-3 py-2 text-[13px] text-on-surface"
         >
           <span className="flex-1">{fill(t('semester_review.notes_deleted'), { title: shown(removed.item) })}</span>
           <button type="button" onClick={undo} className="h-8 px-3 rounded-[12px] font-medium text-on-surface hover:bg-on-surface/[0.06]">
@@ -302,7 +302,7 @@ export function CurrentNotes({
                       type="button"
                       onClick={() => open(item)}
                       aria-label={fill(t('semester_review.notes_edit'), { title: shown(item) })}
-                      className={`${iconButton} print:hidden`}
+                      className={iconButton}
                     >
                       <Pencil className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -310,7 +310,7 @@ export function CurrentNotes({
                       type="button"
                       onClick={() => remove(item, index)}
                       aria-label={fill(t('semester_review.notes_delete'), { title: shown(item) })}
-                      className={`${iconButton} print:hidden`}
+                      className={iconButton}
                     >
                       <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -365,7 +365,7 @@ export function LastNotes({
   return (
     <>
       {onCopy && showCopyAll && missing.length > 0 && (
-        <div className="flex justify-end print:hidden">
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={() => onCopy(missing.map(copyOf))}
@@ -395,7 +395,7 @@ export function LastNotes({
               <button
                 type="button"
                 onClick={() => onCopy([copyOf(section)])}
-                className="mt-2 min-h-8 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-1.5 text-left text-[12px] font-medium leading-tight text-on-surface hover:bg-surface-variant print:hidden"
+                className="mt-2 min-h-8 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-1.5 text-left text-[12px] font-medium leading-tight text-on-surface hover:bg-surface-variant"
               >
                 {fill(t('semester_review.notes_copy_one'), { term })}
               </button>

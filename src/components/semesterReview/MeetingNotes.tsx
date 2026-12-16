@@ -121,7 +121,7 @@ export default function MeetingNotes({
         <h2 className="text-xl font-semibold text-on-surface">{title}</h2>
         <LiveBadge state={live.state} awareness={live.awareness} meUid={byUid} testId={`semester-meeting-live-${meeting.id}`} />
       </div>
-      <div className="mb-3 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] print:hidden">
+      <div className="mb-3 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {/* Keyed by the saved value, so a teammate's change shows here and the
             box shows what was saved once its own save lands. */}
         <label className="block text-[13px] font-medium text-on-surface-variant">
@@ -210,7 +210,7 @@ export default function MeetingNotes({
           {t('semester_review.meeting_save_failed')}
         </p>
       )}
-      <div className="mt-4 print:hidden">
+      <div className="mt-4">
         {confirmDelete ? (
           <div
             className="flex flex-wrap items-center gap-2 rounded-[12px] bg-surface-variant px-3 py-2"

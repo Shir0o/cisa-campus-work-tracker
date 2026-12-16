@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getDocs } from 'firebase/firestore';
-import { ChevronLeft, ChevronRight, Plus, Printer, Snowflake, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Snowflake, X } from 'lucide-react';
 import type * as Y from 'yjs';
 import { db, rtdb, handleFirestoreError, OperationType } from '../lib/firebase';
 import { reviewLiveDocId, useLiveReviewDoc } from '../lib/reviewCollab';
@@ -92,7 +92,7 @@ import InsightCard from '../components/semesterReview/InsightCard';
 // students beforehand, reading each student's history beside them; then the
 // team goes over each student together and writes what was said in Team
 // notes. This term's notes are next term's history, so it carries on by
-// itself. Everything is on the page; printing prints all of it.
+// itself. Everything is on the page.
 //
 // The doc's other sections (Coordination, Campus, Trainees, Church life,
 // Community saints, Misc, the Report) sit after the students, each with the
@@ -107,8 +107,8 @@ const HISTORY_TERMS = 2;
 type MeetingPosition = `meeting:${string}`;
 type Position = 'numbers' | 'students' | 'yp' | 'notOnList' | SectionKey | MeetingPosition;
 /** The review's own sections: what the written count and the Board page freeze
- *  count. The term's meeting notes follow them in the rail, Present and Print,
- *  but are not sections of the review. */
+ *  count. The term's meeting notes follow them in the rail, Present steps
+ *  through them, but are not sections of the review. */
 const POSITIONS: Exclude<Position, MeetingPosition>[] = ['numbers', 'students', 'yp', 'notOnList', ...SECTION_KEYS];
 const meetingPosition = (meetingId: string): MeetingPosition => `meeting:${meetingId}`;
 const isMeetingPosition = (position: Position): position is MeetingPosition => position.startsWith('meeting:');
@@ -221,8 +221,6 @@ export default function SemesterReview() {
       live = false;
     };
   }, []);
-
-  const print = () => window.print();
 
   const id = termId(term);
   useEffect(
@@ -909,7 +907,7 @@ export default function SemesterReview() {
             })}
           </div>
           {pinnedNote && isPinned(sectionDoc(pinnedNote.section).pins, pinnedNote.id) && (
-            <p role="status" aria-live="polite" data-testid="semester-pin-feedback" className="mt-2 text-[11px] text-on-surface-variant print:hidden">
+            <p role="status" aria-live="polite" data-testid="semester-pin-feedback" className="mt-2 text-[11px] text-on-surface-variant">
               <button
                 type="button"
                 onClick={() => {
@@ -969,7 +967,7 @@ export default function SemesterReview() {
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="h-9 shrink-0 whitespace-nowrap px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
+            className="h-9 shrink-0 whitespace-nowrap px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             {t('semester_review.add_student')}
@@ -1077,7 +1075,7 @@ export default function SemesterReview() {
         <button
           type="button"
           onClick={() => setAddingYp(true)}
-          className="h-9 shrink-0 whitespace-nowrap px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5 print:hidden"
+          className="h-9 shrink-0 whitespace-nowrap px-4 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 inline-flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" />
           {t('semester_review.add_yp')}
@@ -1209,10 +1207,10 @@ export default function SemesterReview() {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex flex-col bg-background print:static print:z-auto print:h-auto print:overflow-visible"
+      className="fixed inset-0 z-[60] flex flex-col bg-background"
       data-testid="semester-review-overlay"
     >
-      <header className="flex flex-wrap items-center gap-2 border-b border-outline-variant px-3 py-2 sm:px-4 print:hidden">
+      <header className="flex flex-wrap items-center gap-2 border-b border-outline-variant px-3 py-2 sm:px-4">
         <button
           type="button"
           onClick={() => navigate(-1)}
@@ -1265,14 +1263,6 @@ export default function SemesterReview() {
         </button>
         <button
           type="button"
-          onClick={print}
-          className="h-9 px-3 rounded-[12px] border border-outline-variant text-sm font-medium text-on-surface hover:bg-surface-variant transition-colors inline-flex items-center gap-1.5"
-        >
-          <Printer className="w-4 h-4" aria-hidden="true" />
-          {t('semester_review.print')}
-        </button>
-        <button
-          type="button"
           disabled={!review}
           onClick={() => setFreezeState('confirm')}
           className="h-9 px-4 rounded-[12px] bg-primary text-on-primary text-sm font-medium hover:opacity-90 disabled:opacity-40 transition-opacity inline-flex items-center gap-1.5"
@@ -1283,7 +1273,7 @@ export default function SemesterReview() {
       </header>
 
       {freezeState === 'confirm' && (
-        <div className="flex flex-wrap items-center gap-3 border-b border-outline-variant bg-surface-variant px-4 py-3 print:hidden" role="alertdialog" aria-label={t('semester_review.freeze')}>
+        <div className="flex flex-wrap items-center gap-3 border-b border-outline-variant bg-surface-variant px-4 py-3" role="alertdialog" aria-label={t('semester_review.freeze')}>
           <p className="text-sm text-on-surface flex-1 min-w-[220px]">{t('semester_review.freeze_confirm')}</p>
           <button type="button" onClick={() => setFreezeState('idle')} className="h-9 px-4 rounded-[14px] text-sm font-medium text-on-surface-variant hover:bg-on-surface/[0.08]">
             {t('semester_review.cancel')}
@@ -1294,10 +1284,10 @@ export default function SemesterReview() {
         </div>
       )}
       {freezeState === 'working' && (
-        <p className="border-b border-outline-variant px-4 py-2 text-sm text-on-surface-variant print:hidden">{t('semester_review.freezing')}</p>
+        <p className="border-b border-outline-variant px-4 py-2 text-sm text-on-surface-variant">{t('semester_review.freezing')}</p>
       )}
       {typeof freezeState === 'object' && (
-        <p className="border-b border-outline-variant px-4 py-2 text-sm text-on-surface print:hidden" role="status">
+        <p className="border-b border-outline-variant px-4 py-2 text-sm text-on-surface" role="status">
           {t('semester_review.frozen')}{' '}
           <Link to={boardDocHref(freezeState.docId)} className="underline font-medium">
             {t('semester_review.open_page')}
@@ -1311,7 +1301,7 @@ export default function SemesterReview() {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <nav
           aria-label={t('semester_review.rail_label')}
-          className="flex shrink-0 gap-2 overflow-x-auto border-b border-outline-variant p-2 md:w-64 md:flex-col md:gap-4 md:overflow-visible md:border-b-0 md:border-r md:p-3 print:hidden"
+          className="flex shrink-0 gap-2 overflow-x-auto border-b border-outline-variant p-2 md:w-64 md:flex-col md:gap-4 md:overflow-visible md:border-b-0 md:border-r md:p-3"
         >
           <div className="min-w-0">
             <p className="hidden px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant md:block">
@@ -1339,7 +1329,7 @@ export default function SemesterReview() {
             </ul>
           </div>
           <p
-            className="hidden px-2 text-xs text-on-surface-variant md:mt-auto md:block print:hidden"
+            className="hidden px-2 text-xs text-on-surface-variant md:mt-auto md:block"
             data-testid="semester-moved-note"
           >
             {t('semester_review.moved_note_before')}{' '}
@@ -1354,7 +1344,7 @@ export default function SemesterReview() {
           </p>
         </nav>
 
-        <div ref={column} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8 print:overflow-visible">
+        <div ref={column} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8">
           {loadFailed && <DataLoadError label={t('semester_review.load_label')} onRetry={retry} />}
           {!loadFailed && !review && (
             <div className="text-center py-16 text-on-surface-variant">{t('semester_review.loading')}</div>
@@ -1362,7 +1352,7 @@ export default function SemesterReview() {
 
           {review && before && (
             <>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-medium uppercase tracking-wide text-on-surface-variant">
                   {fill(t('semester_review.position_of'), { n: order + 1, m: positions.length })}
                 </p>
@@ -1388,14 +1378,11 @@ export default function SemesterReview() {
                 </div>
               </div>
 
-              {/* One section at a time; printing shows them all, in doc order. */}
+              {/* One section at a time, in doc order. */}
               {positions.map((position) => (
                 <div
                   key={position}
                   hidden={position !== shown}
-                  // `!` overrides the `hidden` attribute Tailwind makes !important, so
-                  // every section still prints.
-                  className="print:block!"
                   data-testid={`semester-pane-${position}`}
                 >
                   {position === 'numbers'
@@ -1592,7 +1579,7 @@ function StatCards({
               <span className="block h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
             </span>
             <span className="text-xs text-on-surface-variant mt-2">{card.sub}</span>
-            <span className="text-xs font-medium text-on-surface mt-3 underline-offset-2 group-hover:underline print:hidden">
+            <span className="text-xs font-medium text-on-surface mt-3 underline-offset-2 group-hover:underline">
               {t('semester_review.see_who')}
             </span>
           </button>
@@ -1919,7 +1906,7 @@ function PeopleGroups({
                 </span>
               </button>
               {open && !presenting && by && group.uids?.length === 1 && onShareHeading && !sharedUids?.has(group.uids[0]) && (
-                <div className="shrink-0 print:hidden">
+                <div className="shrink-0">
                   <MenuSelect
                     value=""
                     options={(moveTargets ?? [])
@@ -1936,7 +1923,7 @@ function PeopleGroups({
                 <button
                   type="button"
                   onClick={() => void onSplitHeading(group.uids!)}
-                  className="shrink-0 text-[12px] text-on-surface-variant hover:text-on-surface print:hidden"
+                  className="shrink-0 text-[12px] text-on-surface-variant hover:text-on-surface"
                 >
                   {t('semester_review.split_heading', 'Split heading')}
                 </button>
@@ -2206,7 +2193,7 @@ function StudentCard({
   }
 
   const boxClass =
-    'mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-base text-on-surface resize-none overflow-hidden print:border-0 print:p-0';
+    'mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-base text-on-surface resize-none overflow-hidden';
   const field = (key: (typeof NOTE_FIELDS)[number], label: string, placeholder: string) => (
     <label className="block">
       <span className="text-xs font-medium text-on-surface-variant">{label}</span>
@@ -2276,7 +2263,7 @@ function StudentCard({
           </span>
         )}
         {(onRemove || onMove) && !presenting && (
-          <div className="ml-auto flex items-center gap-2 print:hidden">
+          <div className="ml-auto flex items-center gap-2">
             {onMove && (
               <MenuSelect
                 value=""
@@ -2305,7 +2292,7 @@ function StudentCard({
       <p className="text-[13px] text-on-surface-variant mt-1">{facts.join(' · ')}</p>
       {confirmRemove && !presenting && (
         <div
-          className="mt-2 flex flex-wrap items-center gap-2 rounded-[12px] bg-surface-variant px-3 py-2 print:hidden"
+          className="mt-2 flex flex-wrap items-center gap-2 rounded-[12px] bg-surface-variant px-3 py-2"
           role="alertdialog"
           aria-label={t('semester_review.remove')}
         >
@@ -2332,7 +2319,7 @@ function StudentCard({
         </div>
       )}
       {moveState !== 'idle' && (
-        <p className={cn('text-[11px] mt-1 print:hidden', moveState === 'failed' ? 'text-error' : 'text-on-surface-variant')} role="status">
+        <p className={cn('text-[11px] mt-1', moveState === 'failed' ? 'text-error' : 'text-on-surface-variant')} role="status">
           {moveState === 'moving'
             ? t('semester_review.moving')
             : t('semester_review.move_failed')}
@@ -2362,7 +2349,7 @@ function StudentCard({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <p
-                  className={cn('text-[11px] print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
+                  className={cn('text-[11px]', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
                   role="status"
                 >
                   {state === 'saving'
@@ -2461,7 +2448,7 @@ function AddStudent({
     : [];
 
   return (
-    <div className="mb-4 rounded-[20px] bg-background p-4 print:hidden" data-testid={testId}>
+    <div className="mb-4 rounded-[20px] bg-background p-4" data-testid={testId}>
       <div className="flex items-center gap-2">
         <input
           autoFocus

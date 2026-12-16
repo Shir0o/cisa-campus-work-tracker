@@ -227,9 +227,9 @@ export default function SectionNotesEditor({
   const chain = () => editor!.chain().focus();
 
   return (
-    <div className="rounded-[14px] border border-outline-variant bg-background print:border-0" data-testid={testId}>
+    <div className="rounded-[14px] border border-outline-variant bg-background" data-testid={testId}>
       <div
-        className="flex flex-wrap items-center gap-0.5 border-b border-outline-variant px-1.5 py-1 print:hidden"
+        className="flex flex-wrap items-center gap-0.5 border-b border-outline-variant px-1.5 py-1"
         role="toolbar"
         aria-label={label}
       >
