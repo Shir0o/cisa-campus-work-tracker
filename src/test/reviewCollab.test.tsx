@@ -215,6 +215,17 @@ describe('presence in a live box', () => {
     expect(hook.result.current.awareness).toBe(awareness);
   });
 
+  it('publishes presence only while its box is the one on screen (#2278)', async () => {
+    const { hook, props } = setup({ me: { uid: 'u1', name: 'Tony' }, active: false });
+    const awareness = fake.instances[0].awareness as Awareness;
+    await act(() => fake.instances[0].sync());
+    expect(awareness.getLocalState()).toBeNull();
+    act(() => hook.rerender({ ...props, active: true }));
+    expect(awareness.getLocalState()?.user).toEqual({ uid: 'u1', name: 'Tony', color: colorFor('u1') });
+    act(() => hook.rerender({ ...props, active: false }));
+    expect(awareness.getLocalState()).toBeNull();
+  });
+
   it('names someone without a display name', () => {
     expect(liveUserFor({ uid: 'u2', name: null }).name).toBe('Someone');
   });

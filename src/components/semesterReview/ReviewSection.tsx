@@ -131,6 +131,7 @@ export default function ReviewSection({
   onTodoDone,
   foldLast = false,
   presenting = false,
+  active = true,
 }: {
   sectionKey: SectionKey;
   term: Term;
@@ -161,6 +162,8 @@ export default function ReviewSection({
   foldLast?: boolean;
   /** Meeting mode reads the section: no notes editor, pins or to-dos (#2176). */
   presenting?: boolean;
+  /** Whether this section is the one on screen, for presence (#2278). */
+  active?: boolean;
 }) {
   const { t, language } = useLanguage();
   const title = t(`semester_review.section_${sectionKey}`);
@@ -928,6 +931,7 @@ export default function ReviewSection({
     externalEditAt,
     storedEmpty: !notes?.trim(),
     me: by,
+    active,
   });
   const byUid = by?.uid;
   const byName = by?.name ?? null;
