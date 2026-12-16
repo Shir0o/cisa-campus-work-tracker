@@ -728,7 +728,10 @@ export default function SemesterReview() {
   // The doc's other sections, each with its numbers, insights and team notes.
   // Meeting mode folds last term's notes away until the team opens them, and
   // reads the section: no editors, pins or to-dos on the wall (#2176).
-  const section = (key: SectionKey, foldLast = false, presenting = false) =>
+  const section = (
+    key: SectionKey,
+    { foldLast = false, presenting = false, active = true }: { foldLast?: boolean; presenting?: boolean; active?: boolean } = {},
+  ) =>
     review && facts ? (
       <ReviewSection
         key={key}
@@ -751,11 +754,15 @@ export default function SemesterReview() {
         onTodoDone={completeTodo}
         foldLast={foldLast}
         presenting={presenting}
+        active={active}
       />
     ) : null;
 
   // A meeting's pane: its notes beside the sections', read-only in meeting mode.
-  const meetingPane = (position: MeetingPosition, presenting = false) => {
+  const meetingPane = (
+    position: MeetingPosition,
+    { presenting = false, active = true }: { presenting?: boolean; active?: boolean } = {},
+  ) => {
     const meeting = meetings.find((row) => meetingPosition(row.id) === position);
     return meeting ? (
       <MeetingNotes
@@ -765,6 +772,7 @@ export default function SemesterReview() {
         by={by}
         onDeleted={() => setActivePosition('numbers')}
         presenting={presenting}
+        active={active}
       />
     ) : null;
   };
@@ -1196,8 +1204,8 @@ export default function SemesterReview() {
           : presentAt === 'notOnList'
             ? notOnListBody
             : isMeetingPosition(presentAt)
-              ? meetingPane(presentAt, true)
-              : section(presentAt, true, true);
+              ? meetingPane(presentAt, { presenting: true })
+              : section(presentAt, { foldLast: true, presenting: true });
 
   return (
     <div
@@ -1399,8 +1407,8 @@ export default function SemesterReview() {
                         : position === 'notOnList'
                           ? notOnListBody
                           : isMeetingPosition(position)
-                            ? meetingPane(position)
-                            : section(position)}
+                            ? meetingPane(position, { active: shown === position })
+                            : section(position, { active: shown === position })}
                 </div>
               ))}
             </>

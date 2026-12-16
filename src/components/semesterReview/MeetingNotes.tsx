@@ -44,6 +44,7 @@ export default function MeetingNotes({
   by,
   onDeleted,
   presenting = false,
+  active = true,
 }: {
   termId: string;
   meeting: ReviewMeeting;
@@ -51,6 +52,8 @@ export default function MeetingNotes({
   /** The meeting is gone; the page moves off its pane. */
   onDeleted: () => void;
   presenting?: boolean;
+  /** Whether this meeting's pane is the one on screen, for presence (#2278). */
+  active?: boolean;
 }) {
   const { t } = useLanguage();
   const [failed, setFailed] = useState(false);
@@ -63,6 +66,7 @@ export default function MeetingNotes({
     externalEditAt: meeting.externalEditAt,
     storedEmpty: !meeting.notes.trim(),
     me: by,
+    active,
   });
   const byUid = by?.uid;
   const byName = by?.name ?? null;

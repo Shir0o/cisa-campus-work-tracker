@@ -21,11 +21,13 @@ vi.mock('../lib/firebase', () => ({
 // Live boxes: a test hands a box its live doc by id suffix; every other box
 // stays single-user, as it does when the realtime backend can't be reached.
 const liveDocs = vi.hoisted(() => new Map<string, unknown>());
+const liveDocCalls = vi.hoisted(() => [] as { docId: string | null; active?: boolean }[]);
 vi.mock('../lib/reviewCollab', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/reviewCollab')>();
   return {
     ...actual,
-    useLiveReviewDoc: ({ docId }: { docId: string | null }) => {
+    useLiveReviewDoc: ({ docId, active }: { docId: string | null; active?: boolean }) => {
+      liveDocCalls.push({ docId, active });
       const match = docId ? [...liveDocs].find(([suffix]) => docId.endsWith(suffix)) : undefined;
       return match ? { state: 'live', doc: match[1] } : { state: 'single', doc: null };
     },
@@ -423,6 +425,20 @@ describe('Semester review page', () => {
     createReviewMeeting.mockClear();
     saveReviewMeeting.mockClear();
     deleteReviewMeeting.mockClear();
+  });
+
+  it('publishes presence only from the section on screen, not every section (#2278)', async () => {
+    sectionStore[nowKey] = { campus: notesOf(''), trainees: notesOf('') };
+    liveDocCalls.length = 0;
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    const active = (suffix: string) =>
+      [...liveDocCalls].reverse().find((call) => call.docId?.endsWith(suffix))?.active;
+    expect(active('~section~campus')).toBe(false);
+    expect(active('~section~trainees')).toBe(false);
+    openSection('Campus');
+    expect(active('~section~campus')).toBe(true);
+    expect(active('~section~trainees')).toBe(false);
   });
 
   it('opens on the numbers, with the students one rail click away', async () => {
@@ -1597,6 +1613,20 @@ describe('meeting notes', () => {
   });
   afterEach(() => {
     for (const key of Object.keys(meetingStore)) delete meetingStore[key];
+  });
+
+  it('publishes presence only from the meeting pane on screen (#2278)', async () => {
+    seed(review, kickoff);
+    liveDocCalls.length = 0;
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+    const active = (suffix: string) =>
+      [...liveDocCalls].reverse().find((call) => call.docId?.endsWith(suffix))?.active;
+    expect(active('~meeting~m-review')).toBe(false);
+    expect(active('~meeting~m-kickoff')).toBe(false);
+    fireEvent.click(within(rail()).getByRole('button', { name: /^Team Review Dec 8/ }));
+    expect(active('~meeting~m-review')).toBe(true);
+    expect(active('~meeting~m-kickoff')).toBe(false);
   });
 
   it('lists the term\'s meetings in a third rail group, oldest first, each with its short date, then the add button', async () => {

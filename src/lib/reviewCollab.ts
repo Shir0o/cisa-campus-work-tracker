@@ -45,6 +45,27 @@ export interface LiveReviewDocOptions {
   storedEmpty: boolean;
   /** Who is writing, so teammates see their face and caret in the box. */
   me?: { uid: string; name: string | null } | null;
+  /** Whether the box is the one on screen. An off-screen box still joins its
+   *  live doc, but publishes no presence, so a teammate shows on the section
+   *  they are viewing rather than every section on the page (#2278). */
+  active?: boolean;
+}
+
+// Publish (or clear) the local awareness state the box's faces read. Off-screen
+// and signed-out boxes keep no state, so no ghost face is published either.
+function publishPresence(
+  awareness: Awareness,
+  active: boolean,
+  who: { uid: string; name: string | null } | null | undefined,
+): void {
+  const current = awareness.getLocalState() as { user?: LiveUser } | null;
+  if (!active || !who) {
+    if (current !== null) awareness.setLocalState(null);
+    return;
+  }
+  const user = liveUserFor(who);
+  if (current?.user?.uid === user.uid && current.user.name === user.name && current.user.color === user.color) return;
+  awareness.setLocalState({ ...(current ?? {}), user });
 }
 
 /** What a live box tells teammates about who is in it (Yjs awareness `user`). */
@@ -80,6 +101,7 @@ export function useLiveReviewDoc({
   externalEditAt,
   storedEmpty,
   me,
+  active = true,
 }: LiveReviewDocOptions): LiveReviewState {
   const [live, setLive] = useState<{ doc: Y.Doc; awareness: Awareness } | null>(null);
   const [gaveUp, setGaveUp] = useState<string | null>(null);
@@ -89,12 +111,14 @@ export function useLiveReviewDoc({
   const tokenRef = useRef(externalEditAt);
   const storedEmptyRef = useRef(storedEmpty);
   const meRef = useRef(me);
+  const activeRef = useRef(active);
   useEffect(() => {
     seedRef.current = seed;
     reseedRef.current = reseed;
     tokenRef.current = externalEditAt;
     storedEmptyRef.current = storedEmpty;
     meRef.current = me;
+    activeRef.current = active;
   });
 
   useEffect(() => {
@@ -103,8 +127,7 @@ export function useLiveReviewDoc({
     // Who is in the box: the provider publishes this over the doc's ephemeral
     // awareness node, and the box's caret moves ride on it too.
     const awareness = new Awareness(doc);
-    const who = meRef.current;
-    if (who) awareness.setLocalStateField('user', liveUserFor(who));
+    publishPresence(awareness, activeRef.current, meRef.current);
     let closed = false;
     const close = () => {
       providerRef.current = null;
@@ -161,6 +184,14 @@ export function useLiveReviewDoc({
       close();
     };
   }, [rtdb, docId]);
+
+  // The box came on screen or went off it: publish or drop our presence.
+  const meUid = me?.uid;
+  const meName = me?.name ?? null;
+  useEffect(() => {
+    const awareness = providerRef.current?.awareness;
+    if (awareness) publishPresence(awareness, active, meRef.current);
+  }, [active, meUid, meName]);
 
   // A connector edit landed in the stored copy: apply it to the live doc once,
   // on open or as it arrives, so the next save can't write the old text back.
