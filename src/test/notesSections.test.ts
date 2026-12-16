@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composeNotesSections, demoteHeadings, parseLastNotesSections, parseNotesSections } from '../lib/notesSections';
+import { composeNotesSections, copiedTitle, demoteHeadings, hasSectionTitle, parseLastNotesSections, parseNotesSections } from '../lib/notesSections';
 
 describe('parseNotesSections', () => {
   it('reads nothing from blank notes', () => {
@@ -71,6 +71,20 @@ describe('demoteHeadings', () => {
     expect(demoteHeadings('Lead\n## A\n### Sub\n```\n## code\n```\n#nope')).toBe(
       'Lead\n### A\n#### Sub\n```\n## code\n```\n#nope',
     );
+  });
+});
+
+describe('copied section titles', () => {
+  const note = "(copied from Spring '26)";
+
+  it('appends the copied-from note to the source title', () => {
+    expect(copiedTitle('Lunch', note)).toBe("Lunch (copied from Spring '26)");
+  });
+
+  it('finds a current section by its plain title or its copied title', () => {
+    expect(hasSectionTitle(['lunch'], 'Lunch', note)).toBe(true);
+    expect(hasSectionTitle([`Lunch ${note}`], 'Lunch', note)).toBe(true);
+    expect(hasSectionTitle(['Bible study'], 'Lunch', note)).toBe(false);
   });
 });
 
