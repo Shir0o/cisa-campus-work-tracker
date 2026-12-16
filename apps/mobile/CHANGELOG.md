@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.5...v1.19.0) (2026-12-16)
+
+
+### Features
+
+* **mobile:** home and lock screen widgets + What's new sheet ([#2254](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2254)) ([6284858](https://github.com/Shir0o/cisa-campus-work-tracker/commit/6284858adede89d93a86467003e6c6f22050ed67))
+
 ## [1.18.5](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.4...v1.18.5) (2026-12-16)
 
 
