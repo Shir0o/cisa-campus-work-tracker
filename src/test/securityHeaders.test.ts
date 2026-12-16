@@ -89,6 +89,77 @@ describe('public/_headers', () => {
     expect(blocks['/*']['x-robots-tag']).toContain('noindex');
   });
 
+  describe('Content-Security-Policy-Report-Only', () => {
+    const raw = blocks['/*']['content-security-policy-report-only'] ?? '';
+    const csp: Record<string, string[]> = {};
+    for (const part of raw.split(';')) {
+      const [name, ...sources] = part.trim().split(/\s+/);
+      if (name) csp[name] = sources;
+    }
+
+    it('is present, and no enforcing Content-Security-Policy is set yet', () => {
+      expect(raw).not.toBe('');
+      expect(blocks['/*']['content-security-policy']).toBeUndefined();
+    });
+
+    it('fits Cloudflare\'s 2000-character header line limit', () => {
+      expect(raw.length).toBeLessThan(2000);
+    });
+
+    it('is closed by default, with no inline script or eval', () => {
+      expect(csp['default-src']).toEqual(["'self'"]);
+      expect(csp['script-src']).not.toContain("'unsafe-inline'");
+      expect(csp['script-src']).not.toContain("'unsafe-eval'");
+      expect(csp['object-src']).toEqual(["'none'"]);
+      expect(csp['base-uri']).toEqual(["'self'"]);
+      expect(csp['frame-ancestors']).toEqual(["'none'"]);
+    });
+
+    it('allows the Firebase Auth helper, App Check reCAPTCHA and the Firebase APIs', () => {
+      expect(csp['script-src']).toEqual(
+        expect.arrayContaining([
+          'https://apis.google.com',
+          'https://www.google.com/recaptcha/',
+          'https://www.gstatic.com/recaptcha/',
+        ]),
+      );
+      expect(csp['frame-src']).toEqual(
+        expect.arrayContaining(["'self'", 'https://*.firebaseapp.com', 'https://www.google.com']),
+      );
+      expect(csp['connect-src']).toEqual(
+        expect.arrayContaining([
+          "'self'",
+          'https://firestore.googleapis.com',
+          'https://identitytoolkit.googleapis.com',
+          'https://securetoken.googleapis.com',
+          'https://firebasestorage.googleapis.com',
+          'https://content-firebaseappcheck.googleapis.com',
+          'wss://*.firebaseio.com',
+          'https://*.ingest.sentry.io',
+        ]),
+      );
+    });
+
+    it('serves fonts and the service worker from the app itself', () => {
+      expect(csp['font-src']).toEqual(["'self'"]);
+      expect(csp['worker-src']).toEqual(["'self'"]);
+    });
+
+    it('covers the Firebase auth domain the app is configured with', () => {
+      const config = JSON.parse(
+        readFileSync(join(root, 'firebase-applet-config.json'), 'utf8'),
+      ) as { authDomain: string };
+      expect(config.authDomain.endsWith('.firebaseapp.com')).toBe(true);
+      expect(csp['frame-src']).toContain('https://*.firebaseapp.com');
+    });
+
+    it('only reports to an https endpoint, when it reports at all', () => {
+      for (const uri of csp['report-uri'] ?? []) {
+        expect(uri).toMatch(/^https:\/\//);
+      }
+    });
+  });
+
   it('ensures /manifest.json has Cache-Control: no-cache for prompt PWA updates', () => {
     expect(blocks['/manifest.json']).toBeDefined();
     expect(blocks['/manifest.json']['cache-control']).toBe('no-cache');
