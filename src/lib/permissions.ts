@@ -58,6 +58,7 @@ export const ROUTE_MIN_ROLE: Record<string, AppRole> = {
   // Semester review reads every person and the whole interaction log, and
   // freezes into the Board, so it is Full-timers only like both of those.
   '/semester-review': 'admin',
+  '/newsletter': 'admin',
   // Gatherings carries the whole contact database — the missed list, the
   // rosters, the walk-in picker, and a door into every person's detail page.
   // A Trainee takes the allowlist path below and is not on it (#1834).
@@ -132,6 +133,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/semester-review', label: 'Semester review', minRole: 'admin' },
   { href: '/attendance', label: 'Gatherings', minRole: 'manager' },
   { href: '/bible-study', label: 'Bible study', minRole: 'admin' },
+  { href: '/newsletter', label: 'Newsletter', minRole: 'admin' },
   { href: '/prayer', label: 'On our hearts', minRole: 'manager' },
   { href: '/answered', label: 'Answered', minRole: 'manager' },
   { href: '/coordination', label: 'Coordination Notes', minRole: 'admin' },
@@ -241,7 +243,7 @@ export function moreNavFor(role: AppRole | string | null): NavItem[] {
 const NAV_GROUPS: Record<NavGroupLabel, string[]> = {
   Today: ['/', '/coordination', '/ask', '/around', '/feedback'],
   People: ['/directory', '/board/stages', '/trainees', '/visits', '/history', '/semester-review'],
-  Gatherings: ['/attendance', '/bible-study'],
+  Gatherings: ['/attendance', '/bible-study', '/newsletter'],
   Prayer: ['/prayer', '/answered'],
 };
 

@@ -122,7 +122,7 @@ describe('canAccessRoute()', () => {
     // '/bible-study/present' is any signed-in user's: the code anyone in the
     // room may hold up. Only '/bible-study' — the archive — stays admin.
     manager:  ['/', '/directory', '/feedback', '/settings', '/bible-study/present'],
-    admin:    ['/attendance', '/prayer', '/settings', '/feedback', '/', '/directory', '/history', '/semester-review', '/coordination', '/answered', '/bible-study', '/bible-study/present', '/around', '/ask', '/board/stages', '/trainees', '/visits', 'https://shared-calendar-6u6.pages.dev/'],
+    admin:    ['/attendance', '/prayer', '/settings', '/feedback', '/', '/directory', '/history', '/semester-review', '/coordination', '/answered', '/bible-study', '/bible-study/present', '/around', '/ask', '/board/stages', '/trainees', '/visits', '/newsletter', 'https://shared-calendar-6u6.pages.dev/'],
   };
 
   for (const [role, allowed] of Object.entries(matrix)) {
@@ -294,6 +294,7 @@ describe('TopNav primary tabs per role', () => {
       'Gatherings',
       'Looking back',
       'My Day',
+      'Newsletter',
       'Semester review',
       'Stage board',
       'To ask',
@@ -734,7 +735,7 @@ describe('groupedNavFor() — rail destination groups (#662)', () => {
     admin: [
       { label: 'Today', hrefs: ['/', '/coordination', '/ask', '/around', '/feedback'] },
       { label: 'People', hrefs: ['/directory', '/board/stages', '/trainees', '/visits', '/history', '/semester-review'] },
-      { label: 'Gatherings', hrefs: ['/attendance', '/bible-study'] },
+      { label: 'Gatherings', hrefs: ['/attendance', '/bible-study', '/newsletter'] },
       { label: 'Prayer', hrefs: ['/prayer', '/answered'] },
     ],
     manager: [
