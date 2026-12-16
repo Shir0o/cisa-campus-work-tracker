@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.4](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.3...v1.18.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **privacy:** harden pushToken rule, scrub error logs, and self-host fonts ([#2249](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2249)) ([96affa8](https://github.com/Shir0o/cisa-campus-work-tracker/commit/96affa86dcc6dd53b709aad20b898e18e901bf01))
+
 ## [1.18.3](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.2...v1.18.3) (2026-12-15)
 
 
