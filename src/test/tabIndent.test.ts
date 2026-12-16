@@ -147,6 +147,34 @@ describe('Tab over a selection', () => {
     const { from, to } = ed.state.selection;
     expect(ed.state.doc.textBetween(from, to, '|')).toBe('two|three');
   });
+
+  it('leaves the next block alone when the selection ends at its start', () => {
+    const ed = make(ul(li('one'), li('two'), li('three')));
+    let from = -1;
+    let to = -1;
+    ed.state.doc.descendants((node, pos) => {
+      if (!node.isText) return;
+      if (node.text === 'two') from = pos;
+      if (node.text === 'three') to = pos;
+    });
+    ed.commands.setTextSelection({ from, to });
+    indentSelection(ed);
+    expect(outline(ed)).toEqual(['- one', '  - two', '- three']);
+  });
+
+  it('indents only the selected nested item, never its parent', () => {
+    const ed = make(ul(li('one'), li('two', ul(li('two-a'), li('two-b'))), li('three')));
+    select(ed, 'two-b', 'two-b');
+    indentSelection(ed);
+    expect(outline(ed)).toEqual(['- one', '- two', '  - two-a', '    - two-b', '- three']);
+  });
+
+  it('indents only the selected hard-break line', () => {
+    const ed = make('<p>first<br>second<br>third</p>');
+    select(ed, 'second', 'second');
+    indentSelection(ed);
+    expect(ed.state.doc.textBetween(0, ed.state.doc.content.size, '|', '/')).toBe('first/  second/third');
+  });
 });
 
 describe('Shift-Tab over a selection', () => {
