@@ -33,6 +33,9 @@ third-party widget library.
 3. Add one line to `ANDROID_WIDGETS` in `plugins/withWidgets.js`.
 4. Read data with `SnapshotStore.load(context)`; open the app with
    `WidgetLinks.open(context, "path")`.
+5. If what it shows depends on the day, extend `DayWidgetProvider`
+   (`WidgetShared.kt`) and mark its line `daily: true`; see "The day rolling
+   over" below.
 
 The plugin fills `__URL_SCHEME__` (the app's URL scheme) and `__PACKAGE__` (the
 Android package) in copied files. `plugins/withWidgets.test.js` checks that each
@@ -50,6 +53,7 @@ JSON string under the key `widgetSnapshot`: on iOS in
 {
   "v": 1,                        // readers ignore any other version
   "updatedAt": "2026-12-15T…Z",
+  "day": "2026-12-15",           // local day the counts and `today` are for
   "signedIn": true,
   "isFullTimer": false,
   "labels": { "quickAdd", "onYou", "around", "notReached", "today",
@@ -60,12 +64,38 @@ JSON string under the key `widgetSnapshot`: on iOS in
   "notReached": { "count": 2 },
   "today": {
     "dayGoal": { "target": 5, "added": 2 } | null,
-    "todos": [{ "id", "title", "due": "ISO" | null }]  // at most 3
+    "todos": [{ "id", "title", "due": "YYYY-MM-DD" | null }]  // at most 3; due is the local day
   },
+  "todayWeek": [{ "date", "dayGoal", "todos" }], // `today` for today + next 6 local days
   "prayer": { "id", "text" } | null      // one of your own prayers, changes daily
   "prayerWeek": [{ "date", "id", "text" }] // today + next 6 local days (YYYY-MM-DD), for midnight rollover
 }
 ```
+
+`due` is a bare local day, so a reader must parse it in the phone's own time
+zone: read as an ISO 8601 instant it is midnight UTC, a day early anywhere
+behind UTC.
+
+## The day rolling over
+
+Only the app writes the snapshot, so with the app closed the widgets have to
+move to a new day on their own.
+
+- `day` is the local day the counts and `today` were worked out for. On a
+  later day the count widgets show "–" instead of a number, until the app
+  writes again.
+- The Today widget draws the `todayWeek` entry for the current day, each worked
+  out as the app would on that day (to-dos coming due, the day goal starting
+  from zero). Past the end of the week it lists nothing.
+- The Prayer widget draws the `prayerWeek` entry for the current day.
+- **iOS**: each timeline has an entry at the next local midnight, and every
+  view compares its entry's date with the snapshot (`isCurrent(on:)`,
+  `today(on:)`, `prayer(on:)`).
+- **Android**: the count, Today and Prayer widgets extend `DayWidgetProvider`.
+  It sets an inexact alarm for the next local midnight on every redraw, and
+  redraws when the clock or the time zone changes (`TIME_SET`,
+  `TIMEZONE_CHANGED`, registered for the `daily` widgets). The alarm does not
+  survive a reboot; the next redraw sets it again.
 
 Every number comes from the same `@cisa/core` function the app's own screen
 uses for it. The snapshot is built from data the role home already subscribes
@@ -99,8 +129,12 @@ does the work, as the signed-in user, through its normal data layer.
   to-do in the home's own tasks subscription (no new query) and checks it with
   `decideTodoDone` (`src/lib/widgetTodoDone.ts`). That uses My Day's rule:
   assigned to the reader, still open, and not while impersonating. If the
-  check passes it calls `setTodoDone`, the same write My Day makes, and shows a
-  snackbar with Undo. Otherwise it shows a short message and writes nothing.
+  check passes it calls `setTodoDone`, the same write My Day makes, and the
+  snackbar says what happened: done (with Undo), or that the write failed. If
+  the write has not finished within 4 s (offline, Firestore holds it until it
+  is back online), it says the to-do is done on this phone and will sync, moves
+  on to the next link, and reports the write if it later fails. If the check
+  fails it shows a short message and writes nothing.
   The same link arriving twice within 5 s (cold start plus URL event) is
   handled once. The home's subscription then republishes, and the next
   snapshot drops the row. The widget keeps showing the row until then.
@@ -112,7 +146,11 @@ does the work, as the signed-in user, through its normal data layer.
   **counts only**. Never show a name, a to-do title or prayer text there: anyone
   holding the phone can see them.
 - Names, to-do titles and prayer text appear only in **Home Screen**
-  (`.system*`) families.
-- On sign-out the app replaces the snapshot with a signed-out one
-  (`signedIn: false`, no data). A widget then shows `labels.signedOut`.
+  (`.system*`) families. On iOS they are also marked `.privacySensitive()`, so
+  they are redacted while the phone is locked, including in StandBy, where a
+  `.systemSmall` widget can show. That has to be checked on a device.
+- Whenever there is no approved user of their own (signed out, not approved
+  yet or any more, no role, or the owner seeing the app as someone else), the
+  app replaces the snapshot with a signed-out one (`signedIn: false`, no data).
+  A widget then shows `labels.signedOut`.
 - The snapshot holds only what the signed-in user can already see in the app.

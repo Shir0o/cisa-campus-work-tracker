@@ -9,6 +9,7 @@ type AuthState = {
   uid: string | null;
   role: string | null;
   isApproved: boolean;
+  isImpersonating: boolean;
   loading: boolean;
 };
 
@@ -34,11 +35,18 @@ jest.mock('../../modules/widget-bridge', () => ({ setSnapshot: jest.fn(), clear:
 
 import { setSnapshot } from '../../modules/widget-bridge';
 
-const auth: AuthState = { user: null, uid: null, role: null, isApproved: false, loading: false };
+const auth: AuthState = {
+  user: null,
+  uid: null,
+  role: null,
+  isApproved: false,
+  isImpersonating: false,
+  loading: false,
+};
 (globalThis as unknown as { __widgetAuth: AuthState }).__widgetAuth = auth;
 
 const signIn = (uid: string, role = 'manager') =>
-  Object.assign(auth, { user: { uid }, uid, role, isApproved: true, loading: false });
+  Object.assign(auth, { user: { uid }, uid, role, isApproved: true, isImpersonating: false, loading: false });
 
 const feed = (over: Partial<WidgetFeed> = {}): WidgetFeed => ({
   uid: 'me',
@@ -59,7 +67,14 @@ let appStateCb: ((state: AppStateStatus) => void) | null = null;
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
-  Object.assign(auth, { user: null, uid: null, role: null, isApproved: false, loading: false });
+  Object.assign(auth, {
+    user: null,
+    uid: null,
+    role: null,
+    isApproved: false,
+    isImpersonating: false,
+    loading: false,
+  });
   publishWidgetFeed(null);
   mockGoalCb = null;
   mockPrayersCb = null;
@@ -151,6 +166,69 @@ describe('useWidgetSnapshot', () => {
 
     expect(lastWritten()).toMatchObject({ signedIn: false, onYou: { count: 0 }, prayer: null });
     expect(JSON.stringify(lastWritten())).not.toContain('"count":7');
+  });
+
+  it('clears the widgets when the signed-in account loses its access', async () => {
+    signIn('me');
+    const { rerender } = await renderHook(() => useWidgetSnapshot());
+    await act(async () => publishWidgetFeed(feed({ onYouCount: 7 })));
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+    expect(lastWritten()).toMatchObject({ signedIn: true, onYou: { count: 7 } });
+
+    // Still signed in to Firebase, but no longer approved (revoked or unapproved).
+    Object.assign(auth, { isApproved: false });
+    await rerender({});
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    expect(lastWritten()).toMatchObject({ signedIn: false, onYou: { count: 0 }, prayer: null });
+    expect(JSON.stringify(lastWritten())).not.toContain('"count":7');
+  });
+
+  it('clears the widgets when the account’s role is taken away', async () => {
+    signIn('me');
+    const { rerender } = await renderHook(() => useWidgetSnapshot());
+    await act(async () => publishWidgetFeed(feed({ onYouCount: 7 })));
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    Object.assign(auth, { role: null });
+    await rerender({});
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    expect(lastWritten()).toMatchObject({ signedIn: false, onYou: { count: 0 } });
+  });
+
+  it('writes the empty snapshot for a signed-in account that is not approved yet', async () => {
+    Object.assign(auth, { user: { uid: 'new' }, uid: 'new', role: 'manager', isApproved: false });
+    await renderHook(() => useWidgetSnapshot());
+    await act(async () => publishWidgetFeed(feed({ uid: 'new', onYouCount: 7 })));
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    expect(written()).toHaveLength(1);
+    expect(lastWritten()).toMatchObject({ signedIn: false, onYou: { count: 0 } });
+  });
+
+  it('clears the widgets, and writes no one’s data, while the owner sees the app as someone else', async () => {
+    signIn('me');
+    const { rerender } = await renderHook(() => useWidgetSnapshot());
+    await act(async () => publishWidgetFeed(feed({ onYouCount: 7 })));
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    // Impersonating: uid is now the other person's.
+    Object.assign(auth, { uid: 'someone-else', isImpersonating: true });
+    await rerender({});
+    await act(async () => publishWidgetFeed(feed({ uid: 'someone-else', onYouCount: 9 })));
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    expect(lastWritten()).toMatchObject({ signedIn: false, onYou: { count: 0 } });
+    expect(written().some((snap) => snap.onYou.count === 9)).toBe(false);
+
+    // Back to their own view: their own data again.
+    Object.assign(auth, { uid: 'me', isImpersonating: false });
+    await rerender({});
+    await act(async () => publishWidgetFeed(feed({ onYouCount: 7 })));
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    expect(lastWritten()).toMatchObject({ signedIn: true, onYou: { count: 7 } });
   });
 
   it('writes nothing while the session is still loading', async () => {

@@ -1,6 +1,9 @@
 package __PACKAGE__
 
 import android.content.Context
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -26,5 +29,27 @@ object SnapshotStore {
     } catch (e: JSONException) {
       null
     }
+  }
+
+  /** `yyyy-MM-dd` for today, in the phone's own time zone. */
+  fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+  /** Whether the snapshot's counts were worked out today. On a later day they
+   *  may be wrong (to-dos come due, the day goal restarts), so a widget hides
+   *  them until the app writes again. */
+  fun isToday(snapshot: JSONObject): Boolean = snapshot.optString("day") == todayKey()
+
+  /** What the Today widget shows today: the `todayWeek` entry for today, else
+   *  `today` if the snapshot is from today, else null (too old to say). */
+  fun today(snapshot: JSONObject): JSONObject? {
+    val key = todayKey()
+    val week = snapshot.optJSONArray("todayWeek")
+    if (week != null) {
+      for (i in 0 until week.length()) {
+        val day = week.optJSONObject(i)
+        if (day?.optString("date") == key) return day
+      }
+    }
+    return if (isToday(snapshot)) snapshot.optJSONObject("today") else null
   }
 }

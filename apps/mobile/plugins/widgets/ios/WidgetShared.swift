@@ -55,9 +55,11 @@ struct SnapshotEntry: TimelineEntry {
   let snapshot: WidgetSnapshot?
 }
 
-/// One entry now, re-read at the next local midnight. The app reloads every
-/// timeline whenever it writes a snapshot (modules/widget-bridge), so the
-/// midnight refresh is only for the day rolling over with the app closed.
+/// One entry now and one at the next local midnight, then a fresh timeline.
+/// The app reloads every timeline whenever it writes a snapshot
+/// (modules/widget-bridge), so the midnight entry is only for the day rolling
+/// over with the app closed: each view compares the entry's date with the
+/// snapshot's `day`, so yesterday's counts are hidden and Today moves on.
 struct SnapshotTimelineProvider: TimelineProvider {
   func placeholder(in context: Context) -> SnapshotEntry {
     SnapshotEntry(date: Date(), snapshot: nil)
@@ -69,7 +71,11 @@ struct SnapshotTimelineProvider: TimelineProvider {
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
     let now = Date()
-    let entry = SnapshotEntry(date: now, snapshot: SnapshotStore.load())
-    completion(Timeline(entries: [entry], policy: .after(nextLocalMidnight(after: now))))
+    let snapshot = SnapshotStore.load()
+    let entries = [
+      SnapshotEntry(date: now, snapshot: snapshot),
+      SnapshotEntry(date: nextLocalMidnight(after: now), snapshot: snapshot),
+    ]
+    completion(Timeline(entries: entries, policy: .atEnd))
   }
 }

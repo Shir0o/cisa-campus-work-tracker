@@ -16,6 +16,7 @@ import {
   isDayGoalShowing,
   reachByContact,
   splitPrayers,
+  toLocalDate,
   unreachedContacts,
   type Contact,
   type DayGoal,
@@ -55,14 +56,28 @@ export interface WidgetLabels {
 export interface WidgetTodo {
   id: string;
   title: string;
-  /** The to-do's due date as stored (ISO), or null. */
+  /** The local calendar day the to-do is due (`YYYY-MM-DD`), or null. A bare
+   *  day, so a widget never shifts it through UTC. */
   due: string | null;
+}
+
+/** What the Today widget shows for one local day. */
+export interface WidgetToday {
+  /** That day's new people against the team's number; null when no goal shows. */
+  dayGoal: { target: number; added: number } | null;
+  todos: WidgetTodo[];
 }
 
 export interface WidgetSnapshot {
   v: typeof WIDGET_SNAPSHOT_VERSION;
   /** ISO time the snapshot was built. */
   updatedAt: string;
+  /**
+   * The local calendar day (`YYYY-MM-DD`) the day-relative figures were worked
+   * out for: the counts and `today`. On a later day a widget hides the counts
+   * and draws Today from `todayWeek`, until the app writes again.
+   */
+  day: string;
   signedIn: boolean;
   isFullTimer: boolean;
   labels: WidgetLabels;
@@ -70,11 +85,13 @@ export interface WidgetSnapshot {
   /** Full-timers only: the Around the team cards still to work through. */
   around: { count: number } | null;
   notReached: { count: number };
-  today: {
-    /** Today's new people against the team's number; null when no goal shows. */
-    dayGoal: { target: number; added: number } | null;
-    todos: WidgetTodo[];
-  };
+  today: WidgetToday;
+  /**
+   * Today and each of the next six local days (`YYYY-MM-DD`), each worked out
+   * as the app would on that day, so the Today widget rolls over at midnight
+   * while the app is closed. Empty when signed out.
+   */
+  todayWeek: ({ date: string } & WidgetToday)[];
   /** One of the reader's own open prayers, the same one all day. */
   prayer: { id: string; text: string } | null;
   /**
@@ -123,11 +140,17 @@ function labelsFor(t: TranslateFunction): WidgetLabels {
   };
 }
 
-/** What the widgets show when nobody is signed in: no one's data at all. */
+/** `YYYY-MM-DD` for the local calendar day of `d`. */
+const localDateKey = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** What the widgets show when there is no approved user of their own (signed
+ *  out, not approved, or impersonating): no one's data at all. */
 export function emptySnapshot(t: TranslateFunction, now: number = Date.now()): WidgetSnapshot {
   return {
     v: WIDGET_SNAPSHOT_VERSION,
     updatedAt: new Date(now).toISOString(),
+    day: localDateKey(new Date(now)),
     signedIn: false,
     isFullTimer: false,
     labels: labelsFor(t),
@@ -135,16 +158,14 @@ export function emptySnapshot(t: TranslateFunction, now: number = Date.now()): W
     around: null,
     notReached: { count: 0 },
     today: { dayGoal: null, todos: [] },
+    todayWeek: [],
     prayer: null,
     prayerWeek: [],
   };
 }
 
-const PRAYER_WEEK_DAYS = 7;
-
-/** `YYYY-MM-DD` for the local calendar day of `d`. */
-const localDateKey = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** How many local days, from today, `todayWeek` and `prayerWeek` cover. */
+const WEEK_DAYS = 7;
 
 /** The local calendar day `now` falls on, as a whole day number. */
 const localDayNumber = (now: number) => {
@@ -187,15 +208,30 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
         }
       : null;
 
-  const todos = ftTodos(input.tasks, uid, now);
+  // What the Today widget shows on the local day `at` falls on.
   const goal = input.dayGoal;
-  const dayGoal =
-    goal && goal.on && isDayGoalShowing(goal.dayGoalUntil, now)
-      ? {
-          target: goal.count,
-          added: isFullTimer ? goalNewToday(contacts, now) : goalCountFor(contacts, uid, now),
-        }
-      : null;
+  const todayAt = (at: number): WidgetToday => {
+    const todos = ftTodos(input.tasks, uid, at);
+    return {
+      dayGoal:
+        goal && goal.on && isDayGoalShowing(goal.dayGoalUntil, at)
+          ? {
+              target: goal.count,
+              added: isFullTimer ? goalNewToday(contacts, at) : goalCountFor(contacts, uid, at),
+            }
+          : null,
+      todos: [...todos.today, ...todos.laterThisWeek].slice(0, WIDGET_TODO_LIMIT).map((task) => {
+        const due = toLocalDate(task.dueDate);
+        return { id: task.id, title: task.title, due: due ? localDateKey(due) : null };
+      }),
+    };
+  };
+  // Now, then the same time of day on each of the next six local days.
+  const week = Array.from({ length: WEEK_DAYS }, (_, i) => {
+    const day = new Date(now);
+    day.setDate(day.getDate() + i);
+    return day;
+  });
 
   // Prayer of the day: a stable order, stepped through one prayer a day.
   const open = splitPrayers([], new Set(), input.personalPrayers).activePersonalPrayers
@@ -203,12 +239,12 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const pickFor = (at: number) => (open.length ? open[localDayNumber(at) % open.length] : null);
   const picked = pickFor(now);
-  const prayerWeek = Array.from({ length: open.length ? PRAYER_WEEK_DAYS : 0 }, (_, i) => {
-    const day = new Date(now);
-    day.setDate(day.getDate() + i);
-    const p = pickFor(day.getTime())!;
-    return { date: localDateKey(day), id: p.id, text: p.title };
-  });
+  const prayerWeek = open.length
+    ? week.map((day) => {
+        const p = pickFor(day.getTime())!;
+        return { date: localDateKey(day), id: p.id, text: p.title };
+      })
+    : [];
 
   return {
     ...emptySnapshot(input.t, now),
@@ -217,12 +253,8 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
     onYou: { count: input.onYouCount },
     around,
     notReached: { count: notReached },
-    today: {
-      dayGoal,
-      todos: [...todos.today, ...todos.laterThisWeek]
-        .slice(0, WIDGET_TODO_LIMIT)
-        .map((task) => ({ id: task.id, title: task.title, due: task.dueDate ?? null })),
-    },
+    today: todayAt(now),
+    todayWeek: week.map((day) => ({ date: localDateKey(day), ...todayAt(day.getTime()) })),
     prayer: picked ? { id: picked.id, text: picked.title } : null,
     prayerWeek,
   };

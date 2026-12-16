@@ -34,10 +34,13 @@ struct PrayerWidgetView: View {
       Text(snapshot.labels.prayer)
         .font(.system(size: 14, weight: .bold))
       if let prayer = snapshot.prayer(on: entry.date) {
+        // Redacted when the phone is locked: `.systemSmall` can show in
+        // StandBy, and prayer text is personal.
         Text(prayer.text)
           .font(.system(size: 14))
           .lineLimit(family == .systemSmall ? 5 : 4)
           .truncationMode(.tail)
+          .privacySensitive()
       } else {
         Text(snapshot.labels.noPrayer)
           .font(.system(size: 13))

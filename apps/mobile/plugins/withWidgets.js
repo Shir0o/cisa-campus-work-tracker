@@ -48,16 +48,26 @@ const IOS_ENTITLEMENTS_FILE = `${IOS_WIDGET_NAME}.entitlements`;
 /**
  * The Android widgets: one line per AppWidgetProvider. `info` is its
  * `res/xml` appwidget-provider file and `label` the string resource the
- * widget picker shows.
+ * widget picker shows. `daily` marks a DayWidgetProvider (WidgetShared.kt),
+ * which also hears clock and time zone changes.
  */
 const ANDROID_WIDGETS = [
   { provider: 'QuickAddWidgetProvider', info: 'quick_add_widget_info', label: 'quick_add_widget_label' },
-  { provider: 'OnYouWidgetProvider', info: 'on_you_widget_info', label: 'on_you_widget_label' },
-  { provider: 'AroundWidgetProvider', info: 'around_widget_info', label: 'around_widget_label' },
-  { provider: 'NotReachedWidgetProvider', info: 'not_reached_widget_info', label: 'not_reached_widget_label' },
-  { provider: 'TodayWidgetProvider', info: 'today_widget_info', label: 'today_widget_label' },
-  { provider: 'PrayerWidgetProvider', info: 'prayer_widget_info', label: 'prayer_widget_label' },
+  { provider: 'OnYouWidgetProvider', info: 'on_you_widget_info', label: 'on_you_widget_label', daily: true },
+  { provider: 'AroundWidgetProvider', info: 'around_widget_info', label: 'around_widget_label', daily: true },
+  {
+    provider: 'NotReachedWidgetProvider',
+    info: 'not_reached_widget_info',
+    label: 'not_reached_widget_label',
+    daily: true,
+  },
+  { provider: 'TodayWidgetProvider', info: 'today_widget_info', label: 'today_widget_label', daily: true },
+  { provider: 'PrayerWidgetProvider', info: 'prayer_widget_info', label: 'prayer_widget_label', daily: true },
 ];
+
+/** System broadcasts a day-based widget redraws on: "today" may have moved.
+ *  Both may still reach a manifest receiver from Android 8 on. */
+const DAY_CHANGE_ACTIONS = ['android.intent.action.TIME_SET', 'android.intent.action.TIMEZONE_CHANGED'];
 
 /** The app's first configured URL scheme, which the widgets deep-link through. */
 function getUrlScheme(config) {
@@ -573,8 +583,9 @@ function writeIosWidgetFiles(iosRoot, options) {
 
 /**
  * Register each widget's AppWidgetProvider in AndroidManifest.xml. A provider
- * is not exported: only the system's APPWIDGET_UPDATE broadcast, and the app's
- * own (modules/widget-bridge), reach it. Idempotent for a re-run over an
+ * is not exported: only the system's broadcasts (APPWIDGET_UPDATE, and a clock
+ * or time zone change for a daily one), and the app's own
+ * (modules/widget-bridge), reach it. Idempotent for a re-run over an
  * existing android/ folder.
  */
 function addAndroidWidgetReceivers(androidManifest, widgets = ANDROID_WIDGETS) {
@@ -597,7 +608,10 @@ function addAndroidWidgetReceivers(androidManifest, widgets = ANDROID_WIDGETS) {
       },
       'intent-filter': [
         {
-          action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }],
+          action: [
+            'android.appwidget.action.APPWIDGET_UPDATE',
+            ...(widget.daily ? DAY_CHANGE_ACTIONS : []),
+          ].map((name) => ({ $: { 'android:name': name } })),
         },
       ],
       'meta-data': [

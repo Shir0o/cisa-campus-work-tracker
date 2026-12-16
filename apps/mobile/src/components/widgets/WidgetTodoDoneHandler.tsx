@@ -4,7 +4,8 @@
 //
 // The write is the same one My Day makes (`setTodoDone`), so the home's own
 // subscription sees the change, republishes the widget feed, and the widget
-// snapshot drops the row.
+// snapshot drops the row. The toast says what really happened: done, failed,
+// or (offline) done on this phone and waiting to sync.
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../lib/AuthProvider';
 import { useLanguage } from '../../lib/LanguageProvider';
@@ -20,6 +21,21 @@ import { Snackbar } from '../ui';
 
 /** How long a cold start waits for the home to load the reader's to-dos. */
 export const WIDGET_TODO_WAIT_MS = 8_000;
+/** How long to wait for the write before saying it will sync. Offline,
+ *  Firestore holds the write until it is back online; the next link is not
+ *  held up behind it. */
+export const WIDGET_TODO_WRITE_WAIT_MS = 4_000;
+
+/** `write`'s result, or 'pending' if it has not settled within `ms`. */
+function settleWithin(write: Promise<boolean>, ms: number): Promise<boolean | 'pending'> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve('pending'), ms);
+    void write.then((ok) => {
+      clearTimeout(timer);
+      resolve(ok);
+    });
+  });
+}
 
 export function WidgetTodoDoneHandler() {
   const { uid, isImpersonating } = useAuth();
@@ -46,14 +62,39 @@ export function WidgetTodoDoneHandler() {
       if (!alive || latest.current.uid !== requestedBy) return;
       const tr = latest.current.t;
       const decision = decideTodoDone(task, { uid: requestedBy, canWrite });
+      // Only tell the person who tapped, while they are still signed in.
+      const stillHere = () => alive && latest.current.uid === requestedBy;
       switch (decision.kind) {
-        case 'complete':
-          await setTodoDone(id, true);
-          show(tr('mobile.widgets.todo_done').replace('{title}', decision.task.title), () => {
-            void setTodoDone(id, false);
+        case 'complete': {
+          const { title } = decision.task;
+          const failed = () => {
+            if (stillHere()) show(latest.current.t('mobile.widgets.todo_failed').replace('{title}', title));
+          };
+          const undo = () => {
             if (alive) setToast(null);
-          });
+            void setTodoDone(id, false)
+              .catch(() => false)
+              .then((ok) => {
+                if (!ok && stillHere()) show(latest.current.t('mobile.widgets.todo_undo_failed'));
+              });
+          };
+          const write = setTodoDone(id, true).catch(() => false);
+          const result = await settleWithin(write, WIDGET_TODO_WRITE_WAIT_MS);
+          if (!stillHere()) return;
+          if (result === false) {
+            failed();
+          } else if (result === true) {
+            show(tr('mobile.widgets.todo_done').replace('{title}', title), undo);
+          } else {
+            // Offline: done on this phone, and it syncs later. Should it fail
+            // then, say so.
+            show(tr('mobile.widgets.todo_done_offline').replace('{title}', title), undo);
+            void write.then((ok) => {
+              if (!ok) failed();
+            });
+          }
           return;
+        }
         case 'already_done':
           show(tr('mobile.widgets.todo_already_done'));
           return;
@@ -68,7 +109,12 @@ export function WidgetTodoDoneHandler() {
 
     // One at a time, in the order the links arrived.
     const drain = () => {
-      for (const request of takeWidgetTodoDoneRequests()) chain = chain.then(() => handle(request));
+      for (const request of takeWidgetTodoDoneRequests()) {
+        // A link that fails must not stop the ones after it.
+        chain = chain
+          .then(() => handle(request))
+          .catch((error) => console.warn('Widget Mark done failed:', error));
+      }
     };
     const unsubscribe = subscribeWidgetTodoDone(drain);
     drain();

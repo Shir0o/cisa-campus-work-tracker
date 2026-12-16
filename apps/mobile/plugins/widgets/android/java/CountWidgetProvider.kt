@@ -1,16 +1,15 @@
 package __PACKAGE__
 
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.widget.RemoteViews
 
 /**
  * The count widgets (On you, Around the team, Not reached yet): one big number
  * and its label from the snapshot. A signed-out snapshot shows only its
- * signed-out label, never a number. Home screen only.
+ * signed-out label, never a number, and a count from an earlier day shows "–"
+ * (redrawn at midnight by DayWidgetProvider). Home screen only.
  */
-abstract class CountWidgetProvider : AppWidgetProvider() {
+abstract class CountWidgetProvider : DayWidgetProvider() {
   /** The app path a tap opens. */
   protected abstract val path: String
 
@@ -24,17 +23,7 @@ abstract class CountWidgetProvider : AppWidgetProvider() {
   /** True when only Full-timers have this number. */
   protected open val fullTimersOnly = false
 
-  override fun onUpdate(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetIds: IntArray,
-  ) {
-    for (appWidgetId in appWidgetIds) {
-      appWidgetManager.updateAppWidget(appWidgetId, buildViews(context))
-    }
-  }
-
-  private fun buildViews(context: Context): RemoteViews {
+  override fun buildViews(context: Context): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.count_widget)
     val snapshot = SnapshotStore.load(context)
     val labels = snapshot?.optJSONObject("labels")
@@ -52,7 +41,7 @@ abstract class CountWidgetProvider : AppWidgetProvider() {
       else -> {
         caption = labels?.optString(labelKey) ?: ""
         val count = snapshot.optJSONObject(countKey)
-        figure = if (count != null) count.optInt("count").toString() else "–"
+        figure = if (count != null && SnapshotStore.isToday(snapshot)) count.optInt("count").toString() else "–"
       }
     }
 

@@ -22,16 +22,17 @@ private func markDoneURL(_ todo: WidgetSnapshot.Todo) -> URL {
   return WidgetLinks.url("todo-done?id=\(id)")
 }
 
-/// The stored due date (ISO 8601, with or without time) as a short date.
-private func dueText(_ iso: String?) -> String? {
-  guard let iso else { return nil }
-  let withTime = ISO8601DateFormatter()
-  let withFraction = ISO8601DateFormatter()
-  withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-  let dateOnly = ISO8601DateFormatter()
-  dateOnly.formatOptions = [.withFullDate]
-  guard let date = withTime.date(from: iso) ?? withFraction.date(from: iso) ?? dateOnly.date(from: iso)
-  else { return nil }
+/// The due day (`YYYY-MM-DD`, the local day the app worked out) as a short
+/// date. Parsed in the phone's own calendar and time zone: ISO8601DateFormatter
+/// would read it as midnight UTC, a day early anywhere behind UTC.
+private func dueText(_ due: String?) -> String? {
+  guard let due, due.count >= 10 else { return nil }
+  let parser = DateFormatter()
+  parser.locale = Locale(identifier: "en_US_POSIX")
+  parser.calendar = Calendar(identifier: .gregorian)
+  parser.timeZone = TimeZone.current
+  parser.dateFormat = "yyyy-MM-dd"
+  guard let date = parser.date(from: String(due.prefix(10))) else { return nil }
   return date.formatted(.dateTime.month(.abbreviated).day())
 }
 
@@ -67,29 +68,35 @@ struct TodayWidgetView: View {
 
   @ViewBuilder
   private func content(_ snapshot: WidgetSnapshot) -> some View {
+    // This entry's day, not the day the snapshot was written; nil when the
+    // snapshot is too old to say, and then nothing is listed.
+    let today = snapshot.today(on: entry.date)
     VStack(alignment: .leading, spacing: 6) {
       HStack {
         Text(snapshot.labels.today)
           .font(.system(size: 14, weight: .bold))
         Spacer()
-        if let goal = snapshot.today.dayGoal {
+        if let goal = today?.dayGoal {
           Text("\(snapshot.labels.dayGoal) \(goal.added)/\(goal.target)")
             .font(.system(size: 12, weight: .medium))
             .opacity(0.85)
         }
       }
-      if snapshot.today.todos.isEmpty {
+      if let today, today.todos.isEmpty {
         Text(snapshot.labels.noTodos)
           .font(.system(size: 13))
           .opacity(0.85)
-      } else {
-        ForEach(snapshot.today.todos.prefix(3)) { todo in
+      } else if let today {
+        ForEach(today.todos.prefix(3)) { todo in
           HStack(spacing: 8) {
             Link(destination: todoURL(todo)) {
               VStack(alignment: .leading, spacing: 1) {
+                // Redacted when the phone is locked (StandBy, a locked Home
+                // Screen): titles can hold people's names.
                 Text(todo.title)
                   .font(.system(size: 13, weight: .semibold))
                   .lineLimit(1)
+                  .privacySensitive()
                 if let due = dueText(todo.due) {
                   Text(due)
                     .font(.system(size: 11))

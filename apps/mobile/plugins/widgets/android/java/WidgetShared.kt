@@ -1,9 +1,15 @@
 package __PACKAGE__
 
+import android.app.AlarmManager
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.RemoteViews
+import java.util.Calendar
 
 /** Deep links into the app, shared by every widget. */
 object WidgetLinks {
@@ -24,6 +30,74 @@ object WidgetLinks {
     return PendingIntent.getActivity(
       context,
       requestCode,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+  }
+}
+
+/**
+ * A widget whose content depends on the local day (the counts, Today, Prayer).
+ * It redraws at the next local midnight, and when the clock or the time zone
+ * changes, so with the app closed yesterday's counts are hidden and Today and
+ * Prayer move on to the new day. Every redraw re-arms the midnight alarm.
+ */
+abstract class DayWidgetProvider : AppWidgetProvider() {
+  /** This widget's views, drawn from the snapshot. */
+  protected abstract fun buildViews(context: Context): RemoteViews
+
+  override fun onUpdate(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetIds: IntArray,
+  ) {
+    for (appWidgetId in appWidgetIds) {
+      appWidgetManager.updateAppWidget(appWidgetId, buildViews(context))
+    }
+    scheduleMidnightRefresh(context)
+  }
+
+  /** The clock or time zone changed (registered in the manifest by
+   *  plugins/withWidgets.js): "today" may be another day now. */
+  override fun onReceive(context: Context, intent: Intent) {
+    when (intent.action) {
+      Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(ComponentName(context, javaClass))
+        if (ids.isNotEmpty()) onUpdate(context, manager, ids)
+      }
+      else -> super.onReceive(context, intent)
+    }
+  }
+
+  override fun onDisabled(context: Context) {
+    context.getSystemService(AlarmManager::class.java)?.cancel(midnightIntent(context))
+  }
+
+  /** Redraw at the next local midnight. Inexact is fine: a few minutes late. */
+  private fun scheduleMidnightRefresh(context: Context) {
+    val midnight = Calendar.getInstance().apply {
+      add(Calendar.DAY_OF_YEAR, 1)
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 5)
+      set(Calendar.MILLISECOND, 0)
+    }
+    context.getSystemService(AlarmManager::class.java)
+      ?.set(AlarmManager.RTC, midnight.timeInMillis, midnightIntent(context))
+  }
+
+  /** One per widget class: the Intent names this class, so the alarms of
+   *  different widgets never replace one another. */
+  private fun midnightIntent(context: Context): PendingIntent {
+    val ids = AppWidgetManager.getInstance(context)
+      .getAppWidgetIds(ComponentName(context, javaClass))
+    val intent = Intent(context, javaClass)
+      .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+      .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+    return PendingIntent.getBroadcast(
+      context,
+      0,
       intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )

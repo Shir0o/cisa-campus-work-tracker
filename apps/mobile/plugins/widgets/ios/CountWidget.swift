@@ -17,9 +17,10 @@ struct CountWidgetSpec {
   /// nil = the number is not known (yet).
   let count: (WidgetSnapshot) -> Int?
 
-  /// The figure (nil = none) and the words under it. A signed-out snapshot
-  /// never reaches `count`, so no stale number can show.
-  func content(for snapshot: WidgetSnapshot?) -> CountContent {
+  /// The figure (nil = none) and the words under it, for an entry dated
+  /// `date`. A signed-out snapshot never reaches `count`, and a count worked
+  /// out on an earlier day shows "–", so no stale number can show.
+  func content(for snapshot: WidgetSnapshot?, on date: Date) -> CountContent {
     guard let snapshot = snapshot else { return CountContent(figure: "–", caption: title) }
     guard snapshot.signedIn else {
       return CountContent(figure: nil, caption: snapshot.labels.signedOut)
@@ -28,7 +29,9 @@ struct CountWidgetSpec {
       return CountContent(figure: nil, caption: snapshot.labels.forFullTimers)
     }
     let words = label(snapshot.labels)
-    guard let value = count(snapshot) else { return CountContent(figure: "–", caption: words) }
+    guard snapshot.isCurrent(on: date), let value = count(snapshot) else {
+      return CountContent(figure: "–", caption: words)
+    }
     return CountContent(figure: String(value), caption: words)
   }
 }
@@ -111,7 +114,7 @@ struct CountWidgetView: View {
   let spec: CountWidgetSpec
 
   var body: some View {
-    let content = spec.content(for: entry.snapshot)
+    let content = spec.content(for: entry.snapshot, on: entry.date)
     Group {
       if #available(iOSApplicationExtension 16.0, *), family != .systemSmall {
         AccessoryCountView(content: content, family: family)

@@ -1,7 +1,5 @@
 package __PACKAGE__
 
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.net.Uri
 import android.view.View
@@ -14,20 +12,11 @@ import java.time.format.FormatStyle
 /**
  * Home screen "Today" widget: the day goal and up to three to-dos. Shown on the
  * Home Screen only, because to-do titles can contain people's names. Reads the
- * snapshot only (plugins/widgets/README.md).
+ * snapshot only (plugins/widgets/README.md). Redrawn at midnight
+ * (DayWidgetProvider) and drawn from that day's `todayWeek` entry.
  */
-class TodayWidgetProvider : AppWidgetProvider() {
-  override fun onUpdate(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetIds: IntArray,
-  ) {
-    for (appWidgetId in appWidgetIds) {
-      appWidgetManager.updateAppWidget(appWidgetId, buildViews(context))
-    }
-  }
-
-  private fun buildViews(context: Context): RemoteViews {
+class TodayWidgetProvider : DayWidgetProvider() {
+  override fun buildViews(context: Context): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.today_widget)
     // Only the signed-in snapshot is drawn; a signed-out one shows its label.
     val snapshot = SnapshotStore.load(context)
@@ -39,7 +28,9 @@ class TodayWidgetProvider : AppWidgetProvider() {
     // opens the same place; each row has its own PendingIntent to point later.
     views.setOnClickPendingIntent(R.id.today_widget_root, WidgetLinks.open(context, ""))
 
-    val today = if (signedIn) snapshot?.optJSONObject("today") else null
+    // Today's entry; null when the snapshot is too old to say, and then
+    // nothing is listed.
+    val today = if (signedIn && snapshot != null) SnapshotStore.today(snapshot) else null
     val todos = today?.optJSONArray("todos")
     val count = minOf(todos?.length() ?: 0, ROWS.size)
 
@@ -59,6 +50,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
 
     val message = when {
       !signedIn -> labels?.optString("signedOut") ?: ""
+      today == null -> null
       count == 0 -> labels?.optString("noTodos") ?: ""
       else -> null
     }

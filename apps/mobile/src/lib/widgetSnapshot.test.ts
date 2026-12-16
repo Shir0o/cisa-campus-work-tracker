@@ -22,6 +22,11 @@ const t = (key: string, fallback?: string) => translate(key, 'en', fallback);
 const NOW = new Date(2026, 11, 16, 14, 0, 0).getTime();
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString();
+/** `YYYY-MM-DD` for the local calendar day `ms` falls on. */
+const localKey = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 const person = (id: string, over: Partial<Contact> = {}): Contact =>
   ({ id, name: `Person ${id}`, createdBy: 'me', createdAt: iso(NOW - 2 * DAY), ...over }) as Contact;
@@ -62,6 +67,7 @@ describe('emptySnapshot', () => {
     expect(snap).toEqual({
       v: WIDGET_SNAPSHOT_VERSION,
       updatedAt: iso(NOW),
+      day: '2026-12-16',
       signedIn: false,
       isFullTimer: false,
       labels: expect.objectContaining({ quickAdd: 'Quick add', onYou: 'On you' }),
@@ -69,6 +75,7 @@ describe('emptySnapshot', () => {
       around: null,
       notReached: { count: 0 },
       today: { dayGoal: null, todos: [] },
+      todayWeek: [],
       prayer: null,
       prayerWeek: [],
     });
@@ -104,6 +111,13 @@ describe('buildWidgetSnapshot', () => {
     expect(snap.signedIn).toBe(true);
     expect(snap.updatedAt).toBe(iso(NOW));
     expect(snap.onYou).toEqual({ count: 4 });
+  });
+
+  it('names the local day its counts and Today were worked out for, so widgets can tell a stale day', () => {
+    expect(buildWidgetSnapshot(input()).day).toBe('2026-12-16');
+    // Late in the evening is still that local day, whatever the UTC date is.
+    expect(buildWidgetSnapshot(input({ now: new Date(2026, 11, 16, 23, 59).getTime() })).day).toBe('2026-12-16');
+    expect(buildWidgetSnapshot(input({ now: new Date(2026, 11, 17, 0, 1).getTime() })).day).toBe('2026-12-17');
   });
 
   it('counts Not reached yet as the reader’s own Contacts added in the last 30 days that nobody reached', () => {
@@ -185,10 +199,71 @@ describe('buildWidgetSnapshot', () => {
 
     expect(WIDGET_TODO_LIMIT).toBe(3);
     expect(today.todos).toEqual([
-      { id: 'overdue', title: 'To-do overdue', due: iso(NOW - 2 * DAY) },
-      { id: 'today', title: 'To-do today', due: iso(NOW) },
-      { id: 'tomorrow', title: 'To-do tomorrow', due: iso(NOW + DAY) },
+      { id: 'overdue', title: 'To-do overdue', due: localKey(NOW - 2 * DAY) },
+      { id: 'today', title: 'To-do today', due: localKey(NOW) },
+      { id: 'tomorrow', title: 'To-do tomorrow', due: localKey(NOW + DAY) },
     ]);
+  });
+
+  it('gives each due date as its local calendar day, so a widget never shifts it through UTC', () => {
+    const tasks = [
+      // Stored as a bare date (the composer's presets): kept as that same day.
+      task('bare', { dueDate: '2026-12-17' }),
+      // Stored as an instant: the local day it falls on.
+      task('instant', { dueDate: iso(new Date(2026, 11, 18, 0, 30).getTime()) }),
+    ];
+
+    const { today } = buildWidgetSnapshot(input({ tasks }));
+
+    expect(today.todos.map((todo) => todo.due)).toEqual(['2026-12-17', '2026-12-18']);
+  });
+
+  describe('Today for the days ahead', () => {
+    const goal: DayGoal = { on: true, count: 5, dayGoalUntil: '2026-12-18' };
+
+    it('carries today and the next six local days, so the Today widget rolls over at midnight', () => {
+      const snap = buildWidgetSnapshot(input({ now: new Date(2026, 11, 30, 22).getTime() }));
+
+      expect(snap.todayWeek.map((d) => d.date)).toEqual([
+        '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05',
+      ]);
+    });
+
+    it('starts with exactly what Today shows now', () => {
+      const snap = buildWidgetSnapshot(
+        input({
+          tasks: [task('t', { dueDate: '2026-12-16' })],
+          contacts: [person('new', { createdAt: iso(NOW - 60_000) })],
+          dayGoal: goal,
+        }),
+      );
+
+      expect(snap.todayWeek[0]).toEqual({ date: '2026-12-16', ...snap.today });
+    });
+
+    it('works each day out as the app would on that day: to-dos come into the week, the goal starts from zero and ends on its last day', () => {
+      const tasks = [
+        task('soon', { dueDate: '2026-12-17' }),
+        task('inAWeek', { dueDate: '2026-12-23' }),
+      ];
+      const contacts = [person('new', { createdAt: iso(NOW - 60_000) })];
+      const { todayWeek } = buildWidgetSnapshot(input({ tasks, contacts, dayGoal: goal }));
+
+      expect(todayWeek[0].dayGoal).toEqual({ target: 5, added: 1 });
+      expect(todayWeek[0].todos.map((todo) => todo.id)).toEqual(['soon']);
+      // Tomorrow: nobody added yet, and the to-do a week out is now within the week.
+      expect(todayWeek[1].dayGoal).toEqual({ target: 5, added: 0 });
+      expect(todayWeek[1].todos.map((todo) => todo.id)).toEqual(['soon', 'inAWeek']);
+      // The goal's last day is the 18th.
+      expect(todayWeek[2].dayGoal).toEqual({ target: 5, added: 0 });
+      expect(todayWeek[3].dayGoal).toBeNull();
+      todayWeek.forEach((day, i) => {
+        const that = buildWidgetSnapshot(
+          input({ now: new Date(2026, 11, 16 + i, 9).getTime(), tasks, contacts, dayGoal: goal }),
+        );
+        expect({ dayGoal: day.dayGoal, todos: day.todos }).toEqual(that.today);
+      });
+    });
   });
 
   describe('day goal', () => {

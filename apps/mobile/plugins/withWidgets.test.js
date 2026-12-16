@@ -612,6 +612,17 @@ describe('widgets plugin', () => {
     expect(read(extensionDir, 'SnapshotStore.swift')).toContain('let markDone: String?');
     expect(today).toContain('snapshot.labels.noTodos');
     expect(today).not.toMatch(/accessory/);
+    // Each entry draws its own day's Today, from the snapshot's todayWeek.
+    expect(today).toContain('snapshot.today(on: entry.date)');
+    expect(today).not.toContain('snapshot.today.todos');
+    // To-do titles can hold names: redacted on a locked phone (StandBy).
+    expect(today).toMatch(/Text\(todo\.title\)[^}]*\.privacySensitive\(\)/);
+    // A bare due day is read in the phone's own time zone, never as midnight UTC.
+    expect(today).not.toContain('ISO8601DateFormatter()');
+    expect(today).toContain('parser.timeZone = TimeZone.current');
+    const store = read(extensionDir, 'SnapshotStore.swift');
+    expect(store).toContain('let todayWeek: [TodayDay]?');
+    expect(store).toContain('func isCurrent(on date: Date) -> Bool');
 
     const prayer = read(extensionDir, 'PrayerWidget.swift');
     expect(prayer).toContain('StaticConfiguration(kind: "PrayerWidget"');
@@ -619,10 +630,13 @@ describe('widgets plugin', () => {
     expect(prayer).toContain('.widgetURL(WidgetLinks.url("prayer-log"))');
     expect(prayer).toContain('snapshot.labels.noPrayer');
     expect(prayer).not.toMatch(/accessory/);
+    // Prayer text is personal: redacted on a locked phone (StandBy).
+    expect(prayer).toMatch(/Text\(prayer\.text\)[^}]*\.privacySensitive\(\)/);
 
-    // Both re-read the snapshot at the next local midnight, so the day rolls over.
+    // Both have an entry at the next local midnight, so the day rolls over.
     const shared = read(extensionDir, 'WidgetShared.swift');
-    expect(shared).toContain('.after(nextLocalMidnight(after: now))');
+    expect(shared).toContain('SnapshotEntry(date: nextLocalMidnight(after: now), snapshot: snapshot)');
+    expect(shared).toContain('policy: .atEnd');
   });
 
   it('writes the Today and Prayer widgets for Android and registers their receivers', async () => {
@@ -653,6 +667,19 @@ describe('widgets plugin', () => {
     const prayer = read(dir, `${packageDir}/PrayerWidgetProvider.kt`);
     expect(prayer).toContain('WidgetLinks.open(context, "prayer-log")');
     expect(prayer).toContain('R.layout.prayer_widget');
+
+    // Both redraw at local midnight (and on a clock or time zone change), and
+    // Today draws that day's entry from todayWeek.
+    expect(today).toContain('class TodayWidgetProvider : DayWidgetProvider()');
+    expect(prayer).toContain('class PrayerWidgetProvider : DayWidgetProvider()');
+    expect(today).toContain('SnapshotStore.today(snapshot)');
+    const shared = read(dir, `${packageDir}/WidgetShared.kt`);
+    expect(shared).toContain('abstract class DayWidgetProvider : AppWidgetProvider()');
+    expect(shared).toContain('scheduleMidnightRefresh(context)');
+    expect(shared).toContain('Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED ->');
+    const store = read(dir, `${packageDir}/SnapshotStore.kt`);
+    expect(store).toContain('snapshot.optString("day") == todayKey()');
+    expect(store).toContain('snapshot.optJSONArray("todayWeek")');
 
     const todayInfo = read(dir, 'app/src/main/res/xml/today_widget_info.xml');
     expect(todayInfo).toContain('android:targetCellWidth="4"');
@@ -747,8 +774,10 @@ describe('widgets plugin', () => {
 
     const packageDir = 'app/src/main/java/com/example/demo';
     const base = read(dir, `${packageDir}/CountWidgetProvider.kt`);
-    expect(base).toContain('abstract class CountWidgetProvider : AppWidgetProvider()');
+    expect(base).toContain('abstract class CountWidgetProvider : DayWidgetProvider()');
     expect(base).toContain('R.layout.count_widget');
+    // A count worked out on an earlier day is not shown.
+    expect(base).toContain('SnapshotStore.isToday(snapshot)');
     // A signed-out snapshot is handled before any count is read.
     expect(base.indexOf('signedIn')).toBeLessThan(base.indexOf('optJSONObject(countKey)'));
 
@@ -815,6 +844,36 @@ describe('widgets plugin', () => {
     );
     expect(receiver['meta-data'][0].$['android:name']).toBe('android.appwidget.provider');
     expect(receiver['meta-data'][0].$['android:resource']).toBe('@xml/quick_add_widget_info');
+    expect(receiver['intent-filter'][0].action).toHaveLength(1);
+  });
+
+  it('lets the day-based Android widgets hear clock and time zone changes', () => {
+    const manifest = {
+      manifest: {
+        $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+        application: [{ $: { 'android:name': '.MainApplication' } }],
+      },
+    };
+    plugin.addAndroidWidgetReceivers(manifest);
+
+    const actionsOf = (name) => {
+      const receiver = manifest.manifest.application[0].receiver.find((r) => r.$['android:name'] === name);
+      return receiver['intent-filter'][0].action.map((a) => a.$['android:name']);
+    };
+    for (const name of [
+      '.OnYouWidgetProvider',
+      '.AroundWidgetProvider',
+      '.NotReachedWidgetProvider',
+      '.TodayWidgetProvider',
+      '.PrayerWidgetProvider',
+    ]) {
+      expect(actionsOf(name)).toEqual([
+        'android.appwidget.action.APPWIDGET_UPDATE',
+        'android.intent.action.TIME_SET',
+        'android.intent.action.TIMEZONE_CHANGED',
+      ]);
+    }
+    expect(actionsOf('.QuickAddWidgetProvider')).toEqual(['android.appwidget.action.APPWIDGET_UPDATE']);
   });
 
   it('has the sources and resources every listed Android widget names', () => {
@@ -825,7 +884,7 @@ describe('widgets plugin', () => {
       .join('\n');
     for (const widget of ANDROID_WIDGETS) {
       expect(read(androidDir, 'java', `${widget.provider}.kt`)).toMatch(
-        new RegExp(`class ${widget.provider} : (AppWidget|CountWidget)Provider\\(\\)`),
+        new RegExp(`class ${widget.provider} : (AppWidget|CountWidget|DayWidget)Provider\\(\\)`),
       );
       expect(fs.existsSync(path.join(androidDir, 'res', 'xml', `${widget.info}.xml`))).toBe(true);
       expect(strings).toContain(`<string name="${widget.label}">`);

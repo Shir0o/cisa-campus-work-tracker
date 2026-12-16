@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import Foundation
 import WidgetKit
 
 // The app's side of the widgets (plugins/widgets/README.md). The snapshot goes
@@ -12,7 +13,12 @@ public class WidgetBridgeModule: Module {
     Name("WidgetBridge")
 
     Function("setSnapshot") { (json: String) in
-      UserDefaults(suiteName: appGroup)?.set(json, forKey: snapshotKey)
+      guard let defaults = UserDefaults(suiteName: appGroup) else {
+        // Not entitled to the App Group: the widgets will never see a snapshot.
+        NSLog("WidgetBridge: App Group %@ is unavailable", appGroup)
+        return
+      }
+      defaults.set(json, forKey: snapshotKey)
       WidgetCenter.shared.reloadAllTimelines()
     }
 

@@ -2,7 +2,9 @@
 // widgetSnapshot.ts and plugins/widgets/README.md). Mounted once, in the root
 // navigator: it rebuilds the snapshot whenever the role home publishes new
 // data (widgetFeed.ts), debounced, writes straight away when the app leaves the
-// foreground, and replaces everything with the signed-out snapshot on sign-out.
+// foreground, and replaces everything with the signed-out snapshot whenever
+// there is no approved user of their own: signed out, not approved (yet or any
+// more), without a role, or the owner seeing the app as someone else.
 //
 // Its own reads are the two the homes do not hold for every role, through the
 // app's existing subscriptions: the team's day goal and the reader's own
@@ -23,10 +25,11 @@ export const WIDGET_WRITE_DEBOUNCE_MS = 1500;
 const quiet = () => {};
 
 export function useWidgetSnapshot(): void {
-  const { user, uid, role, isApproved, loading } = useAuth();
+  const { user, uid, role, isApproved, isImpersonating, loading } = useAuth();
   const { t } = useLanguage();
-  const signedInUid = !loading && user && role && isApproved ? uid : null;
-  const signedOut = !loading && !user;
+  const signedInUid = !loading && user && role && isApproved && !isImpersonating ? uid : null;
+  // Once the session has resolved, anything short of that shows no one's data.
+  const cleared = !loading && !signedInUid;
   const isFullTimer = role === 'admin';
   // What was last written, minus its timestamp, so an unchanged rebuild does
   // not spend a widget reload.
@@ -96,8 +99,8 @@ export function useWidgetSnapshot(): void {
   }, [signedInUid, isFullTimer, t]);
 
   useEffect(() => {
-    if (!signedOut) return;
+    if (!cleared) return;
     lastKey.current = null;
     setSnapshot(JSON.stringify(emptySnapshot(t)));
-  }, [signedOut, t]);
+  }, [cleared, t]);
 }

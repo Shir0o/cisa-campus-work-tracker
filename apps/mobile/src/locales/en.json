@@ -1235,6 +1235,9 @@
       "for_full_timers": "For Full-timers",
       "mark_done": "Mark done",
       "todo_done": "{title} — done",
+      "todo_done_offline": "{title} — done on this phone. It will sync when you’re back online.",
+      "todo_failed": "Couldn’t mark {title} done. Try again from My Day.",
+      "todo_undo_failed": "Couldn’t undo that. Check My Day.",
       "todo_already_done": "That to-do is already done.",
       "todo_unavailable": "Couldn’t find that to-do. It may have changed — check My Day.",
       "todo_not_allowed": "Switch back to your own view to mark this done."
