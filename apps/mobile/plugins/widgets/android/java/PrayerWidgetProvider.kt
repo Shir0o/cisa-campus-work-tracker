@@ -1,0 +1,47 @@
+package __PACKAGE__
+
+import android.content.Context
+import android.widget.RemoteViews
+import org.json.JSONObject
+
+/**
+ * Home screen "Prayer" widget: one of your own prayers, changing daily. Shown on
+ * the Home Screen only, because prayer text is personal. Tap opens the prayer
+ * log. Today's prayer comes from the snapshot's `prayerWeek`, and the midnight
+ * redraw (DayWidgetProvider) rolls it over with the app closed.
+ */
+class PrayerWidgetProvider : DayWidgetProvider() {
+  /** Today's entry in `prayerWeek`, else the prayer picked when it was written. */
+  private fun todaysPrayer(snapshot: JSONObject?): JSONObject? {
+    val today = SnapshotStore.todayKey()
+    val week = snapshot?.optJSONArray("prayerWeek")
+    if (week != null) {
+      for (i in 0 until week.length()) {
+        val day = week.optJSONObject(i)
+        if (day?.optString("date") == today) return day
+      }
+    }
+    return snapshot?.optJSONObject("prayer")
+  }
+
+  override fun buildViews(context: Context): RemoteViews {
+    val views = RemoteViews(context.packageName, R.layout.prayer_widget)
+    // Only the signed-in snapshot is drawn; a signed-out one shows its label.
+    val snapshot = SnapshotStore.load(context)
+    val signedIn = snapshot?.optBoolean("signedIn", false) == true
+    val labels = snapshot?.optJSONObject("labels")
+
+    views.setTextViewText(R.id.prayer_widget_title, if (signedIn) labels?.optString("prayer") ?: "" else "")
+    val prayer = if (signedIn) todaysPrayer(snapshot) else null
+    views.setTextViewText(
+      R.id.prayer_widget_text,
+      when {
+        !signedIn -> labels?.optString("signedOut") ?: ""
+        prayer != null -> prayer.optString("text")
+        else -> labels?.optString("noPrayer") ?: ""
+      },
+    )
+    views.setOnClickPendingIntent(R.id.prayer_widget_root, WidgetLinks.open(context, "prayer-log"))
+    return views
+  }
+}

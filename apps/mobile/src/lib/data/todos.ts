@@ -43,11 +43,14 @@ export async function updateTodo(
   }
 }
 
+/** True once the write has gone through; false when it failed (the error is
+ *  reported). Offline, Firestore holds the write and this stays pending until
+ *  it is back online. */
 export async function setTodoDone(
   id: string,
   done: boolean,
   context?: { createdById?: string | null; title?: string; completerName?: string; completerUid?: string },
-): Promise<void> {
+): Promise<boolean> {
   try {
     await core.setTodoDone(
       db,
@@ -56,8 +59,10 @@ export async function setTodoDone(
       context,
       (payload) => void sendNotification(payload),
     );
+    return true;
   } catch (e) {
     handleFirestoreError(e, OperationType.UPDATE, 'tasks', { rethrow: false });
+    return false;
   }
 }
 

@@ -1,0 +1,343 @@
+import {
+  aroundTeamToWorkThrough,
+  type Contact,
+  type DayGoal,
+  type Event,
+  type Interaction,
+  type PersonalPrayer,
+  type Task,
+  type ThreadMessageWithContact,
+} from '@cisa/core';
+import { translate } from './i18n';
+import {
+  WIDGET_SNAPSHOT_VERSION,
+  WIDGET_TODO_LIMIT,
+  buildWidgetSnapshot,
+  emptySnapshot,
+  type WidgetSnapshotInput,
+} from './widgetSnapshot';
+
+const t = (key: string, fallback?: string) => translate(key, 'en', fallback);
+// A Wednesday afternoon, local time.
+const NOW = new Date(2026, 11, 16, 14, 0, 0).getTime();
+const DAY = 86_400_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+/** `YYYY-MM-DD` for the local calendar day `ms` falls on. */
+const localKey = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const person = (id: string, over: Partial<Contact> = {}): Contact =>
+  ({ id, name: `Person ${id}`, createdBy: 'me', createdAt: iso(NOW - 2 * DAY), ...over }) as Contact;
+
+const task = (id: string, over: Partial<Task> = {}): Task =>
+  ({ id, title: `To-do ${id}`, priority: 'medium', status: 'pending', assigneeId: 'me', ...over }) as Task;
+
+const prayer = (id: string, over: Partial<PersonalPrayer> = {}): PersonalPrayer => ({
+  id,
+  title: `Prayer ${id}`,
+  date: iso(NOW - 10 * DAY),
+  status: 'open',
+  ...over,
+});
+
+function input(over: Partial<WidgetSnapshotInput> = {}): WidgetSnapshotInput {
+  return {
+    now: NOW,
+    uid: 'me',
+    isFullTimer: false,
+    t,
+    onYouCount: 0,
+    contacts: [],
+    interactions: [],
+    events: [],
+    tasks: [],
+    around: null,
+    dayGoal: null,
+    personalPrayers: [],
+    ...over,
+  };
+}
+
+describe('emptySnapshot', () => {
+  it('is signed out, holds no data, and still carries localized labels', () => {
+    const snap = emptySnapshot(t, NOW);
+
+    expect(snap).toEqual({
+      v: WIDGET_SNAPSHOT_VERSION,
+      updatedAt: iso(NOW),
+      day: '2026-12-16',
+      signedIn: false,
+      isFullTimer: false,
+      labels: expect.objectContaining({ quickAdd: 'Quick add', onYou: 'On you' }),
+      onYou: { count: 0 },
+      around: null,
+      notReached: { count: 0 },
+      today: { dayGoal: null, todos: [] },
+      todayWeek: [],
+      prayer: null,
+      prayerWeek: [],
+    });
+  });
+});
+
+describe('buildWidgetSnapshot', () => {
+  it('localizes every label so native code needs no strings of its own', () => {
+    const { labels } = buildWidgetSnapshot(input());
+
+    expect(labels).toEqual({
+      quickAdd: 'Quick add',
+      onYou: 'On you',
+      around: 'To work through',
+      notReached: 'Not reached yet',
+      today: 'Today',
+      dayGoal: 'New today',
+      noTodos: 'Nothing due',
+      prayer: 'Prayer',
+      noPrayer: 'No prayer to show yet',
+      signedOut: 'Sign in to see this',
+      forFullTimers: 'For Full-timers',
+      markDone: 'Mark done',
+    });
+    for (const value of Object.values(labels)) expect(value).not.toMatch(/^mobile\./);
+  });
+
+  it('is plain JSON, signed in, and stamped with the build time', () => {
+    const snap = buildWidgetSnapshot(input({ onYouCount: 4 }));
+
+    expect(JSON.parse(JSON.stringify(snap))).toEqual(snap);
+    expect(snap.v).toBe(1);
+    expect(snap.signedIn).toBe(true);
+    expect(snap.updatedAt).toBe(iso(NOW));
+    expect(snap.onYou).toEqual({ count: 4 });
+  });
+
+  it('names the local day its counts and Today were worked out for, so widgets can tell a stale day', () => {
+    expect(buildWidgetSnapshot(input()).day).toBe('2026-12-16');
+    // Late in the evening is still that local day, whatever the UTC date is.
+    expect(buildWidgetSnapshot(input({ now: new Date(2026, 11, 16, 23, 59).getTime() })).day).toBe('2026-12-16');
+    expect(buildWidgetSnapshot(input({ now: new Date(2026, 11, 17, 0, 1).getTime() })).day).toBe('2026-12-17');
+  });
+
+  it('counts Not reached yet as the reader’s own Contacts added in the last 30 days that nobody reached', () => {
+    const contacts = [
+      person('waiting'),
+      person('talkedTo'),
+      person('cameToGathering'),
+      person('stampedReached', { reachedAt: iso(NOW - DAY) } as Partial<Contact>),
+      person('someoneElses', { createdBy: 'other' }),
+      person('carried', { createdBy: 'other', carers: ['me'] }),
+      person('tooOld', { createdAt: iso(NOW - 40 * DAY) }),
+      person('localSaint', { inChurchLife: true }),
+      person('unfollowed', { unfollowedBy: ['me'] } as Partial<Contact>),
+    ];
+    const interactions = [
+      { id: 'i1', contactId: 'talkedTo', createdAt: iso(NOW - DAY), dateTime: iso(NOW - DAY) } as Interaction,
+    ];
+    const events = [
+      { id: 'e1', date: iso(NOW - DAY), attendance: { present: ['cameToGathering'] } } as unknown as Event,
+    ];
+
+    const snap = buildWidgetSnapshot(input({ contacts, interactions, events }));
+
+    expect(snap.notReached).toEqual({ count: 2 });
+  });
+
+  describe('Around the team', () => {
+    const contacts = [person('mine'), person('theirs', { createdBy: 'other' }), person('alsoTheirs', { createdBy: 'other' })];
+    const threads = [
+      { id: 'm1', contactId: 'theirs', from: 'other', fromName: 'O', kind: 'comment', body: 'hi', at: iso(NOW - DAY), interactionId: null },
+    ] as ThreadMessageWithContact[];
+
+    it('is the shared to-work-through count for a Full-timer', () => {
+      const reviewed = new Set(['att:contact:alsoTheirs']);
+      const snap = buildWidgetSnapshot(
+        input({ isFullTimer: true, contacts, around: { threads, personalContactIds: null, reviewed } }),
+      );
+
+      const oracle = aroundTeamToWorkThrough({ uid: 'me', contacts, interactions: [], threads }, reviewed);
+      expect(oracle).toBe(1);
+      expect(snap.isFullTimer).toBe(true);
+      expect(snap.around).toEqual({ count: oracle });
+    });
+
+    it('leaves out legacy team-scope messages, as the server count does', () => {
+      // A mention would make the card the reader's own (On you); a legacy
+      // team-scope one must not.
+      const teamScoped = [{ ...threads[0], id: 'm2', scope: 'team', mentionedUserIds: ['me'] }];
+      const snap = buildWidgetSnapshot(
+        input({
+          isFullTimer: true,
+          contacts,
+          around: { threads: teamScoped as ThreadMessageWithContact[], personalContactIds: null, reviewed: new Set() },
+        }),
+      );
+
+      expect(snap.around).toEqual({ count: 2 });
+    });
+
+    it('is null for a Trainee, and for a Full-timer whose Reviewed stamps are not known', () => {
+      const around = { threads, personalContactIds: null, reviewed: new Set<string>() };
+      expect(buildWidgetSnapshot(input({ contacts, around })).around).toBeNull();
+      expect(buildWidgetSnapshot(input({ isFullTimer: true, contacts, around: null })).around).toBeNull();
+    });
+  });
+
+  it('lists the next to-dos — owed today first, then later this week — capped for the widget', () => {
+    const tasks = [
+      task('nextWeek', { dueDate: iso(NOW + 3 * DAY) }),
+      task('overdue', { dueDate: iso(NOW - 2 * DAY) }),
+      task('today', { dueDate: iso(NOW) }),
+      task('tomorrow', { dueDate: iso(NOW + DAY) }),
+      task('done', { dueDate: iso(NOW), status: 'completed' }),
+      task('undated'),
+      task('notMine', { dueDate: iso(NOW), assigneeId: 'other' }),
+    ];
+
+    const { today } = buildWidgetSnapshot(input({ tasks }));
+
+    expect(WIDGET_TODO_LIMIT).toBe(3);
+    expect(today.todos).toEqual([
+      { id: 'overdue', title: 'To-do overdue', due: localKey(NOW - 2 * DAY) },
+      { id: 'today', title: 'To-do today', due: localKey(NOW) },
+      { id: 'tomorrow', title: 'To-do tomorrow', due: localKey(NOW + DAY) },
+    ]);
+  });
+
+  it('gives each due date as its local calendar day, so a widget never shifts it through UTC', () => {
+    const tasks = [
+      // Stored as a bare date (the composer's presets): kept as that same day.
+      task('bare', { dueDate: '2026-12-17' }),
+      // Stored as an instant: the local day it falls on.
+      task('instant', { dueDate: iso(new Date(2026, 11, 18, 0, 30).getTime()) }),
+    ];
+
+    const { today } = buildWidgetSnapshot(input({ tasks }));
+
+    expect(today.todos.map((todo) => todo.due)).toEqual(['2026-12-17', '2026-12-18']);
+  });
+
+  describe('Today for the days ahead', () => {
+    const goal: DayGoal = { on: true, count: 5, dayGoalUntil: '2026-12-18' };
+
+    it('carries today and the next six local days, so the Today widget rolls over at midnight', () => {
+      const snap = buildWidgetSnapshot(input({ now: new Date(2026, 11, 30, 22).getTime() }));
+
+      expect(snap.todayWeek.map((d) => d.date)).toEqual([
+        '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05',
+      ]);
+    });
+
+    it('starts with exactly what Today shows now', () => {
+      const snap = buildWidgetSnapshot(
+        input({
+          tasks: [task('t', { dueDate: '2026-12-16' })],
+          contacts: [person('new', { createdAt: iso(NOW - 60_000) })],
+          dayGoal: goal,
+        }),
+      );
+
+      expect(snap.todayWeek[0]).toEqual({ date: '2026-12-16', ...snap.today });
+    });
+
+    it('works each day out as the app would on that day: to-dos come into the week, the goal starts from zero and ends on its last day', () => {
+      const tasks = [
+        task('soon', { dueDate: '2026-12-17' }),
+        task('inAWeek', { dueDate: '2026-12-23' }),
+      ];
+      const contacts = [person('new', { createdAt: iso(NOW - 60_000) })];
+      const { todayWeek } = buildWidgetSnapshot(input({ tasks, contacts, dayGoal: goal }));
+
+      expect(todayWeek[0].dayGoal).toEqual({ target: 5, added: 1 });
+      expect(todayWeek[0].todos.map((todo) => todo.id)).toEqual(['soon']);
+      // Tomorrow: nobody added yet, and the to-do a week out is now within the week.
+      expect(todayWeek[1].dayGoal).toEqual({ target: 5, added: 0 });
+      expect(todayWeek[1].todos.map((todo) => todo.id)).toEqual(['soon', 'inAWeek']);
+      // The goal's last day is the 18th.
+      expect(todayWeek[2].dayGoal).toEqual({ target: 5, added: 0 });
+      expect(todayWeek[3].dayGoal).toBeNull();
+      todayWeek.forEach((day, i) => {
+        const that = buildWidgetSnapshot(
+          input({ now: new Date(2026, 11, 16 + i, 9).getTime(), tasks, contacts, dayGoal: goal }),
+        );
+        expect({ dayGoal: day.dayGoal, todos: day.todos }).toEqual(that.today);
+      });
+    });
+  });
+
+  describe('day goal', () => {
+    const todayKey = (() => {
+      const d = new Date(NOW);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    })();
+    const goal: DayGoal = { on: true, count: 5, dayGoalUntil: todayKey };
+    const contacts = [
+      person('mineToday', { createdAt: iso(NOW - 60_000) }),
+      person('theirsToday', { createdBy: 'other', createdAt: iso(NOW - 60_000) }),
+      person('mineEarlier', { createdAt: iso(NOW - 3 * DAY) }),
+    ];
+
+    it('shows a Trainee their own new people today against the shared number', () => {
+      const { today } = buildWidgetSnapshot(input({ contacts, dayGoal: goal }));
+      expect(today.dayGoal).toEqual({ target: 5, added: 1 });
+    });
+
+    it('shows a Full-timer the whole team’s new people today', () => {
+      const { today } = buildWidgetSnapshot(input({ isFullTimer: true, contacts, dayGoal: goal }));
+      expect(today.dayGoal).toEqual({ target: 5, added: 2 });
+    });
+
+    it('is null when the goal is off, past its last day, or not loaded', () => {
+      expect(buildWidgetSnapshot(input({ contacts, dayGoal: { ...goal, on: false } })).today.dayGoal).toBeNull();
+      expect(
+        buildWidgetSnapshot(input({ contacts, dayGoal: { ...goal, dayGoalUntil: '2020-01-01' } })).today.dayGoal,
+      ).toBeNull();
+      expect(buildWidgetSnapshot(input({ contacts, dayGoal: null })).today.dayGoal).toBeNull();
+    });
+  });
+
+  describe('prayer of the day', () => {
+    const prayers = [prayer('a'), prayer('b'), prayer('c'), prayer('answered', { status: 'answered' })];
+
+    it('picks one of the reader’s own open prayers, the same one all day', () => {
+      const morning = buildWidgetSnapshot(input({ now: new Date(2026, 11, 16, 7).getTime(), personalPrayers: prayers }));
+      const evening = buildWidgetSnapshot(input({ now: new Date(2026, 11, 16, 22).getTime(), personalPrayers: prayers }));
+
+      expect(morning.prayer).not.toBeNull();
+      expect(['a', 'b', 'c']).toContain(morning.prayer!.id);
+      expect(morning.prayer!.text).toBe(`Prayer ${morning.prayer!.id}`);
+      expect(evening.prayer).toEqual(morning.prayer);
+    });
+
+    it('moves on to another prayer the next day, whatever order the list arrived in', () => {
+      const day1 = buildWidgetSnapshot(input({ personalPrayers: prayers })).prayer;
+      const day2 = buildWidgetSnapshot(input({ now: NOW + DAY, personalPrayers: [...prayers].reverse() })).prayer;
+
+      expect(day2!.id).not.toBe(day1!.id);
+      expect(buildWidgetSnapshot(input({ personalPrayers: [...prayers].reverse() })).prayer).toEqual(day1);
+    });
+
+    it('carries a week of prayers by local date, starting with today’s pick, so widgets roll over at midnight', () => {
+      const now = new Date(2026, 11, 30, 22).getTime();
+      const snap = buildWidgetSnapshot(input({ now, personalPrayers: prayers }));
+
+      expect(snap.prayerWeek.map((p) => p.date)).toEqual([
+        '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05',
+      ]);
+      expect(snap.prayerWeek[0]).toEqual({ date: '2026-12-30', ...snap.prayer });
+      snap.prayerWeek.forEach((day, i) => {
+        const that = buildWidgetSnapshot(input({ now: new Date(2026, 11, 30 + i, 9).getTime(), personalPrayers: prayers }));
+        expect({ id: day.id, text: day.text }).toEqual(that.prayer);
+      });
+    });
+
+    it('has an empty week with no open prayer', () => {
+      expect(buildWidgetSnapshot(input({ personalPrayers: [] })).prayerWeek).toEqual([]);
+    });
+
+    it('is null with no open prayer', () => {
+      expect(buildWidgetSnapshot(input({ personalPrayers: [prayer('x', { status: 'archived' })] })).prayer).toBeNull();
+    });
+  });
+});

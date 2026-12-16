@@ -51,10 +51,12 @@ import { useLoadTimeout } from './useLoadTimeout';
 import { setTodoDone, addTodo } from './data/todos';
 import { addThreadMessage, subscribeAllThreads } from './data/threads';
 import { subscribeUserPreferences } from './data/userPreferences';
+import { subscribeReviewedStackIds } from './data/inboxState';
 import { subscribeUsers } from './data/users';
 import { setPrayerRequestStatus, subscribeOpenPrayerRequests } from './data/prayerRequests';
 import { InboxReads, useInboxReads } from './data/inboxReads';
 import { useQueueState } from './queueState';
+import { publishWidgetFeed } from './widgetFeed';
 
 // Same path-segment convention as useMyDayData's collection-group ingestion:
 // contacts/{contactId}/interactions/{id} → segment 1 is the contactId.
@@ -76,6 +78,7 @@ export function useFtHomeData(uid: string | null, displayName: string | null) {
   const [team, setTeam] = useState<AppUser[]>([]);
   const [requests, setRequests] = useState<PrayerRequest[]>([]);
   const [prefContactIds, setPrefContactIds] = useState<string[] | null>(null);
+  const [reviewed, setReviewed] = useState<ReadonlySet<string> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const inbox = useInboxReads();
@@ -95,6 +98,7 @@ export function useFtHomeData(uid: string | null, displayName: string | null) {
     setTeam([]);
     setRequests([]);
     setPrefContactIds(null);
+    setReviewed(null);
     setLoading(true);
     setError(null);
   });
@@ -181,6 +185,9 @@ export function useFtHomeData(uid: string | null, displayName: string | null) {
     const unsubPrefs = subscribeUserPreferences(uid, (prefs) =>
       setPrefContactIds(prefs.personalContactIds ?? null),
     );
+    // Quiet on error: only the Around the team widget reads it, and it stays
+    // empty (null) rather than guessing a count.
+    const unsubReviewed = subscribeReviewedStackIds(uid, setReviewed, () => setReviewed(null));
 
     return () => {
       unsubContacts();
@@ -194,6 +201,7 @@ export function useFtHomeData(uid: string | null, displayName: string | null) {
       unsubTeam();
       unsubRequests();
       unsubPrefs();
+      unsubReviewed();
     };
   }, [uid]);
 
@@ -284,6 +292,21 @@ export function useFtHomeData(uid: string | null, displayName: string | null) {
       }),
     [todos.today.length, unreadCount, quiet.length],
   );
+
+  // The widgets read this screen's data rather than opening queries of their
+  // own; "On you" is the summary line's "need you today" plus "from the team".
+  useEffect(() => {
+    if (!uid || loading) return;
+    publishWidgetFeed({
+      uid,
+      onYouCount: todos.today.length + unreadCount,
+      contacts,
+      interactions,
+      events,
+      tasks,
+      around: { threads, personalContactIds: prefContactIds, reviewed },
+    });
+  }, [uid, loading, todos.today.length, unreadCount, contacts, interactions, events, tasks, threads, prefContactIds, reviewed]);
 
   // The team roster a to-do can be handed to: approved staff, me first.
   const assignees = useMemo(() => ftAssignees(team, uid), [team, uid]);

@@ -5,8 +5,8 @@ web-build/
 *.log
 .env
 .env.local
-ios/
-android/
+/ios/
+/android/
 builds/
 *.aab
 *.apk
