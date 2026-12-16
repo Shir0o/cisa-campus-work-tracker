@@ -1234,6 +1234,8 @@
       "signed_out": "Sign in to see this",
       "for_full_timers": "For Full-timers",
       "mark_done": "Mark done",
+      "todo_done_confirm_title": "Mark to-do done?",
+      "todo_done_confirm_message": "Mark “{title}” done?",
       "todo_done": "{title} — done",
       "todo_done_offline": "{title} — done on this phone. It will sync when you’re back online.",
       "todo_failed": "Couldn’t mark {title} done. Try again from My Day.",

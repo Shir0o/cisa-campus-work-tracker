@@ -7,8 +7,9 @@
 // snapshot drops the row. The toast says what really happened: done, failed,
 // or (offline) done on this phone and waiting to sync.
 import React, { useEffect, useRef, useState } from 'react';
+import { Alert } from 'react-native';
 import { useAuth } from '../../lib/AuthProvider';
-import { useLanguage } from '../../lib/LanguageProvider';
+import { useLanguage, type TranslateFunction } from '../../lib/LanguageProvider';
 import { setTodoDone } from '../../lib/data/todos';
 import {
   decideTodoDone,
@@ -37,6 +38,27 @@ function settleWithin(
       clearTimeout(timer);
       resolve(ok);
     });
+  });
+}
+
+/** Ask before the deep link changes data; a dismissed dialog is a cancel. */
+function confirmTodoDone(t: TranslateFunction, title: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const answer = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    Alert.alert(
+      t('mobile.widgets.todo_done_confirm_title'),
+      t('mobile.widgets.todo_done_confirm_message').replace('{title}', title),
+      [
+        { text: t('actions.cancel'), style: 'cancel', onPress: () => answer(false) },
+        { text: t('mobile.widgets.mark_done'), onPress: () => answer(true) },
+      ],
+      { cancelable: true, onDismiss: () => answer(false) },
+    );
   });
 }
 
@@ -70,15 +92,19 @@ export function WidgetTodoDoneHandler() {
       switch (decision.kind) {
         case 'complete': {
           const { title } = decision.task;
+          const confirmed = await confirmTodoDone(latest.current.t, title);
+          if (!stillHere() || latest.current.isImpersonating) return;
+          if (!confirmed) return;
+          const tNow = latest.current.t;
           const failed = () => {
-            if (stillHere()) show(latest.current.t('mobile.widgets.todo_failed').replace('{title}', title));
+            if (stillHere()) show(tNow('mobile.widgets.todo_failed').replace('{title}', title));
           };
           const undo = () => {
             if (alive) setToast(null);
             void setTodoDone(id, false)
               .catch(() => false)
               .then((ok) => {
-                if (!ok && stillHere()) show(latest.current.t('mobile.widgets.todo_undo_failed'));
+                if (!ok && stillHere()) show(tNow('mobile.widgets.todo_undo_failed'));
               });
           };
           const write = setTodoDone(id, true).catch(() => false);
@@ -87,11 +113,11 @@ export function WidgetTodoDoneHandler() {
           if (result === false) {
             failed();
           } else if (result === true) {
-            show(tr('mobile.widgets.todo_done').replace('{title}', title), undo);
+            show(tNow('mobile.widgets.todo_done').replace('{title}', title), undo);
           } else {
             // Offline: done on this phone, and it syncs later. Should it fail
             // then, say so.
-            show(tr('mobile.widgets.todo_done_offline').replace('{title}', title), undo);
+            show(tNow('mobile.widgets.todo_done_offline').replace('{title}', title), undo);
             void write.then((ok) => {
               if (!ok) failed();
             });

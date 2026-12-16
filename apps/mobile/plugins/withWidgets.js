@@ -65,9 +65,17 @@ const ANDROID_WIDGETS = [
   { provider: 'PrayerWidgetProvider', info: 'prayer_widget_info', label: 'prayer_widget_label', daily: true },
 ];
 
-/** System broadcasts a day-based widget redraws on: "today" may have moved.
- *  Both may still reach a manifest receiver from Android 8 on. */
-const DAY_CHANGE_ACTIONS = ['android.intent.action.TIME_SET', 'android.intent.action.TIMEZONE_CHANGED'];
+/** System broadcasts a day-based widget redraws on: "today" may have moved,
+ *  or the midnight alarm was lost to a reboot. They may still reach a manifest
+ *  receiver from Android 8 on. */
+const DAY_CHANGE_ACTIONS = [
+  'android.intent.action.TIME_SET',
+  'android.intent.action.TIMEZONE_CHANGED',
+  'android.intent.action.BOOT_COMPLETED',
+];
+
+/** Needed to hear BOOT_COMPLETED and re-arm the midnight alarms. */
+const RECEIVE_BOOT_COMPLETED = 'android.permission.RECEIVE_BOOT_COMPLETED';
 
 /** The app's first configured URL scheme, which the widgets deep-link through. */
 function getUrlScheme(config) {
@@ -592,6 +600,17 @@ function addAndroidWidgetReceivers(androidManifest, widgets = ANDROID_WIDGETS) {
   const application = androidManifest?.manifest?.application?.[0];
   if (!application) {
     throw new Error('Cannot add the widgets: AndroidManifest.xml has no <application> element.');
+  }
+
+  // The daily widgets re-arm their midnight alarm after a reboot.
+  const permissions = Array.isArray(androidManifest.manifest['uses-permission'])
+    ? androidManifest.manifest['uses-permission']
+    : [];
+  if (!permissions.some((entry) => entry.$?.['android:name'] === RECEIVE_BOOT_COMPLETED)) {
+    androidManifest.manifest['uses-permission'] = [
+      ...permissions,
+      { $: { 'android:name': RECEIVE_BOOT_COMPLETED } },
+    ];
   }
 
   application.receiver = application.receiver || [];

@@ -623,6 +623,10 @@ describe('widgets plugin', () => {
     const store = read(extensionDir, 'SnapshotStore.swift');
     expect(store).toContain('let todayWeek: [TodayDay]?');
     expect(store).toContain('func isCurrent(on date: Date) -> Bool');
+    // Staleness: counts dim once the snapshot is older than six hours.
+    expect(store).toContain('func isStale(at date: Date = Date()) -> Bool');
+    expect(store).toContain('ISO8601DateFormatter');
+    expect(store).toContain('static let staleAfter: TimeInterval = 6 * 60 * 60');
 
     const prayer = read(extensionDir, 'PrayerWidget.swift');
     expect(prayer).toContain('StaticConfiguration(kind: "PrayerWidget"');
@@ -657,6 +661,9 @@ describe('widgets plugin', () => {
     );
     expect(today).toContain('private const val DONE_REQUEST_CODE_BASE = 4');
     expect(today).toContain('views.setContentDescription(row.done, markDone)');
+    // No snapshot (or a version mismatch): fall back to the widget's own strings.
+    expect(today).toContain('context.getString(R.string.today_widget_label)');
+    expect(today).toContain('context.getString(R.string.today_widget_no_snapshot)');
     const todayLayout = read(dir, 'app/src/main/res/layout/today_widget.xml');
     for (const n of [1, 2, 3]) {
       expect(todayLayout).toContain(`android:id="@+id/today_widget_row_${n}_done"`);
@@ -667,6 +674,8 @@ describe('widgets plugin', () => {
     const prayer = read(dir, `${packageDir}/PrayerWidgetProvider.kt`);
     expect(prayer).toContain('WidgetLinks.open(context, "prayer-log")');
     expect(prayer).toContain('R.layout.prayer_widget');
+    expect(prayer).toContain('context.getString(R.string.prayer_widget_label)');
+    expect(prayer).toContain('context.getString(R.string.prayer_widget_no_snapshot)');
 
     // Both redraw at local midnight (and on a clock or time zone change), and
     // Today draws that day's entry from todayWeek.
@@ -676,10 +685,23 @@ describe('widgets plugin', () => {
     const shared = read(dir, `${packageDir}/WidgetShared.kt`);
     expect(shared).toContain('abstract class DayWidgetProvider : AppWidgetProvider()');
     expect(shared).toContain('scheduleMidnightRefresh(context)');
-    expect(shared).toContain('Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED ->');
+    expect(shared).toContain('Intent.ACTION_TIME_CHANGED');
+    expect(shared).toContain('Intent.ACTION_TIMEZONE_CHANGED');
+    expect(shared).toContain('Intent.ACTION_BOOT_COMPLETED');
+    expect(shared).toContain('setAndAllowWhileIdle');
+    expect(shared).toContain('AlarmManager.RTC_WAKEUP');
     const store = read(dir, `${packageDir}/SnapshotStore.kt`);
     expect(store).toContain('snapshot.optString("day") == todayKey()');
     expect(store).toContain('snapshot.optJSONArray("todayWeek")');
+    expect(store).toContain('fun isStale(snapshot: JSONObject');
+    expect(store).toContain('STALE_AFTER_MS = 6L * 60 * 60 * 1000');
+    expect(store).toContain('updatedAt');
+    expect(
+      read(dir, 'app/src/main/res/values/today_widget_strings.xml'),
+    ).toContain('today_widget_no_snapshot');
+    expect(
+      read(dir, 'app/src/main/res/values/prayer_widget_strings.xml'),
+    ).toContain('prayer_widget_no_snapshot');
 
     const todayInfo = read(dir, 'app/src/main/res/xml/today_widget_info.xml');
     expect(todayInfo).toContain('android:targetCellWidth="4"');
@@ -763,6 +785,9 @@ describe('widgets plugin', () => {
     expect(body.indexOf('snapshot.signedIn')).toBeLessThan(body.indexOf('count(snapshot)'));
     expect(body).toContain('snapshot.labels.signedOut');
     expect(body).toContain('snapshot.labels.forFullTimers');
+    // A count from earlier today dims once the snapshot is older than six hours.
+    expect(body).toContain('snapshot.isStale(at: date)');
+    expect(count).toContain('.opacity(content.stale ? 0.45 : 1)');
     // Counts and labels only: no name, title or prayer text on the Lock Screen.
     expect(count).not.toMatch(/todos|prayer|\.name|\.title\b.*snapshot/);
   });
@@ -778,6 +803,9 @@ describe('widgets plugin', () => {
     expect(base).toContain('R.layout.count_widget');
     // A count worked out on an earlier day is not shown.
     expect(base).toContain('SnapshotStore.isToday(snapshot)');
+    // A count from earlier today is dimmed once the snapshot is old.
+    expect(base).toContain('SnapshotStore.isStale(snapshot)');
+    expect(base).toContain('views.setFloat(R.id.count_widget_figure, "setAlpha"');
     // A signed-out snapshot is handled before any count is read.
     expect(base.indexOf('signedIn')).toBeLessThan(base.indexOf('optJSONObject(countKey)'));
 
@@ -845,9 +873,12 @@ describe('widgets plugin', () => {
     expect(receiver['meta-data'][0].$['android:name']).toBe('android.appwidget.provider');
     expect(receiver['meta-data'][0].$['android:resource']).toBe('@xml/quick_add_widget_info');
     expect(receiver['intent-filter'][0].action).toHaveLength(1);
+    const permissions = manifest.manifest['uses-permission'];
+    expect(permissions).toHaveLength(1);
+    expect(permissions[0].$['android:name']).toBe('android.permission.RECEIVE_BOOT_COMPLETED');
   });
 
-  it('lets the day-based Android widgets hear clock and time zone changes', () => {
+  it('lets the day-based Android widgets hear clock, time zone and reboot changes', () => {
     const manifest = {
       manifest: {
         $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
@@ -871,9 +902,14 @@ describe('widgets plugin', () => {
         'android.appwidget.action.APPWIDGET_UPDATE',
         'android.intent.action.TIME_SET',
         'android.intent.action.TIMEZONE_CHANGED',
+        'android.intent.action.BOOT_COMPLETED',
       ]);
     }
     expect(actionsOf('.QuickAddWidgetProvider')).toEqual(['android.appwidget.action.APPWIDGET_UPDATE']);
+    const permissions = manifest.manifest['uses-permission'];
+    expect(permissions.map((entry) => entry.$['android:name'])).toEqual([
+      'android.permission.RECEIVE_BOOT_COMPLETED',
+    ]);
   });
 
   it('has the sources and resources every listed Android widget names', () => {

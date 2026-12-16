@@ -153,6 +153,45 @@ describe('useWidgetSnapshot', () => {
     });
   });
 
+  it('keeps the day’s prayer when another open prayer arrives', async () => {
+    signIn('me');
+    await renderHook(() => useWidgetSnapshot());
+    const prayerA: PersonalPrayer = {
+      id: 'p1',
+      title: 'For the club',
+      date: '2026-01-01',
+      status: 'open',
+    };
+    const prayerB: PersonalPrayer = {
+      id: 'p0',
+      title: 'For the team',
+      date: '2025-12-01',
+      status: 'open',
+    };
+    const prayerC: PersonalPrayer = {
+      id: 'p00',
+      title: 'For the semester',
+      date: '2025-11-01',
+      status: 'open',
+    };
+
+    await act(async () => {
+      mockPrayersCb?.([prayerA]);
+      publishWidgetFeed(feed());
+    });
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+    expect(lastWritten().prayer).toEqual({ id: 'p1', text: 'For the club' });
+
+    await act(async () => {
+      mockPrayersCb?.([prayerB, prayerC, prayerA]);
+      publishWidgetFeed(feed({ onYouCount: 1 }));
+    });
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    expect(setSnapshot).toHaveBeenCalledTimes(2);
+    expect(lastWritten().prayer).toEqual({ id: 'p1', text: 'For the club' });
+  });
+
   it('replaces everything with the signed-out snapshot on sign-out', async () => {
     signIn('me');
     const { rerender } = await renderHook(() => useWidgetSnapshot());
@@ -204,7 +243,14 @@ describe('useWidgetSnapshot', () => {
     await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
 
     expect(written()).toHaveLength(1);
-    expect(lastWritten()).toMatchObject({ signedIn: false, onYou: { count: 0 } });
+    expect(lastWritten()).toMatchObject({
+      signedIn: false,
+      onYou: { count: 0 },
+      around: null,
+      prayer: null,
+      today: { dayGoal: null, todos: [] },
+      todayWeek: [],
+    });
   });
 
   it('clears the widgets, and writes no one’s data, while the owner sees the app as someone else', async () => {

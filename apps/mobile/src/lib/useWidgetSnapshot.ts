@@ -34,6 +34,12 @@ export function useWidgetSnapshot(): void {
   // What was last written, minus its timestamp, so an unchanged rebuild does
   // not spend a widget reload.
   const lastKey = useRef<string | null>(null);
+  // The prayer this day showed, so a change to the open list does not reshuffle it.
+  const lastPrayer = useRef<{ day: string; id: string } | null>(null);
+
+  useEffect(() => {
+    lastPrayer.current = null;
+  }, [signedInUid]);
 
   useEffect(() => {
     if (!signedInUid) return;
@@ -60,7 +66,11 @@ export function useWidgetSnapshot(): void {
         around: feed.around && reviewed ? { ...feed.around, reviewed } : null,
         dayGoal,
         personalPrayers,
+        previousPrayer: lastPrayer.current,
       });
+      lastPrayer.current = snapshot.prayer
+        ? { day: snapshot.day, id: snapshot.prayer.id }
+        : null;
       const key = JSON.stringify({ ...snapshot, updatedAt: null });
       if (key === lastKey.current) return;
       lastKey.current = key;
@@ -101,6 +111,7 @@ export function useWidgetSnapshot(): void {
   useEffect(() => {
     if (!cleared) return;
     lastKey.current = null;
+    lastPrayer.current = null;
     setSnapshot(JSON.stringify(emptySnapshot(t)));
   }, [cleared, t]);
 }

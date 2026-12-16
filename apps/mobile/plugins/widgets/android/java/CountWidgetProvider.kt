@@ -27,6 +27,9 @@ abstract class CountWidgetProvider : DayWidgetProvider() {
     val views = RemoteViews(context.packageName, R.layout.count_widget)
     val snapshot = SnapshotStore.load(context)
     val labels = snapshot?.optJSONObject("labels")
+    // Counts from earlier today can age while the app is closed: dim them once
+    // they are older than SnapshotStore.STALE_AFTER_MS.
+    val stale = snapshot != null && SnapshotStore.isToday(snapshot) && SnapshotStore.isStale(snapshot)
 
     var figure = ""
     val caption: String
@@ -46,6 +49,7 @@ abstract class CountWidgetProvider : DayWidgetProvider() {
     }
 
     views.setTextViewText(R.id.count_widget_figure, figure)
+    views.setFloat(R.id.count_widget_figure, "setAlpha", if (stale) 0.45f else 1f)
     views.setTextViewText(R.id.count_widget_label, caption)
     views.setOnClickPendingIntent(R.id.count_widget_root, WidgetLinks.open(context, path))
     return views

@@ -19,26 +19,36 @@ struct CountWidgetSpec {
 
   /// The figure (nil = none) and the words under it, for an entry dated
   /// `date`. A signed-out snapshot never reaches `count`, and a count worked
-  /// out on an earlier day shows "–", so no stale number can show.
+  /// out on an earlier day shows "–", so no stale number can show. A count
+  /// from earlier today is dimmed once it is older than the snapshot's
+  /// staleness window.
   func content(for snapshot: WidgetSnapshot?, on date: Date) -> CountContent {
-    guard let snapshot = snapshot else { return CountContent(figure: "–", caption: title) }
+    guard let snapshot = snapshot else {
+      return CountContent(figure: "–", caption: title, stale: false)
+    }
     guard snapshot.signedIn else {
-      return CountContent(figure: nil, caption: snapshot.labels.signedOut)
+      return CountContent(figure: nil, caption: snapshot.labels.signedOut, stale: false)
     }
     if fullTimersOnly && !snapshot.isFullTimer {
-      return CountContent(figure: nil, caption: snapshot.labels.forFullTimers)
+      return CountContent(figure: nil, caption: snapshot.labels.forFullTimers, stale: false)
     }
     let words = label(snapshot.labels)
     guard snapshot.isCurrent(on: date), let value = count(snapshot) else {
-      return CountContent(figure: "–", caption: words)
+      return CountContent(figure: "–", caption: words, stale: false)
     }
-    return CountContent(figure: String(value), caption: words)
+    return CountContent(
+      figure: String(value),
+      caption: words,
+      stale: snapshot.isStale(at: date)
+    )
   }
 }
 
 struct CountContent {
   let figure: String?
   let caption: String
+  /// The count is older than the staleness window: draw it dimmed.
+  let stale: Bool
 }
 
 struct SmallCountView: View {
@@ -51,6 +61,7 @@ struct SmallCountView: View {
           .font(.system(size: 52, weight: .bold, design: .rounded))
           .lineLimit(1)
           .minimumScaleFactor(0.5)
+          .opacity(content.stale ? 0.45 : 1)
       }
       Text(content.caption)
         .font(.system(size: 13, weight: .semibold))
@@ -79,6 +90,7 @@ struct AccessoryCountView: View {
             .font(.system(size: 22, weight: .bold, design: .rounded))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
+            .opacity(content.stale ? 0.45 : 1)
           Text(content.caption)
             .font(.system(size: 9))
             .lineLimit(1)
@@ -95,12 +107,14 @@ struct AccessoryCountView: View {
           Text(figure)
             .font(.system(size: 28, weight: .bold, design: .rounded))
             .lineLimit(1)
+            .opacity(content.stale ? 0.45 : 1)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     default:
       if let figure = content.figure {
         Text("\(content.caption) \(figure)")
+          .opacity(content.stale ? 0.45 : 1)
       } else {
         Text(content.caption)
       }

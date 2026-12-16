@@ -2,6 +2,7 @@
 <resources>
   <string name="today_widget_label">Today</string>
   <string name="today_widget_description">Your day goal and to-dos due soon.</string>
+  <string name="today_widget_no_snapshot">Open the app to see today’s to-dos.</string>
   <!-- Fallback for the row button's content description; the snapshot's labels.markDone wins. -->
   <string name="today_widget_mark_done">Mark done</string>
 </resources>

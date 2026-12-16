@@ -121,6 +121,8 @@ export interface WidgetSnapshotInput {
   } | null;
   dayGoal: DayGoal | null;
   personalPrayers: PersonalPrayer[];
+  /** The prayer this day showed before, kept while it is still open. */
+  previousPrayer?: { day: string; id: string } | null;
 }
 
 function labelsFor(t: TranslateFunction): WidgetLabels {
@@ -233,11 +235,22 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
     return day;
   });
 
-  // Prayer of the day: a stable order, stepped through one prayer a day.
+  // Prayer of the day: a stable order, stepped through one prayer a day. Today's
+  // pick from an earlier snapshot is kept while it is still open, so adding or
+  // removing another prayer does not reshuffle the widget mid-day.
   const open = splitPrayers([], new Set(), input.personalPrayers).activePersonalPrayers
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  const pickFor = (at: number) => (open.length ? open[localDayNumber(at) % open.length] : null);
+  const todayKey = localDateKey(new Date(now));
+  const kept =
+    input.previousPrayer?.day === todayKey
+      ? (open.find((p) => p.id === input.previousPrayer!.id) ?? null)
+      : null;
+  const pickFor = (at: number) => {
+    if (!open.length) return null;
+    if (kept && localDateKey(new Date(at)) === todayKey) return kept;
+    return open[localDayNumber(at) % open.length];
+  };
   const picked = pickFor(now);
   const prayerWeek = open.length
     ? week.map((day) => {

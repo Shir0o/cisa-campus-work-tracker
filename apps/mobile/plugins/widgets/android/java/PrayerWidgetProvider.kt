@@ -26,16 +26,22 @@ class PrayerWidgetProvider : DayWidgetProvider() {
 
   override fun buildViews(context: Context): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.prayer_widget)
-    // Only the signed-in snapshot is drawn; a signed-out one shows its label.
+    // Only the signed-in snapshot is drawn; a signed-out one shows its label,
+    // and no snapshot (or a version this build cannot read) falls back to the
+    // widget's own strings instead of a blank card.
     val snapshot = SnapshotStore.load(context)
+    val missing = snapshot == null
     val signedIn = snapshot?.optBoolean("signedIn", false) == true
     val labels = snapshot?.optJSONObject("labels")
+    val title = labels?.optString("prayer")?.takeIf { it.isNotEmpty() }
+      ?: context.getString(R.string.prayer_widget_label)
 
-    views.setTextViewText(R.id.prayer_widget_title, if (signedIn) labels?.optString("prayer") ?: "" else "")
+    views.setTextViewText(R.id.prayer_widget_title, if (signedIn || missing) title else "")
     val prayer = if (signedIn) todaysPrayer(snapshot) else null
     views.setTextViewText(
       R.id.prayer_widget_text,
       when {
+        missing -> context.getString(R.string.prayer_widget_no_snapshot)
         !signedIn -> labels?.optString("signedOut") ?: ""
         prayer != null -> prayer.optString("text")
         else -> labels?.optString("noPrayer") ?: ""

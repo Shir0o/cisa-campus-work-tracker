@@ -92,10 +92,24 @@ move to a new day on their own.
   view compares its entry's date with the snapshot (`isCurrent(on:)`,
   `today(on:)`, `prayer(on:)`).
 - **Android**: the count, Today and Prayer widgets extend `DayWidgetProvider`.
-  It sets an inexact alarm for the next local midnight on every redraw, and
-  redraws when the clock or the time zone changes (`TIME_SET`,
-  `TIMEZONE_CHANGED`, registered for the `daily` widgets). The alarm does not
-  survive a reboot; the next redraw sets it again.
+  It sets an inexact `setAndAllowWhileIdle` alarm (`RTC_WAKEUP`) for the next
+  local midnight on every redraw, so it fires in Doze, and redraws when the
+  clock or the time zone changes (`TIME_SET`, `TIMEZONE_CHANGED`, registered
+  for the `daily` widgets). The same receivers hear `BOOT_COMPLETED`
+  (`RECEIVE_BOOT_COMPLETED` in the manifest) and redraw to re-arm the alarm
+  after a reboot.
+- **Staleness**: `updatedAt` is read by both native readers. Count widgets dim
+  their figure to 45% when the snapshot is older than six hours
+  (`SnapshotStore.STALE_AFTER_MS` / `WidgetSnapshot.staleAfter`) and is still
+  for today, until the app writes a fresher snapshot.
+- **Prayer**: a day's pick is kept from the previous snapshot while that prayer
+  is still open, so adding or removing another prayer does not reshuffle the
+  widget mid-day. `prayerWeek` still rotates one prayer a day in a stable order.
+- **No snapshot**: when nothing has been written (or `v` does not match),
+  Android's Today and Prayer widgets fall back to their own string resources
+  (`today_widget_label`, `today_widget_no_snapshot`, `prayer_widget_label`,
+  `prayer_widget_no_snapshot`), never a blank card; iOS shows its placeholder
+  label.
 
 Every number comes from the same `@cisa/core` function the app's own screen
 uses for it. The snapshot is built from data the role home already subscribes
@@ -129,8 +143,10 @@ does the work, as the signed-in user, through its normal data layer.
   to-do in the home's own tasks subscription (no new query) and checks it with
   `decideTodoDone` (`src/lib/widgetTodoDone.ts`). That uses My Day's rule:
   assigned to the reader, still open, and not while impersonating. If the
-  check passes it calls `setTodoDone`, the same write My Day makes, and the
-  snackbar says what happened: done (with Undo), or that the write failed. If
+  check passes it asks for confirmation (`Mark to-do done?` / Cancel); only
+  then does it call `setTodoDone`, the same write My Day makes, and the
+  snackbar says what happened: done (with Undo), or that the write failed.
+  Cancelling writes nothing and moves on to the next link. If
   the write has not finished within 4 s (offline, Firestore holds it until it
   is back online), it says the to-do is done on this phone and will sync, moves
   on to the next link, and reports the write if it later fails. If the check
