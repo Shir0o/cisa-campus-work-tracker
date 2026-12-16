@@ -27,7 +27,10 @@ export const WIDGET_TODO_WAIT_MS = 8_000;
 export const WIDGET_TODO_WRITE_WAIT_MS = 4_000;
 
 /** `write`'s result, or 'pending' if it has not settled within `ms`. */
-function settleWithin(write: Promise<boolean>, ms: number): Promise<boolean | 'pending'> {
+function settleWithin(
+  write: Promise<boolean>,
+  ms: number,
+): Promise<boolean | 'pending'> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve('pending'), ms);
     void write.then((ok) => {
