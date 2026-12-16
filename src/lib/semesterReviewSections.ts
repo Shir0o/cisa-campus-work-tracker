@@ -205,6 +205,26 @@ export interface TraineeRow {
   items: ContactItem[];
 }
 
+/** One teammate's contacts this term by the campus days, and their meet-ups,
+ *  so a low count is read beside the appointments behind it. */
+export interface TeammateDaysRow {
+  uid: string;
+  name: string;
+  contacts: number;
+  /** Contacts on a Tuesday, the team's day. */
+  tuesday: number;
+  /** Contacts on a Wednesday. */
+  wednesday: number;
+  /** In-person contacts; a visit written as one moment for several people is
+   *  one meet-up. */
+  meetups: number;
+  /** Meet-ups that carry a length. */
+  timedMeetups: number;
+  /** The length logged on those meet-ups, in minutes. */
+  meetupMinutes: number;
+  items: ContactItem[];
+}
+
 /** How many To ask lines a pair's people have waiting, from the shared signals
  *  only — the notepad is private and never read (#2145). */
 export interface PairToAsk {
@@ -336,6 +356,9 @@ export interface SectionFacts {
   term: string;
   meetings: MeetingSummary[];
   trainees: TraineeRow[];
+  /** Each teammate who logged a contact this term, by the campus days and
+   *  their meet-ups, most contacts first. */
+  teamDays: TeammateDaysRow[];
   /** This term's pairs, their people by step, and what each pair owes (#2145). */
   traineePairs: TraineePairRow[];
   /** The weekly checks moved from Coordination (#2145). */
@@ -385,6 +408,8 @@ export interface SectionInput {
   rhythms: Rhythm[];
   /** The Trainees, by uid. */
   trainees: { uid: string; name: string }[];
+  /** The whole campus team, Full-timers and Trainees, by uid. */
+  team?: { uid: string; name: string }[];
   /** The steps People → Trainees by step lays a person on, in order (#2145). */
   stages?: Stage[];
   /** The gospel-partner pairings, dated; the term's pairs are those that
@@ -496,6 +521,26 @@ function clubRushDayOf(entered: string, rushDays: readonly string[]): string | n
  *  campus event (#2144). */
 function clubRushGathering(gathering: Gathering, name: string): boolean {
   return !gathering.rhythmId && CLUB_RUSH.test(name.trim());
+}
+
+/** The day of the week a YYYY-MM-DD day falls on, 0 = Sunday. */
+function weekdayOf(day: string): number {
+  return new Date(`${day}T00:00:00Z`).getUTCDay();
+}
+
+/** A logged length in minutes ("45", "45 min"), or null when none is given. */
+function minutesOf(duration: string | undefined): number | null {
+  const minutes = Number.parseFloat(duration ?? '');
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
+}
+
+/** Minutes as the review says them: "45m", "1h 45m". */
+export function formatMinutes(total: number): string {
+  const rounded = Math.round(total);
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  if (!hours) return `${minutes}m`;
+  return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
 }
 
 /** Below this, a meeting has not been held enough times for a takeaway. */
@@ -759,6 +804,35 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
       const students = [...people].filter((id) => contactById.get(id)?.isStudent);
       return { uid, name, contacts: items.length, people: people.size, students: students.length, items };
     })
+    .sort((a, b) => b.contacts - a.contacts || byName(a, b));
+
+  // ── The campus team: each teammate's contacts on Tuesday and Wednesday, and
+  //    their meet-ups with the length logged on them ──
+  const teamDays: TeammateDaysRow[] = (input.team ?? [])
+    .map(({ uid, name }) => {
+      const mine = inWindow.filter(({ row }) => reacherOf(row) === uid);
+      const occasions = new Map<string, number | null>();
+      for (const { row } of mine) {
+        if (contactKind(row.type) !== 'inPerson') continue;
+        const key = row.groupId ? `group:${row.groupId}` : row.id;
+        const minutes = minutesOf(row.duration);
+        const seen = occasions.get(key);
+        occasions.set(key, seen == null ? minutes : Math.max(seen, minutes ?? 0));
+      }
+      const timed = [...occasions.values()].filter((m): m is number => m !== null);
+      return {
+        uid,
+        name,
+        contacts: mine.length,
+        tuesday: mine.filter(({ day }) => weekdayOf(day) === 2).length,
+        wednesday: mine.filter(({ day }) => weekdayOf(day) === 3).length,
+        meetups: occasions.size,
+        timedMeetups: timed.length,
+        meetupMinutes: timed.reduce((sum, m) => sum + m, 0),
+        items: mine.map(({ row, day }) => itemOf(row, day)),
+      };
+    })
+    .filter((row) => row.contacts > 0)
     .sort((a, b) => b.contacts - a.contacts || byName(a, b));
 
   // ── Trainees: the term's pairs, their people by step, and the weekly checks
@@ -1102,6 +1176,7 @@ export function buildSectionFacts(input: SectionInput): SectionFacts {
     term: input.term,
     meetings,
     trainees,
+    teamDays,
     traineePairs,
     traineeWeekly,
     smallGroups,
@@ -1527,6 +1602,20 @@ export function sectionMarkdown(
           came: rush.came.length,
           helped: rush.helped.join(', ') || '—',
         }),
+      );
+    }
+    for (const r of facts.teamDays) {
+      const line = fill('semester_review.team_days_line', {
+        name: r.name,
+        n: r.contacts,
+        tue: r.tuesday,
+        wed: r.wednesday,
+        meetups: r.meetups,
+      });
+      add(
+        r.timedMeetups
+          ? `${line} ${fill('semester_review.team_days_time', { time: formatMinutes(r.meetupMinutes), n: r.timedMeetups })}`
+          : line,
       );
     }
     if (facts.gospel.met.length) {

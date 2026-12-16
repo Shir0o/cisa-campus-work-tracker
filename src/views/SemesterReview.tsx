@@ -340,6 +340,14 @@ export default function SemesterReview() {
     [users],
   );
   const trainees = traineeUsers.length;
+  // The campus team the By teammate table reads: Full-timers and Trainees.
+  const teamUsers = useMemo(
+    () =>
+      users
+        .filter((u) => (u.role === 'admin' || u.role === 'manager') && u.approved !== false)
+        .map((u) => ({ uid: u.uid, name: u.displayName || u.email || u.uid })),
+    [users],
+  );
 
   const nameByUid = useMemo(() => {
     const map: Record<string, string> = {};
@@ -525,6 +533,7 @@ export default function SemesterReview() {
       gatherings: data.gatherings,
       rhythms: data.rhythms,
       trainees: traineeUsers,
+      team: teamUsers,
       stages: data.stages,
       pairings,
       threads: data.threads,
@@ -536,7 +545,7 @@ export default function SemesterReview() {
       oneOffs,
       openTodos,
     });
-  }, [data, review, term, traineeUsers, pairings, today, nameByUid, listedIds, notes, burdensOf, oneOffs, openTodos]);
+  }, [data, review, term, traineeUsers, teamUsers, pairings, today, nameByUid, listedIds, notes, burdensOf, oneOffs, openTodos]);
 
   // The term before, on the same data: the insights that compare two terms need
   // its numbers, and the burden check reads the burdens written then. The

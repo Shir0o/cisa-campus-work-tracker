@@ -139,6 +139,45 @@ describe('buildSectionFacts', () => {
     expect(facts.meetings[1].meetings[0].present.map((p) => p.name)).toEqual(['Casey Hollow', 'Jordan Vale']);
   });
 
+  it('splits each teammate\'s contacts by Tuesday and Wednesday, and counts their meet-ups and the time logged on them', () => {
+    // 2026-09-01 and 09-08 are Tuesdays, 09-02 a Wednesday, 09-04 a Friday.
+    const timed = (i: Interaction, duration: string): Interaction => ({ ...i, duration });
+    const grouped = (i: Interaction, groupId: string, id: string): Interaction => ({ ...i, groupId, id });
+    const facts = buildSectionFacts(
+      input({
+        team: [
+          { uid: 'u-ft', name: 'Morgan' },
+          { uid: 'u-tr1', name: 'Rowan' },
+          { uid: 'u-tr2', name: 'Quinn' },
+        ],
+        interactions: [
+          timed(touch('stu-a', '2026-09-01', 'u-ft'), '60'),
+          timed(touch('stu-b', '2026-09-08', 'u-ft', 'visit'), '45 min'),
+          touch('stu-a', '2026-09-08', 'u-ft', 'text'),
+          touch('stu-b', '2026-09-04', 'u-ft', 'call'),
+          // One visit with two people, written as one moment, is one meet-up.
+          grouped(touch('stu-a', '2026-09-02', 'u-tr1', 'visit'), 'g1', 'g1-a'),
+          grouped(touch('stu-b', '2026-09-02', 'u-tr1', 'visit'), 'g1', 'g1-b'),
+          // Logged by a Full-timer for Rowan: it counts as Rowan's.
+          { ...touch('saint-c', '2026-09-09', 'u-ft', 'chat'), reachedById: 'u-tr1', reachedByName: 'Rowan' },
+          // Outside the term.
+          touch('stu-a', '2026-07-07', 'u-tr1'),
+        ],
+      }),
+    );
+    expect(
+      facts.teamDays.map((r) => [r.name, r.contacts, r.tuesday, r.wednesday, r.meetups, r.timedMeetups, r.meetupMinutes]),
+    ).toEqual([
+      ['Morgan', 4, 3, 0, 2, 2, 105],
+      ['Rowan', 3, 0, 3, 1, 0, 0],
+    ]);
+    // Quinn logged nothing this term, so has no row.
+    expect(facts.teamDays[1].items.map((i) => i.day)).toEqual(['2026-09-02', '2026-09-02', '2026-09-09']);
+    const md = sectionMarkdown('campus', facts, undefined, t);
+    expect(md).toContain('- Morgan: 4 contacts · Tue 3 · Wed 0 · 2 meet-ups (1h 45m logged on 2 of them)');
+    expect(md).toContain('- Rowan: 3 contacts · Tue 0 · Wed 3 · 1 meet-ups');
+  });
+
   it('gives each Trainee their contacts this term, the students among them, and the saints reached outside the students', () => {
     const facts = buildSectionFacts(
       input({
