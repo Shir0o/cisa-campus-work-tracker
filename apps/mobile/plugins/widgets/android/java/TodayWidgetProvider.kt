@@ -18,10 +18,15 @@ import java.time.format.FormatStyle
 class TodayWidgetProvider : DayWidgetProvider() {
   override fun buildViews(context: Context): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.today_widget)
-    // Only the signed-in snapshot is drawn; a signed-out one shows its label.
+    // Only the signed-in snapshot is drawn; a signed-out one shows its label,
+    // and no snapshot (or a version this build cannot read) falls back to the
+    // widget's own strings instead of a blank card.
     val snapshot = SnapshotStore.load(context)
+    val missing = snapshot == null
     val signedIn = snapshot?.optBoolean("signedIn", false) == true
     val labels = snapshot?.optJSONObject("labels")
+    val title = labels?.optString("today")?.takeIf { it.isNotEmpty() }
+      ?: context.getString(R.string.today_widget_label)
     val markDone = labels?.optString("markDone")?.takeIf { it.isNotEmpty() }
       ?: context.getString(R.string.today_widget_mark_done)
     // My Day is the app's home tab. There is no per-to-do screen yet, so a row
@@ -34,8 +39,8 @@ class TodayWidgetProvider : DayWidgetProvider() {
     val todos = today?.optJSONArray("todos")
     val count = minOf(todos?.length() ?: 0, ROWS.size)
 
-    views.setTextViewText(R.id.today_widget_title, labels?.optString("today") ?: "")
-    views.setViewVisibility(R.id.today_widget_title, if (signedIn) View.VISIBLE else View.GONE)
+    views.setTextViewText(R.id.today_widget_title, title)
+    views.setViewVisibility(R.id.today_widget_title, if (signedIn || missing) View.VISIBLE else View.GONE)
 
     val goal = today?.optJSONObject("dayGoal")
     if (goal != null) {
@@ -49,6 +54,7 @@ class TodayWidgetProvider : DayWidgetProvider() {
     }
 
     val message = when {
+      missing -> context.getString(R.string.today_widget_no_snapshot)
       !signedIn -> labels?.optString("signedOut") ?: ""
       today == null -> null
       count == 0 -> labels?.optString("noTodos") ?: ""

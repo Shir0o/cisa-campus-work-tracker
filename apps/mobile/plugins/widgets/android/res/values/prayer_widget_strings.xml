@@ -2,4 +2,5 @@
 <resources>
   <string name="prayer_widget_label">Prayer</string>
   <string name="prayer_widget_description">One of your prayers, a new one each day.</string>
+  <string name="prayer_widget_no_snapshot">Open the app to see your prayer.</string>
 </resources>

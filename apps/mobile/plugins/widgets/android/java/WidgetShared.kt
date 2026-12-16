@@ -38,9 +38,12 @@ object WidgetLinks {
 
 /**
  * A widget whose content depends on the local day (the counts, Today, Prayer).
- * It redraws at the next local midnight, and when the clock or the time zone
- * changes, so with the app closed yesterday's counts are hidden and Today and
- * Prayer move on to the new day. Every redraw re-arms the midnight alarm.
+ * It redraws at the next local midnight, on a clock or time zone change, and
+ * after a reboot, so with the app closed yesterday's counts are hidden and
+ * Today and Prayer move on to the new day. Every redraw re-arms the midnight
+ * alarm. The alarm is allowed while the phone is idle (Doze); the daily widget
+ * receivers also hear ACTION_BOOT_COMPLETED (plugins/withWidgets.js, which
+ * declares RECEIVE_BOOT_COMPLETED) so a reboot re-arms it.
  */
 abstract class DayWidgetProvider : AppWidgetProvider() {
   /** This widget's views, drawn from the snapshot. */
@@ -58,10 +61,13 @@ abstract class DayWidgetProvider : AppWidgetProvider() {
   }
 
   /** The clock or time zone changed (registered in the manifest by
-   *  plugins/withWidgets.js): "today" may be another day now. */
+   *  plugins/withWidgets.js): "today" may be another day now. After a reboot
+   *  the alarm is gone, so redraw to re-arm it. */
   override fun onReceive(context: Context, intent: Intent) {
     when (intent.action) {
-      Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+      Intent.ACTION_TIME_CHANGED,
+      Intent.ACTION_TIMEZONE_CHANGED,
+      Intent.ACTION_BOOT_COMPLETED -> {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, javaClass))
         if (ids.isNotEmpty()) onUpdate(context, manager, ids)
@@ -74,7 +80,9 @@ abstract class DayWidgetProvider : AppWidgetProvider() {
     context.getSystemService(AlarmManager::class.java)?.cancel(midnightIntent(context))
   }
 
-  /** Redraw at the next local midnight. Inexact is fine: a few minutes late. */
+  /** Redraw at the next local midnight. Inexact is fine: a few minutes late.
+   *  RTC_WAKEUP + setAndAllowWhileIdle lets it fire while the phone is asleep
+   *  or in Doze; after a reboot the receiver re-arms it. */
   private fun scheduleMidnightRefresh(context: Context) {
     val midnight = Calendar.getInstance().apply {
       add(Calendar.DAY_OF_YEAR, 1)
@@ -84,7 +92,11 @@ abstract class DayWidgetProvider : AppWidgetProvider() {
       set(Calendar.MILLISECOND, 0)
     }
     context.getSystemService(AlarmManager::class.java)
-      ?.set(AlarmManager.RTC, midnight.timeInMillis, midnightIntent(context))
+      ?.setAndAllowWhileIdle(
+        AlarmManager.RTC_WAKEUP,
+        midnight.timeInMillis,
+        midnightIntent(context),
+      )
   }
 
   /** One per widget class: the Intent names this class, so the alarms of

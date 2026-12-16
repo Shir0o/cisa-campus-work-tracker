@@ -1,4 +1,5 @@
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import type { Task } from '@cisa/core';
 import { ThemeProvider } from '../../theme/ThemeProvider';
@@ -44,11 +45,22 @@ const settle = () =>
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
+let alertSpy: jest.SpyInstance;
+
 beforeEach(() => {
   jest.clearAllMocks();
+  // Confirm every dialog unless a test overrides it to cancel.
+  alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+    const confirm = (buttons ?? []).find((button) => button.style !== 'cancel');
+    confirm?.onPress?.();
+  });
   Object.assign(mockAuth, { uid: 'me', user: {}, isImpersonating: false });
   takeWidgetTodoDoneRequests();
   publishWidgetFeed(null);
+});
+
+afterEach(() => {
+  alertSpy.mockRestore();
 });
 
 describe('WidgetTodoDoneHandler', () => {
@@ -65,6 +77,51 @@ describe('WidgetTodoDoneHandler', () => {
 
     await fireEvent.press(getByText('Undo'));
     expect(setTodoDone).toHaveBeenLastCalledWith('t1', false);
+  });
+
+  it('asks before writing, and writes only after confirmation', async () => {
+    publishWidgetFeed(feed([task('t1', { title: 'Call Sam' })]));
+    const { getByText } = await renderHandler();
+
+    await act(async () => void tap('t1'));
+    await settle();
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Mark to-do done?',
+      'Mark “Call Sam” done?',
+      expect.any(Array),
+      expect.objectContaining({ cancelable: true }),
+    );
+    expect(setTodoDone).toHaveBeenCalledWith('t1', true);
+    getByText('Call Sam — done');
+  });
+
+  it('writes nothing when the confirmation is cancelled, and still handles the next link', async () => {
+    alertSpy.mockImplementationOnce(
+      (
+        _title: string,
+        _message: string | undefined,
+        buttons?: Array<{ text?: string; style?: string; onPress?: () => void }>,
+      ) => {
+        const cancel = (buttons ?? []).find((button) => button.style === 'cancel');
+        cancel?.onPress?.();
+      },
+    );
+    publishWidgetFeed(
+      feed([task('t1', { title: 'Call Sam' }), task('t2', { title: 'Book the room' })]),
+    );
+    const { getByText, queryByText } = await renderHandler();
+
+    await act(async () => {
+      tap('t1');
+      tap('t2');
+    });
+    await settle();
+
+    expect(setTodoDone).not.toHaveBeenCalledWith('t1', true);
+    expect(queryByText('Call Sam — done')).toBeNull();
+    expect(setTodoDone).toHaveBeenCalledWith('t2', true);
+    getByText('Book the room — done');
   });
 
   it('handles a link that arrived before it mounted (a cold start)', async () => {

@@ -1,3 +1,6 @@
+/**
+ * @jest-environment ./test/timeZoneEnvironment.js
+ */
 import {
   aroundTeamToWorkThrough,
   type Contact,
@@ -22,6 +25,19 @@ const t = (key: string, fallback?: string) => translate(key, 'en', fallback);
 const NOW = new Date(2026, 11, 16, 14, 0, 0).getTime();
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString();
+/** Run `fn` with the process in time zone `tz`, restoring it afterwards. */
+const withTz = <T>(tz: string, fn: () => T): T => {
+  const setTimeZone = (globalThis as unknown as {
+    setTimeZone?: (timeZone: string | null) => string | undefined;
+  }).setTimeZone;
+  if (!setTimeZone) throw new Error('timeZoneEnvironment.js is not the Jest environment');
+  const previous = setTimeZone(tz);
+  try {
+    return fn();
+  } finally {
+    setTimeZone(previous ?? null);
+  }
+};
 /** `YYYY-MM-DD` for the local calendar day `ms` falls on. */
 const localKey = (ms: number) => {
   const d = new Date(ms);
@@ -318,6 +334,47 @@ describe('buildWidgetSnapshot', () => {
       expect(buildWidgetSnapshot(input({ personalPrayers: [...prayers].reverse() })).prayer).toEqual(day1);
     });
 
+    it('keeps today’s pick when other prayers are added or removed during the day', () => {
+      const opening = buildWidgetSnapshot(input({ personalPrayers: prayers }));
+      const picked = opening.prayer!;
+      const other = prayers.find((p) => p.id !== picked.id)!;
+
+      // Another prayer is chosen and kept though the list gained and lost others.
+      const listChanged = [...prayers, prayer('d')].filter((p) => p.id !== other.id);
+      const kept = buildWidgetSnapshot(
+        input({ personalPrayers: listChanged, previousPrayer: { day: opening.day, id: picked.id } }),
+      );
+      expect(kept.prayer).toEqual(picked);
+
+      // Any open prayer from earlier today is kept, not only the default pick.
+      const chosenOther = buildWidgetSnapshot(
+        input({ personalPrayers: prayers, previousPrayer: { day: opening.day, id: other.id } }),
+      );
+      expect(chosenOther.prayer!.id).toBe(other.id);
+    });
+
+    it('picks again when the chosen prayer closes, and ignores another day’s pick', () => {
+      const opening = buildWidgetSnapshot(input({ personalPrayers: prayers }));
+      const picked = opening.prayer!;
+      const closed = prayers.map((p) => (p.id === picked.id ? { ...p, status: 'answered' as const } : p));
+      const next = buildWidgetSnapshot(
+        input({ personalPrayers: closed, previousPrayer: { day: opening.day, id: picked.id } }),
+      );
+      expect(next.prayer!.id).not.toBe(picked.id);
+
+      const other = prayers.find((p) => p.id !== picked.id)!;
+      const tomorrow = buildWidgetSnapshot(
+        input({
+          now: NOW + DAY,
+          personalPrayers: prayers,
+          previousPrayer: { day: opening.day, id: other.id },
+        }),
+      );
+      expect(tomorrow.prayer).toEqual(
+        buildWidgetSnapshot(input({ now: NOW + DAY, personalPrayers: prayers })).prayer,
+      );
+    });
+
     it('carries a week of prayers by local date, starting with today’s pick, so widgets roll over at midnight', () => {
       const now = new Date(2026, 11, 30, 22).getTime();
       const snap = buildWidgetSnapshot(input({ now, personalPrayers: prayers }));
@@ -339,5 +396,87 @@ describe('buildWidgetSnapshot', () => {
     it('is null with no open prayer', () => {
       expect(buildWidgetSnapshot(input({ personalPrayers: [prayer('x', { status: 'archived' })] })).prayer).toBeNull();
     });
+  });
+});
+
+describe('local days across time zones and DST', () => {
+  const prayers = [prayer('a'), prayer('b')];
+
+  it('steps through every local day across the spring-forward DST change', () => {
+    withTz('America/New_York', () => {
+      // 23:30 the night before the US spring-forward (2026-03-08 02:00).
+      const snap = buildWidgetSnapshot(
+        input({
+          now: new Date(2026, 2, 7, 23, 30).getTime(),
+          personalPrayers: prayers,
+          tasks: [task('dst', { dueDate: '2026-03-08' })],
+        }),
+      );
+
+      expect(snap.day).toBe('2026-03-07');
+      expect(snap.todayWeek.map((d) => d.date)).toEqual([
+        '2026-03-07',
+        '2026-03-08',
+        '2026-03-09',
+        '2026-03-10',
+        '2026-03-11',
+        '2026-03-12',
+        '2026-03-13',
+      ]);
+      expect(snap.prayerWeek.map((d) => d.date)).toEqual(snap.todayWeek.map((d) => d.date));
+      expect(snap.todayWeek[1].todos.map((todo) => todo.due)).toContain('2026-03-08');
+
+      const nextDay = buildWidgetSnapshot(
+        input({ now: new Date(2026, 2, 8, 0, 30).getTime(), personalPrayers: prayers }),
+      );
+      expect(nextDay.day).toBe('2026-03-08');
+      expect(nextDay.todayWeek[0].date).toBe('2026-03-08');
+    });
+  });
+
+  it('walks across the autumn DST day without skipping or repeating a local date', () => {
+    withTz('America/New_York', () => {
+      // 23:30 before the US fall-back (2026-11-01 02:00), when the day has 25 hours.
+      const snap = buildWidgetSnapshot(
+        input({ now: new Date(2026, 9, 31, 23, 30).getTime(), personalPrayers: prayers }),
+      );
+
+      expect(snap.day).toBe('2026-10-31');
+      expect(snap.todayWeek.map((d) => d.date)).toEqual([
+        '2026-10-31',
+        '2026-11-01',
+        '2026-11-02',
+        '2026-11-03',
+        '2026-11-04',
+        '2026-11-05',
+        '2026-11-06',
+      ]);
+      expect(new Set(snap.todayWeek.map((d) => d.date)).size).toBe(7);
+    });
+  });
+
+  it('names the phone’s local day behind and ahead of UTC, not the UTC date', () => {
+    const behind = withTz('America/Los_Angeles', () =>
+      buildWidgetSnapshot(
+        input({
+          // 22:00 PST is already the next day in UTC.
+          now: new Date(2026, 11, 16, 22, 0).getTime(),
+          personalPrayers: prayers,
+          tasks: [task('today', { dueDate: '2026-12-16' })],
+        }),
+      ),
+    );
+    expect(behind.day).toBe('2026-12-16');
+    expect(behind.updatedAt.slice(0, 10)).toBe('2026-12-17');
+    expect(behind.today.todos.map((todo) => todo.due)).toContain('2026-12-16');
+
+    const ahead = withTz('Pacific/Kiritimati', () =>
+      buildWidgetSnapshot(
+        input({ now: new Date(2026, 11, 16, 1, 0).getTime(), personalPrayers: prayers }),
+      ),
+    );
+    expect(ahead.day).toBe('2026-12-16');
+    expect(ahead.updatedAt.slice(0, 10)).toBe('2026-12-15');
+    expect(ahead.todayWeek[0].date).toBe('2026-12-16');
   });
 });

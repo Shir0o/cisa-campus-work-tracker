@@ -107,6 +107,23 @@ struct WidgetSnapshot: Decodable {
     return nil
   }
 
+  /// Where the snapshot was built, from `updatedAt` (ISO 8601), or nil when unreadable.
+  var updated: Date? {
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = fractional.date(from: updatedAt) { return date }
+    return ISO8601DateFormatter().date(from: updatedAt)
+  }
+
+  /// Counts built longer than this ago are dimmed until the app writes again.
+  static let staleAfter: TimeInterval = 6 * 60 * 60
+
+  /// Whether the snapshot was built more than `staleAfter` before `date`.
+  func isStale(at date: Date = Date()) -> Bool {
+    guard let updated = updated else { return false }
+    return date.timeIntervalSince(updated) > Self.staleAfter
+  }
+
   /// The prayer for the local day `date` falls on: from `prayerWeek` when it
   /// covers that day, else the prayer picked when the snapshot was written.
   func prayer(on date: Date) -> Prayer? {
