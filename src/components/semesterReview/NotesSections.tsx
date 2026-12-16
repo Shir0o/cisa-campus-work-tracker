@@ -4,7 +4,7 @@ import { useLanguage } from '../LanguageProvider';
 import type * as Y from 'yjs';
 import type { Awareness } from 'y-protocols/awareness';
 import type { LiveUser } from '../../lib/reviewCollab';
-import { composeNotesSections, parseNotesSections, type NotesSection } from '../../lib/notesSections';
+import { composeNotesSections, copiedTitle, hasSectionTitle, parseNotesSections, type NotesSection } from '../../lib/notesSections';
 import { bodyField, newItemId, readLiveItems, writeLiveItems } from '../../lib/liveNotesSections';
 import SectionNotesEditor, { type SaveNotes } from './SectionNotesEditor';
 import NotesMarkdown from './NotesMarkdown';
@@ -345,6 +345,7 @@ export function LastNotes({
   sections,
   current,
   term,
+  fromTerm,
   onCopy,
   showCopyAll = true,
 }: {
@@ -352,15 +353,19 @@ export function LastNotes({
   /** This term's sub-sections, to mark the ones already copied. */
   current: readonly NotesSection[];
   term: string;
+  /** The term the notes are copied from, for the copied title. */
+  fromTerm: string;
   onCopy?: (sections: NotesSection[]) => void;
   /** False when the caller puts Copy all in its own header row. */
   showCopyAll?: boolean;
 }) {
   const { t } = useLanguage();
   const shown = (section: NotesSection) => section.title || t('semester_review.notes_fallback_title');
-  const have = new Set(current.map((section) => shown(section).toLowerCase()));
-  const copyOf = (section: NotesSection) => ({ title: shown(section), body: section.body });
-  const missing = sections.filter((section) => !have.has(shown(section).toLowerCase()));
+  const copiedFromNote = fill(t('semester_review.notes_copied_from'), { term: fromTerm });
+  const have = current.map((section) => shown(section));
+  const isCopied = (section: NotesSection) => hasSectionTitle(have, shown(section), copiedFromNote);
+  const copyOf = (section: NotesSection) => ({ title: copiedTitle(shown(section), copiedFromNote), body: section.body });
+  const missing = sections.filter((section) => !isCopied(section));
 
   return (
     <>
@@ -376,7 +381,7 @@ export function LastNotes({
         </div>
       )}
       {sections.map((section, index) => {
-        const copied = have.has(shown(section).toLowerCase());
+        const copied = isCopied(section);
         return (
           <details key={index} open className="group rounded-[12px] bg-surface-variant px-3 py-2.5 break-inside-avoid">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-on-surface [&::-webkit-details-marker]:hidden">

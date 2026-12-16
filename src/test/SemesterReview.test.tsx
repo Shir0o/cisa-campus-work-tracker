@@ -1240,7 +1240,7 @@ describe('Semester review page', () => {
         {},
         nowKey,
         'misc',
-        { notes: '## Notes\n\nSpring trip and newsletter', pins: [] },
+        { notes: `## Notes (copied from ${termLabel(lastTerm)})\n\nSpring trip and newsletter`, pins: [] },
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
@@ -1279,11 +1279,40 @@ describe('Semester review page', () => {
         {},
         nowKey,
         'campus',
-        { notes: '## lunch\n\nPatio\n\n## Bible study\n\nThursday', pins: [] },
+        { notes: `## lunch\n\nPatio\n\n## Bible study (copied from ${termLabel(lastTerm)})\n\nThursday`, pins: [] },
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );
     expect(within(last).getAllByText(`In ${termLabel(nowTerm)} ✓`)).toHaveLength(2);
+  });
+
+  it("titles a sub-section copied from last term with the term it came from", async () => {
+    sectionStore[nowKey] = { campus: notesOf('') };
+    sectionStore[lastKey] = { campus: notesOf('## Lunch\n\nPatio') };
+    renderPage();
+    await screen.findByRole('heading', { name: 'This semester in numbers' });
+
+    openSection('Campus');
+    fireEvent.click(
+      within(screen.getByTestId('semester-section-campus')).getByRole('tab', { name: `${termLabel(lastTerm)} notes · 1` }),
+    );
+    const last = screen.getByTestId('semester-last-campus');
+    fireEvent.click(within(last).getByRole('button', { name: `Start a ${termLabel(nowTerm)} section from this` }));
+
+    const copiedTitle = `Lunch (copied from ${termLabel(lastTerm)})`;
+    await waitFor(() =>
+      expect(saveReviewSection).toHaveBeenCalledWith(
+        {},
+        nowKey,
+        'campus',
+        { notes: `## ${copiedTitle}\n\nPatio`, pins: [] },
+        expect.objectContaining({ uid: 'u-tony' }),
+      ),
+    );
+    // The copied card carries the marked title, and last term's card still counts as copied.
+    await waitFor(() => expect(within(screen.getByTestId('semester-editor-campus')).getByText(copiedTitle)).toBeInTheDocument());
+    expect(within(last).getByText(`In ${termLabel(nowTerm)} ✓`)).toBeInTheDocument();
+    expect(within(last).queryByRole('button', { name: /^Start a/ })).toBeNull();
   });
 
   it('parses legacy last-term notes without ## into separate foldable section cards on the right', async () => {
@@ -1310,7 +1339,7 @@ describe('Semester review page', () => {
         {},
         nowKey,
         'campus',
-        { notes: '## Mondays\n\n- Prayer', pins: [] },
+        { notes: `## Mondays (copied from ${termLabel(lastTerm)})\n\n- Prayer`, pins: [] },
         expect.objectContaining({ uid: 'u-tony' }),
       ),
     );

@@ -2393,6 +2393,7 @@
     "notes_copy_one": "Start a {term} section from this",
     "notes_copied": "In {term} ✓",
     "notes_copy_all": "Copy all",
+    "notes_copied_from": "(copied from {term})",
     "beside_notes": "Beside your notes",
     "coordination_oneoffs": "One-off events this term",
     "coordination_oneoffs_none": "No one-off events from the calendar this term.",

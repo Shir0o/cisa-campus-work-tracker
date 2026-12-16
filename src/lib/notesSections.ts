@@ -138,6 +138,19 @@ function openWrappers(sections: NotesSection[]): NotesSection[] {
   return body ? [{ title: wrappers[0], body }, ...rest] : rest;
 }
 
+/** The title a copied sub-section carries: the source's title with the
+ *  localized "copied from ..." note after it. */
+export function copiedTitle(title: string, copiedFromNote: string): string {
+  return `${title} ${copiedFromNote}`;
+}
+
+/** Whether `current` (this term's titles) already has `title`, either as
+ *  written or as the copied title a copy from another term carries. */
+export function hasSectionTitle(current: readonly string[], title: string, copiedFromNote: string): boolean {
+  const wanted = new Set([title.toLowerCase(), copiedTitle(title, copiedFromNote).toLowerCase()]);
+  return current.some((existing) => wanted.has(existing.toLowerCase()));
+}
+
 /** Splits last term's notes into sub-sections: `## Title` notes keep their
  *  exact `##` boundaries, while legacy notes fall back to `#`/`###`, `**Bold**`,
  *  top-level `- Heading:` lines, or numbered outlines with nested bodies (an

@@ -16,7 +16,7 @@ import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
 import LiveBadge from './LiveBadge';
 import { CurrentNotes, LastNotes, useLiveNotesSections, useNotesSections } from './NotesSections';
-import { parseLastNotesSections, type NotesSection } from '../../lib/notesSections';
+import { copiedTitle, hasSectionTitle, parseLastNotesSections, type NotesSection } from '../../lib/notesSections';
 
 // One section of the review doc after the students. The main column is the
 // team's notes, as sub-sections, with the insights the numbers hold above them
@@ -1016,12 +1016,13 @@ export default function ReviewSection({
   };
   const shownLast = (section: NotesSection) =>
     section.title || t('semester_review.notes_fallback_title');
-  const haveLast = new Set(notesState.items.map((section) => shownLast(section).toLowerCase()));
-  const missingLast = lastSections.filter((section) => !haveLast.has(shownLast(section).toLowerCase()));
+  const lastCopiedFromNote = fill(t('semester_review.notes_copied_from'), { term: termLabel(lastTerm) });
+  const haveLast = notesState.items.map((section) => shownLast(section));
+  const missingLast = lastSections.filter((section) => !hasSectionTitle(haveLast, shownLast(section), lastCopiedFromNote));
   const copyAllLast = (!presenting && missingLast.length > 0) ? (
     <button
       type="button"
-      onClick={() => copyFromLast(missingLast.map((section) => ({ title: shownLast(section), body: section.body })))}
+      onClick={() => copyFromLast(missingLast.map((section) => ({ title: copiedTitle(shownLast(section), lastCopiedFromNote), body: section.body })))}
       className="h-8 shrink-0 whitespace-nowrap rounded-[12px] border border-outline-variant bg-background px-3 text-[12px] font-medium text-on-surface hover:bg-surface-variant"
     >
       {t('semester_review.notes_copy_all')}
@@ -1136,6 +1137,7 @@ export default function ReviewSection({
       sections={lastSections}
       current={notesState.items}
       term={termLabel(term)}
+      fromTerm={termLabel(lastTerm)}
       onCopy={presenting || live.state === 'connecting' ? undefined : copyFromLast}
       showCopyAll={foldLast}
     />
