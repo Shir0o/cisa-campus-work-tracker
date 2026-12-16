@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm';
 import { db, rtdb } from '../../lib/firebase';
 import { useLanguage } from '../LanguageProvider';
 import { saveReviewSection, saveReviewSectionNotes } from '../../lib/data/semesterReview';
-import { reviewLiveDocId, useLiveReviewDoc } from '../../lib/reviewCollab';
+import { liveUserFor, reviewLiveDocId, useLiveReviewDoc } from '../../lib/reviewCollab';
 import { seedLiveItems } from '../../lib/liveNotesSections';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
@@ -13,6 +13,7 @@ import { insightSentence } from '../../lib/semesterReviewInsights';
 import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoRow, TraineePairRow } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
 import InsightCard from './InsightCard';
+import LiveBadge from './LiveBadge';
 import { CurrentNotes, LastNotes, useLiveNotesSections, useNotesSections } from './NotesSections';
 import { parseLastNotesSections, type NotesSection } from '../../lib/notesSections';
 
@@ -926,7 +927,11 @@ export default function ReviewSection({
     reseed: (doc) => seedLiveItems(doc, notes ?? ''),
     externalEditAt,
     storedEmpty: !notes?.trim(),
+    me: by,
   });
+  const byUid = by?.uid;
+  const byName = by?.name ?? null;
+  const liveUser = React.useMemo(() => (byUid ? liveUserFor({ uid: byUid, name: byName }) : null), [byUid, byName]);
   const saveLive = (markdown: string) =>
     by ? saveReviewSectionNotes(db, termId(term), sectionKey, markdown, by) : Promise.resolve();
   const singleState = useNotesSections(notes ?? '', save);
@@ -1034,6 +1039,8 @@ export default function ReviewSection({
           label={title}
           term={termLabel(term)}
           readOnly={live.state === 'connecting'}
+          presence={{ awareness: live.awareness, user: liveUser }}
+          badge={<LiveBadge state={live.state} awareness={live.awareness} meUid={by?.uid} testId={`semester-live-${sectionKey}`} />}
         />
       )}
     </>

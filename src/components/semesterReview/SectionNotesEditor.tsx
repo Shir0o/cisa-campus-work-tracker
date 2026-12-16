@@ -4,6 +4,8 @@ import { StarterKit } from '@tiptap/starter-kit';
 import { TaskItem } from '@tiptap/extension-task-item';
 import { Placeholder } from '@tiptap/extension-placeholder';
 import { Collaboration } from '@tiptap/extension-collaboration';
+import { CollaborationCaret } from '@tiptap/extension-collaboration-caret';
+import type { Awareness } from 'y-protocols/awareness';
 import { Markdown } from 'tiptap-markdown';
 import type * as Y from 'yjs';
 import { Bold, Italic, List, ListChecks, ListOrdered, Quote, Strikethrough, Type } from 'lucide-react';
@@ -13,6 +15,7 @@ import { TightTaskList } from '../../lib/tightTaskList';
 import { TabIndent } from '../../lib/tabIndent';
 import { SECTION_NOTES_MAX } from '../../lib/data/semesterReview';
 import { editorMarkdown, notesExtensions } from '../../lib/liveMarkdown';
+import type { LiveUser } from '../../lib/reviewCollab';
 
 // One section's team notes, written the way Coordination notes are: a rich-text
 // (TipTap) editor whose own Markdown is what the app stores. A section with no
@@ -81,8 +84,9 @@ export default function SectionNotesEditor({
   /** The longest Markdown the page may save; a meeting's notes run longer than
    *  a section's. */
   max?: number;
-  /** The live doc and the fragment in it this box writes, for co-editing. */
-  collab?: { doc: Y.Doc; field: string };
+  /** The live doc and the fragment in it this box writes, for co-editing;
+   *  with `awareness` and `user`, teammates' carets show in it as on The Board. */
+  collab?: { doc: Y.Doc; field: string; awareness?: Awareness | null; user?: LiveUser | null };
 }) {
   const { t } = useLanguage();
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
@@ -133,6 +137,11 @@ export default function SectionNotesEditor({
             TabIndent.configure({ spacesAtCaret: false }),
             Placeholder.configure({ placeholder }),
             Collaboration.configure({ document: collab.doc, field: collab.field }),
+            // Several boxes can share one doc (a section's cards), each on its
+            // own fragment; a caret placed in another fragment never shows here.
+            ...(collab.awareness && collab.user
+              ? [CollaborationCaret.configure({ provider: { awareness: collab.awareness }, user: collab.user })]
+              : []),
           ]
         : [
             StarterKit,

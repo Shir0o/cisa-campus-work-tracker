@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Plus, Printer, Snowflake, X } from 'lucide-r
 import type * as Y from 'yjs';
 import { db, rtdb, handleFirestoreError, OperationType } from '../lib/firebase';
 import { reviewLiveDocId, useLiveReviewDoc } from '../lib/reviewCollab';
+import LiveBadge from '../components/semesterReview/LiveBadge';
 import { applyTextEdit, mapIndex } from '../lib/liveText';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
@@ -2074,6 +2075,7 @@ function StudentCard({
     seed: (doc) => writeLiveNote(doc, emptyNote(noteRef.current)),
     reseed: (doc) => writeLiveNote(doc, emptyNote(noteRef.current)),
     storedEmpty: !written(note) && !note?.teamNotes?.trim(),
+    me: by,
   });
   const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveLive = async (): SaveResult => {
@@ -2341,20 +2343,23 @@ function StudentCard({
               <div className="mt-3">
                 {field('teamNotes', t('semester_review.team_notes'), t('semester_review.team_notes_placeholder'))}
               </div>
-              <p
-                className={cn('text-[11px] mt-1 print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
-                role="status"
-              >
-                {state === 'saving'
-                  ? t('semester_review.saving')
-                  : state === 'saved'
-                    ? t('semester_review.saved')
-                    : state === 'failed'
-                      ? t('semester_review.save_failed')
-                      : live.doc
-                        ? t('semester_review.saved_live')
-                        : t('semester_review.saved_on_blur')}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <p
+                  className={cn('text-[11px] print:hidden', state === 'failed' ? 'text-error' : 'text-on-surface-variant')}
+                  role="status"
+                >
+                  {state === 'saving'
+                    ? t('semester_review.saving')
+                    : state === 'saved'
+                      ? t('semester_review.saved')
+                      : state === 'failed'
+                        ? t('semester_review.save_failed')
+                        : live.doc
+                          ? t('semester_review.saved_live')
+                          : t('semester_review.saved_on_blur')}
+                </p>
+                <LiveBadge state={live.state} awareness={live.awareness} meUid={by?.uid} testId={`semester-note-live-${row.id}`} />
+              </div>
             </>
           )}
         </div>

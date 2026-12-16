@@ -2,6 +2,8 @@ import React from 'react';
 import { ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useLanguage } from '../LanguageProvider';
 import type * as Y from 'yjs';
+import type { Awareness } from 'y-protocols/awareness';
+import type { LiveUser } from '../../lib/reviewCollab';
 import { composeNotesSections, parseNotesSections, type NotesSection } from '../../lib/notesSections';
 import { bodyField, newItemId, readLiveItems, writeLiveItems } from '../../lib/liveNotesSections';
 import SectionNotesEditor, { type SaveNotes } from './SectionNotesEditor';
@@ -135,6 +137,8 @@ export function CurrentNotes({
   label,
   term,
   readOnly = false,
+  presence,
+  badge,
 }: {
   state: NotesState;
   /** The saved notes, to tell whether closing a sub-section has anything to write. */
@@ -145,6 +149,10 @@ export function CurrentNotes({
   term: string;
   /** While the live doc connects, the cards read without changes. */
   readOnly?: boolean;
+  /** Who else is in the live doc, for carets in the open card. */
+  presence?: { awareness: Awareness | null; user: LiveUser | null };
+  /** The live sign, beside the heading. */
+  badge?: React.ReactNode;
 }) {
   const { t } = useLanguage();
   const { items, itemsRef, editing, setEditing, set, update } = state;
@@ -221,6 +229,7 @@ export function CurrentNotes({
             {fill(t(items.length === 1 ? 'semester_review.notes_count_one' : 'semester_review.notes_count'), { n: items.length })}
           </span>
         )}
+        {badge}
         {!readOnly && (
           <button type="button" onClick={add} className={`${addButton} ml-auto h-9 px-3 border border-outline-variant hover:bg-surface-variant`}>
             <Plus className="w-4 h-4" aria-hidden="true" />
@@ -263,7 +272,11 @@ export function CurrentNotes({
               />
               <SectionNotesEditor
                 value={item.body}
-                collab={state.doc ? { doc: state.doc, field: bodyField(item.id) } : undefined}
+                collab={
+                  state.doc
+                    ? { doc: state.doc, field: bodyField(item.id), awareness: presence?.awareness, user: presence?.user }
+                    : undefined
+                }
                 onSave={(md) => update((prev) => prev.map((it) => (it.id === item.id ? { ...titled(it), body: md } : it)))}
                 label={label}
                 placeholder={t('semester_review.section_placeholder')}
