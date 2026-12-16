@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, collectionGroup, limit, onSnapshot, orderBy, query } from "firebase/firestore";
-import { Check, Plus, MessageSquare, Pencil, X, MoreHorizontal } from "lucide-react";
+import { Check, Plus, MessageSquare, Pencil, X, MoreHorizontal, Link2 } from "lucide-react";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
 import { useOptionalLayout } from "../App";
 import { cn } from "../lib/utils";
@@ -27,6 +27,7 @@ import {
   deleteToAskOverride,
   replaceToAskDrafted,
   dismissToAskLine,
+  linkToAskNote,
   postToAskLineUpdate,
   toAskThreadTarget,
   toAskUpdateDestinations,
@@ -42,6 +43,7 @@ import {
   destHint,
   destLabel,
   draftText,
+  lineSource,
   signalChip,
   toAskInteractionsOf,
   toAskMessagesOf,
@@ -49,6 +51,7 @@ import {
   toAskTraineesOf,
   updateAgo,
   updateWhere,
+  type ToAskLineSource,
   type Translate,
 } from "../lib/toAskView";
 import { addContactInteraction } from "../hooks/useContactStory";
@@ -250,14 +253,19 @@ export default function Ask() {
     void setToAskRewording(uid, line.key, draftTextValue);
   };
 
+  /** "Name: note" ties the line to that person; anything else is kept as typed. */
+  const linkFor = (group: string, text: string) =>
+    linkToAskNote(text, people, group === GENERAL_GROUP || group === "none" ? null : group);
+
   const addLine = (group: string, text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
+    const link = linkFor(group, trimmed);
     const line: AskNoteLine = {
       id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      text: trimmed,
+      text: link ? link.text : trimmed,
       group,
-      contactId: null,
+      contactId: link ? link.contactId : null,
       createdAt: nowIso(),
     };
     void saveToAskNotepad(uid, { lines: [...(notepad.lines ?? []), line] });
@@ -423,6 +431,7 @@ export default function Ask() {
                   const who = line.contactId ? contactMap.get(line.contactId) : undefined;
                   const struck = line.state !== "open";
                   const rowKey = group.id + ":" + line.key;
+                  const source = lineSource(line, t);
                   const startReword = () => {
                     setEditing(rowKey);
                     setDraftTextValue(shown(line));
@@ -490,7 +499,7 @@ export default function Ask() {
                           </div>
                         )}
                         <div className="flex items-center gap-2 flex-wrap mt-1.5 text-xs text-on-surface-variant">
-                          {who && (
+                          {who && !source.contactId && (
                             <button
                               type="button"
                               onClick={() => openContact(line.contactId)}
@@ -499,15 +508,16 @@ export default function Ask() {
                               {who.name}
                             </button>
                           )}
-                          <span className="px-2 py-0.5 rounded-full bg-surface-container-high">
-                            {line.kind === "handwritten"
-                              ? t("toAsk.your_note", "Your note")
-                              : line.state === "cleared" && line.clearedBy
+                          <SourcePill source={source} onOpen={openContact} />
+                          {line.kind !== "handwritten" && (
+                            <span>
+                              {line.state === "cleared" && line.clearedBy
                                 ? clearedText(line.clearedBy, t)
                                 : line.signal
                                   ? signalChip(line.signal, t)
                                   : ""}
-                          </span>
+                            </span>
+                          )}
                         </div>
                       </div>
                       {line.state === "open" && (
@@ -595,6 +605,10 @@ export default function Ask() {
                     : t("toAsk.add_line", "Add a line for {name}…").replace("{name}", label(group))
                 }
                 onAdd={(text) => addLine(group.kind === "general" ? GENERAL_GROUP : group.id, text)}
+                linkedName={(text) => {
+                  const link = linkFor(group.kind === "general" ? GENERAL_GROUP : group.id, text);
+                  return link ? (contactMap.get(link.contactId)?.name ?? null) : null;
+                }}
               />
             </section>
           ))}
@@ -621,7 +635,7 @@ export default function Ask() {
                     {label({ kind: d.groupKind, name: d.groupName })}
                     {" · "}
                     {d.line.kind === "handwritten"
-                      ? t("toAsk.your_note", "Your note")
+                      ? lineSource(d.line, t).label
                       : d.line.state === "cleared" && d.line.clearedBy
                         ? clearedText(d.line.clearedBy, t)
                         : d.line.signal
@@ -803,9 +817,44 @@ function UpdateComposer({
   );
 }
 
-function AddLine({ label, onAdd }: { label: string; onAdd: (text: string) => void }) {
-  const [text, setText] = useState("");
+/** The small pill under a line saying where it came from. A line drafted from a
+ *  person's page or Thread opens that page. */
+function SourcePill({
+  source,
+  onOpen,
+}: {
+  source: ToAskLineSource;
+  onOpen: (contactId: string) => void;
+}) {
+  const pill = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-high text-[11px]";
+  if (!source.contactId) return <span className={pill}>{source.label}</span>;
+  const contactId = source.contactId;
   return (
+    <button
+      type="button"
+      onClick={() => onOpen(contactId)}
+      className={cn(pill, "text-primary hover:underline cursor-pointer")}
+    >
+      <Link2 className="w-3 h-3" aria-hidden="true" />
+      {source.label}
+    </button>
+  );
+}
+
+function AddLine({
+  label,
+  onAdd,
+  linkedName,
+}: {
+  label: string;
+  onAdd: (text: string) => void;
+  linkedName: (text: string) => string | null;
+}) {
+  const { t } = useLanguage();
+  const [text, setText] = useState("");
+  const linked = text.includes(":") ? linkedName(text) : null;
+  return (
+    <>
     <div className="flex items-center gap-2.5 min-h-11 mt-2 px-4 rounded-2xl border border-dashed border-outline-variant text-on-surface-variant">
       <Plus className="w-4 h-4 flex-none" />
       <input
@@ -822,5 +871,13 @@ function AddLine({ label, onAdd }: { label: string; onAdd: (text: string) => voi
         className="flex-1 bg-transparent outline-none text-sm text-on-surface py-2"
       />
     </div>
+    {text.trim() && (
+      <p className="text-xs text-on-surface-variant m-0 mt-1 px-4" aria-live="polite">
+        {linked
+          ? t("toAsk.link_will", "Links to {name}").replace("{name}", linked)
+          : t("toAsk.link_hint", "Start with a name and a colon to link the person.")}
+      </p>
+    )}
+    </>
   );
 }
