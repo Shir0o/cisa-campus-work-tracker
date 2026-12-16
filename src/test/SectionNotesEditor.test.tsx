@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SectionNotesEditor from '../components/semesterReview/SectionNotesEditor';
 
@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   md: '',
   empty: false,
   editor: null as any,
+  inTodo: false,
 }));
 
 vi.mock('../components/LanguageProvider', () => ({
@@ -28,13 +29,14 @@ vi.mock('@tiptap/react', () => ({
     h.config = config;
     if (!h.editor) {
       const chain: any = {};
-      ['focus', 'setParagraph', 'toggleHeading', 'toggleBold', 'toggleItalic', 'toggleStrike', 'toggleBulletList', 'toggleOrderedList', 'toggleTaskList', 'toggleBlockquote', 'run'].forEach(
+      ['focus', 'setParagraph', 'toggleHeading', 'toggleBold', 'toggleItalic', 'toggleStrike', 'toggleBulletList', 'toggleOrderedList', 'toggleTaskList', 'toggleBlockquote', 'addTodoUpdate', 'run'].forEach(
         (name) => (chain[name] = vi.fn(() => chain)),
       );
       h.editor = {
         isEmpty: h.empty,
         isFocused: false,
         isActive: () => false,
+        can: () => ({ addTodoUpdate: () => h.inTodo }),
         on: () => {},
         off: () => {},
         commands: { setContent: vi.fn() },
@@ -81,6 +83,7 @@ describe('SectionNotesEditor', () => {
     h.empty = false;
     h.editor = null;
     h.config = null;
+    h.inTodo = false;
   });
 
   afterEach(() => {
@@ -160,6 +163,53 @@ describe('SectionNotesEditor', () => {
     );
     const tab = h.config.extensions.find((e: any) => e?.name === 'tabIndent');
     expect(tab?.options.spacesAtCaret).toBe(false);
+  });
+
+  it('stamps the day a to-do is ticked, in a plain box and a live one', () => {
+    renderEditor();
+    expect(h.config.extensions.some((e: any) => e?.name === 'taskDoneDate')).toBe(true);
+    h.editor = null;
+    render(
+      <SectionNotesEditor
+        value=""
+        onSave={vi.fn().mockResolvedValue(undefined)}
+        label="Campus"
+        placeholder="What the team learned…"
+        collab={{ doc: {} as any, field: 'campus' }}
+      />,
+    );
+    expect(h.config.extensions.some((e: any) => e?.name === 'taskDoneDate')).toBe(true);
+  });
+
+  it('adds a to-do update in a plain box and a live one', () => {
+    renderEditor();
+    expect(h.config.extensions.some((e: any) => e?.name === 'todoUpdate')).toBe(true);
+    h.editor = null;
+    render(
+      <SectionNotesEditor
+        value=""
+        onSave={vi.fn().mockResolvedValue(undefined)}
+        label="Campus"
+        placeholder="What the team learned…"
+        collab={{ doc: {} as any, field: 'campus' }}
+      />,
+    );
+    expect(h.config.extensions.some((e: any) => e?.name === 'todoUpdate')).toBe(true);
+  });
+
+  it('offers the update button only inside a to-do', () => {
+    h.inTodo = false;
+    const { unmount } = renderEditor();
+    const off = screen.getByRole('button', { name: 'add_todo_update' });
+    expect(off).toBeDisabled();
+    unmount();
+    h.editor = null;
+    h.inTodo = true;
+    renderEditor();
+    const on = screen.getByRole('button', { name: 'add_todo_update' });
+    expect(on).toBeEnabled();
+    fireEvent.click(on);
+    expect(h.editor.chain().addTodoUpdate).toHaveBeenCalled();
   });
 
   it('seeds the saved note into the editor when the term loads it', () => {

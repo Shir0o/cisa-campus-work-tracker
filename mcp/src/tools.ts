@@ -3181,7 +3181,9 @@ const updateSemesterReviewMeeting: ToolDef = {
   title: 'Update a semester review meeting note',
   description:
     "Edit a Semester review meeting's title, date, notes or source link. Requires the meeting's current updatedAt; a stale value is refused so two writers cannot silently overwrite each other. " +
-    'Anyone editing the notes live in the app sees new notes replace theirs. Writes an mcp_audit_logs entry.',
+    'Anyone editing the notes live in the app sees new notes replace theirs. ' +
+    'In the notes, a to-do is a "- [ ] " line; the app adds " ✅ YYYY-MM-DD" when someone ticks it. A quick update on a to-do (such as the answer to a to-do that asks a question) goes on an indented line under it that starts "  - Answer: " or "  - Update: ". ' +
+    'Writes an mcp_audit_logs entry.',
   inputSchema: UpdateSemesterReviewMeetingInput.shape,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   async run(ctx, args) {

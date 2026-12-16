@@ -1111,7 +1111,26 @@ body.semester-present-open #feedback-fab-btn {
 .bdoc-prose ul[data-type="taskList"] li p + p,
 .bdoc-prose-viewer ul[data-type="taskList"] li p + p { margin-top: 4px; }
 .bdoc-prose ul[data-type="taskList"] input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--success); cursor: pointer; }
-.bdoc-prose li[data-checked="true"] > div { color: var(--on-surface-variant); text-decoration: line-through; }
+/* A ticked to-do strikes its own line only; its updates and sub-to-dos stay as they are. */
+.bdoc-prose li[data-checked="true"] > div > p:first-child { color: var(--on-surface-variant); text-decoration: line-through; }
+
+/* A to-do's quick update: an "Answer:" / "Update:" bullet under it (#todo-updates). */
+.bdoc-prose li.todo-update,
+.bdoc-prose-viewer li.todo-update { list-style: none; color: var(--on-surface-variant); }
+.bdoc-prose li.todo-update::marker,
+.bdoc-prose-viewer li.todo-update::marker { content: ""; }
+.bdoc-prose .todo-update-label,
+.bdoc-prose-viewer .todo-update-label {
+  display: inline-block;
+  margin-right: 2px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--stage-accent-soft);
+  color: var(--stage-accent);
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 1.5;
+}
 
 /* empty-document placeholder */
 .bdoc-prose p.is-editor-empty:first-child::before {

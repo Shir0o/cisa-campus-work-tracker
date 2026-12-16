@@ -2,9 +2,11 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ExternalLink } from 'lucide-react';
 import { useLanguage } from '../LanguageProvider';
+import { remarkTodoUpdates } from '../../lib/remarkTodoUpdates';
 
 // A term's notes, read only. Long words and URLs wrap instead of widening the
-// page, and a link reads as a small pill that opens in a new tab.
+// page, and a link reads as a small pill that opens in a new tab. A to-do's
+// quick update ("Answer:" / "Update:" under it) reads as a note on the to-do.
 
 export default function NotesMarkdown({ markdown }: { markdown: string }) {
   const { t } = useLanguage();
@@ -24,7 +26,7 @@ export default function NotesMarkdown({ markdown }: { markdown: string }) {
   };
   return (
     <div className="bdoc-prose-viewer min-w-0 [overflow-wrap:anywhere]">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkTodoUpdates]} components={components}>
         {markdown}
       </ReactMarkdown>
     </div>
