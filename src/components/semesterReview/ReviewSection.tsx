@@ -10,6 +10,7 @@ import { seedLiveItems } from '../../lib/liveNotesSections';
 import { termId, termLabel, type Term } from '../../lib/semesterReview';
 import { cn } from '../../lib/utils';
 import { insightSentence } from '../../lib/semesterReviewInsights';
+import { remarkHighlight } from '../../lib/highlightMarkdown';
 import { formatMinutes } from '../../lib/semesterReviewSections';
 import type { Insight, OneOffRow, OneOffSection, SectionFacts, SectionKey, TodoRow, TraineePairRow } from '../../lib/semesterReviewSections';
 import type { ReviewDetailContent } from './ReviewDetail';
@@ -1098,7 +1099,7 @@ export default function ReviewSection({
           data-testid={`semester-notes-${sectionKey}`}
         >
           {notes?.trim() ? (
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{notes}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkHighlight]}>{notes}</ReactMarkdown>
           ) : (
             <p className="text-on-surface-variant">{t('semester_review.section_notes_none')}</p>
           )}

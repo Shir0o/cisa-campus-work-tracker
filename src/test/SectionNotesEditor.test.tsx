@@ -29,7 +29,7 @@ vi.mock('@tiptap/react', () => ({
     h.config = config;
     if (!h.editor) {
       const chain: any = {};
-      ['focus', 'setParagraph', 'toggleHeading', 'toggleBold', 'toggleItalic', 'toggleStrike', 'toggleBulletList', 'toggleOrderedList', 'toggleTaskList', 'toggleBlockquote', 'addTodoUpdate', 'run'].forEach(
+      ['focus', 'setParagraph', 'toggleHeading', 'toggleBold', 'toggleItalic', 'toggleStrike', 'toggleHighlight', 'toggleBulletList', 'toggleOrderedList', 'toggleTaskList', 'toggleBlockquote', 'addTodoUpdate', 'run'].forEach(
         (name) => (chain[name] = vi.fn(() => chain)),
       );
       h.editor = {
@@ -92,10 +92,30 @@ describe('SectionNotesEditor', () => {
 
   it('renders the Coordination notes formatting controls and the editable area', () => {
     renderEditor();
-    for (const name of ['bold', 'italic', 'strikethrough', 'bulleted_list', 'numbered_list', 'checklist', 'quote', 'heading', 'body']) {
+    for (const name of [
+      'bold',
+      'italic',
+      'strikethrough',
+      'highlight_yellow',
+      'highlight_green',
+      'highlight_blue',
+      'highlight_pink',
+      'bulleted_list',
+      'numbered_list',
+      'checklist',
+      'quote',
+      'heading',
+      'body',
+    ]) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
     expect(screen.getByTestId('section-notes-editor')).toBeInTheDocument();
+  });
+
+  it('applies a highlight color from the toolbar', () => {
+    renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'highlight_green' }));
+    expect(h.editor.chain().toggleHighlight).toHaveBeenCalledWith({ color: 'green' });
   });
 
   it('saves what was written as its Markdown, once typing pauses', async () => {
@@ -163,6 +183,11 @@ describe('SectionNotesEditor', () => {
     );
     const tab = h.config.extensions.find((e: any) => e?.name === 'tabIndent');
     expect(tab?.options.spacesAtCaret).toBe(false);
+  });
+
+  it('registers the highlight mark in a plain box', () => {
+    renderEditor();
+    expect(h.config.extensions.some((e: any) => e?.name === 'highlight')).toBe(true);
   });
 
   it('stamps the day a to-do is ticked, in a plain box and a live one', () => {

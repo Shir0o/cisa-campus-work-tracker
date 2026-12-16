@@ -12,6 +12,7 @@ import { Collaboration } from '@tiptap/extension-collaboration';
 import { Markdown } from 'tiptap-markdown';
 import type * as Y from 'yjs';
 import { TightTaskList } from './tightTaskList';
+import { Highlight } from './highlight';
 
 /** The notes editor's schema, shared by the page's editor and the helper here. */
 export const notesExtensions = (): Extensions => [
@@ -19,6 +20,7 @@ export const notesExtensions = (): Extensions => [
   Markdown.configure({ html: false, tightLists: true, linkify: true, transformPastedText: true }),
   TightTaskList,
   TaskItem.configure({ nested: true }),
+  Highlight,
 ];
 
 export const editorMarkdown = (ed: Editor): string =>
