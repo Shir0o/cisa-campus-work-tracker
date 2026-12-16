@@ -24,9 +24,14 @@ class WidgetBridgeModule : Module() {
     }
 
     Function("clear") {
-      val context = appContext.reactContext ?: return@Function
-      prefs(context).edit().remove(SNAPSHOT_KEY).apply()
-      updateAllWidgets(context)
+      // `Function(name) { ... }` without parameters binds to the `() -> Any?`
+      // overload, where `return@Function` (Unit) does not type-check; guard
+      // with an `if` instead.
+      val context = appContext.reactContext
+      if (context != null) {
+        prefs(context).edit().remove(SNAPSHOT_KEY).apply()
+        updateAllWidgets(context)
+      }
     }
   }
 
