@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.19.0...v1.20.0) (2026-12-16)
+
+
+### Features
+
+* **mobile:** tighten widget follow-ups from [#2254](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2254) review ([#2266](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2266)) ([#2268](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2268)) ([2234f67](https://github.com/Shir0o/cisa-campus-work-tracker/commit/2234f67fff41efff4047f004d8fe517ffc791f29))
+
 ## [1.19.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.18.5...v1.19.0) (2026-12-16)
 
 
