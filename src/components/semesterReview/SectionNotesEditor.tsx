@@ -6,12 +6,13 @@ import { Placeholder } from '@tiptap/extension-placeholder';
 import { Collaboration } from '@tiptap/extension-collaboration';
 import { Markdown } from 'tiptap-markdown';
 import type * as Y from 'yjs';
-import { Bold, Italic, List, ListChecks, ListOrdered, Quote, Strikethrough, Type } from 'lucide-react';
+import { Bold, CornerDownRight, Italic, List, ListChecks, ListOrdered, Quote, Strikethrough, Type } from 'lucide-react';
 import { useLanguage } from '../LanguageProvider';
 import { cn } from '../../lib/utils';
 import { TightTaskList } from '../../lib/tightTaskList';
 import { TabIndent } from '../../lib/tabIndent';
 import { TaskDoneDate } from '../../lib/taskDoneDate';
+import { TodoUpdate } from '../../lib/todoUpdate';
 import { SECTION_NOTES_MAX } from '../../lib/data/semesterReview';
 import { editorMarkdown, notesExtensions } from '../../lib/liveMarkdown';
 
@@ -37,11 +38,13 @@ export interface SaveNotes {
 function ToolBtn({
   onClick,
   on,
+  disabled,
   title,
   children,
 }: {
   onClick: () => void;
   on?: boolean;
+  disabled?: boolean;
   title: string;
   children: React.ReactNode;
 }) {
@@ -51,10 +54,11 @@ function ToolBtn({
       title={title}
       aria-label={title}
       aria-pressed={!!on}
+      disabled={disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={cn(
-        'h-[30px] min-w-[30px] px-1.5 rounded-md inline-flex items-center justify-center transition-colors',
+        'h-[30px] min-w-[30px] px-1.5 rounded-md inline-flex items-center justify-center transition-colors disabled:opacity-40 disabled:pointer-events-none',
         on ? 'bg-stage-accent-soft text-stage-accent' : 'text-on-surface-variant hover:bg-surface-variant hover:text-on-surface',
       )}
     >
@@ -134,6 +138,8 @@ export default function SectionNotesEditor({
             TabIndent.configure({ spacesAtCaret: false }),
             // Ticking a to-do stamps the day it was done.
             TaskDoneDate,
+            // "Answer:" / "Update:" lines under a to-do.
+            TodoUpdate,
             Placeholder.configure({ placeholder }),
             Collaboration.configure({ document: collab.doc, field: collab.field }),
           ]
@@ -144,6 +150,7 @@ export default function SectionNotesEditor({
             TaskItem.configure({ nested: true }),
             TabIndent.configure({ spacesAtCaret: false }),
             TaskDoneDate,
+            TodoUpdate,
             Placeholder.configure({ placeholder }),
           ],
       editorProps: {
@@ -245,6 +252,14 @@ export default function SectionNotesEditor({
             </ToolBtn>
             <ToolBtn title={t('semester_review.checklist')} on={editor.isActive('taskList')} onClick={() => chain().toggleTaskList().run()}>
               <ListChecks className="w-4 h-4" />
+            </ToolBtn>
+            {/* Under the to-do the caret is in: "Answer: " for a question, else "Update: ". */}
+            <ToolBtn
+              title={t('semester_review.add_todo_update')}
+              disabled={!editor.can().addTodoUpdate()}
+              onClick={() => chain().addTodoUpdate().run()}
+            >
+              <CornerDownRight className="w-4 h-4" />
             </ToolBtn>
             <ToolBtn title={t('semester_review.quote')} on={editor.isActive('blockquote')} onClick={() => chain().toggleBlockquote().run()}>
               <Quote className="w-4 h-4" />
