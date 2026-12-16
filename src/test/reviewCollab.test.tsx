@@ -1,14 +1,18 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { Awareness } from 'y-protocols/awareness';
 import type { Database } from 'firebase/database';
 import {
   LIVE_CONNECT_TIMEOUT,
   SEED_GRACE,
+  liveUserFor,
   reviewLiveDocId,
+  useLivePeers,
   useLiveReviewDoc,
   type LiveReviewDocOptions,
 } from '../lib/reviewCollab';
+import { colorFor } from '../lib/presence';
 
 // A provider that syncs when the test says so, and answers the two claims the
 // way the test sets them.
@@ -16,6 +20,7 @@ const fake = vi.hoisted(() => ({
   instances: [] as {
     docId: string;
     basePath?: string;
+    awareness?: unknown;
     seedMine: boolean;
     editMine: boolean;
     claimedTokens: string[];
@@ -30,14 +35,21 @@ vi.mock('../lib/yjsRtdbProvider', () => {
   class RtdbYjsProvider {
     docId: string;
     basePath?: string;
+    awareness?: unknown;
     seedMine = fake.seedMine;
     editMine = fake.editMine;
     claimedTokens: string[] = [];
     destroyed = false;
     private onSynced?: (degraded: boolean) => void | Promise<void>;
-    constructor(_db: unknown, docId: string, _doc: unknown, opts: { basePath?: string; onSynced?: (d: boolean) => void } = {}) {
+    constructor(
+      _db: unknown,
+      docId: string,
+      _doc: unknown,
+      opts: { basePath?: string; awareness?: unknown; onSynced?: (d: boolean) => void } = {},
+    ) {
       this.docId = docId;
       this.basePath = opts.basePath;
+      this.awareness = opts.awareness;
       this.onSynced = opts.onSynced;
       fake.instances.push(this);
     }
@@ -189,5 +201,41 @@ describe('useLiveReviewDoc', () => {
     await act(() => fake.instances[0].sync());
     hook.unmount();
     expect(fake.instances[0].destroyed).toBe(true);
+  });
+});
+
+describe('presence in a live box', () => {
+  it("publishes who is writing over the provider's awareness", async () => {
+    const { hook } = setup({ me: { uid: 'u1', name: 'Tony' } });
+    const awareness = fake.instances[0].awareness as Awareness;
+    expect(awareness).toBeInstanceOf(Awareness);
+    expect(awareness.getLocalState()?.user).toEqual({ uid: 'u1', name: 'Tony', color: colorFor('u1') });
+    expect(hook.result.current.awareness).toBeNull();
+    await act(() => fake.instances[0].sync());
+    expect(hook.result.current.awareness).toBe(awareness);
+  });
+
+  it('names someone without a display name', () => {
+    expect(liveUserFor({ uid: 'u2', name: null }).name).toBe('Someone');
+  });
+
+  it("lists the teammates in the box, one face each, and leaves you out", () => {
+    const awareness = new Awareness(new Y.Doc());
+    awareness.setLocalStateField('user', liveUserFor({ uid: 'me', name: 'Tony' }));
+    const { result } = renderHook(() => useLivePeers(awareness, 'me'));
+    expect(result.current).toEqual([]);
+    const other = new Awareness(new Y.Doc());
+    act(() => {
+      awareness.states.set(other.clientID, { user: liveUserFor({ uid: 'u3', name: 'Ana' }) });
+      awareness.emit('change', [{ added: [other.clientID], updated: [], removed: [] }, 'remote']);
+    });
+    expect(result.current.map((p) => p.name)).toEqual(['Ana']);
+    awareness.destroy();
+    other.destroy();
+  });
+
+  it('shows no one when the box is not live', () => {
+    const { result } = renderHook(() => useLivePeers(null, 'me'));
+    expect(result.current).toEqual([]);
   });
 });

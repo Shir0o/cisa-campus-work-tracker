@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ExternalLink, Plus } from 'lucide-react';
 import { db, rtdb } from '../../lib/firebase';
 import { todayISO } from '../../lib/board';
@@ -11,10 +11,11 @@ import {
   saveReviewMeeting,
   type ReviewMeeting,
 } from '../../lib/data/semesterReview';
-import { reviewLiveDocId, useLiveReviewDoc } from '../../lib/reviewCollab';
+import { liveUserFor, reviewLiveDocId, useLiveReviewDoc } from '../../lib/reviewCollab';
 import { setFragmentMarkdown } from '../../lib/liveMarkdown';
 import SectionNotesEditor from './SectionNotesEditor';
 import NotesMarkdown from './NotesMarkdown';
+import LiveBadge from './LiveBadge';
 
 // One meeting's notes inside the review (Google Meet / Gemini, pasted or
 // written), shown in its own pane of the "Meeting notes" rail group. The notes
@@ -61,7 +62,11 @@ export default function MeetingNotes({
     reseed: (doc) => setFragmentMarkdown(doc, NOTES_FIELD, meeting.notes),
     externalEditAt: meeting.externalEditAt,
     storedEmpty: !meeting.notes.trim(),
+    me: by,
   });
+  const byUid = by?.uid;
+  const byName = by?.name ?? null;
+  const liveUser = useMemo(() => (byUid ? liveUserFor({ uid: byUid, name: byName }) : null), [byUid, byName]);
 
   const save = async (patch: Partial<Pick<ReviewMeeting, 'title' | 'date' | 'notes' | 'sourceUrl'>>) => {
     if (!by) throw new Error('not signed in');
@@ -108,7 +113,10 @@ export default function MeetingNotes({
 
   return (
     <section className="mb-8" data-testid={`semester-meeting-${meeting.id}`}>
-      <h2 className="mb-3 text-xl font-semibold text-on-surface">{title}</h2>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="text-xl font-semibold text-on-surface">{title}</h2>
+        <LiveBadge state={live.state} awareness={live.awareness} meUid={byUid} testId={`semester-meeting-live-${meeting.id}`} />
+      </div>
       <div className="mb-3 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] print:hidden">
         {/* Keyed by the saved value, so a teammate's change shows here and the
             box shows what was saved once its own save lands. */}
@@ -184,7 +192,7 @@ export default function MeetingNotes({
       ) : (
         <SectionNotesEditor
           key={live.doc ? 'live' : 'single'}
-          collab={live.doc ? { doc: live.doc, field: NOTES_FIELD } : undefined}
+          collab={live.doc ? { doc: live.doc, field: NOTES_FIELD, awareness: live.awareness, user: liveUser } : undefined}
           value={meeting.notes}
           onSave={(md) => save({ notes: md })}
           max={MEETING_NOTES_MAX}

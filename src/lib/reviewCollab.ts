@@ -17,8 +17,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
+import { Awareness } from 'y-protocols/awareness';
 import type { Database } from 'firebase/database';
 import { RtdbYjsProvider } from './yjsRtdbProvider';
+import { colorFor, peersFromAwareness, type Peer } from './presence';
 
 export const REVIEW_RTDB_BASE = 'semester_review_rtdb';
 
@@ -41,6 +43,19 @@ export interface LiveReviewDocOptions {
   externalEditAt?: string;
   /** Whether the stored copy holds no text, so there is nothing to seed. */
   storedEmpty: boolean;
+  /** Who is writing, so teammates see their face and caret in the box. */
+  me?: { uid: string; name: string | null } | null;
+}
+
+/** What a live box tells teammates about who is in it (Yjs awareness `user`). */
+export interface LiveUser {
+  uid: string;
+  name: string;
+  color: string;
+}
+
+export function liveUserFor(me: { uid: string; name: string | null }): LiveUser {
+  return { uid: me.uid, name: me.name || 'Someone', color: colorFor(me.uid) };
 }
 
 /** How long a box waits for the live doc before it stays single-user. */
@@ -49,12 +64,12 @@ export const LIVE_CONNECT_TIMEOUT = 5000;
 export const SEED_GRACE = 1500;
 
 export type LiveReviewState =
-  /** Live and seeded: `doc` is the box's text. */
-  | { state: 'live'; doc: Y.Doc }
+  /** Live and seeded: `doc` is the box's text, `awareness` who else is in it. */
+  | { state: 'live'; doc: Y.Doc; awareness: Awareness }
   /** Waiting for the live doc; the box shows the stored copy. */
-  | { state: 'connecting'; doc: null }
+  | { state: 'connecting'; doc: null; awareness: null }
   /** No live editing for this open: the box saves on its own. */
-  | { state: 'single'; doc: null };
+  | { state: 'single'; doc: null; awareness: null };
 
 /** The box's live doc once it is synced and seeded. */
 export function useLiveReviewDoc({
@@ -64,36 +79,49 @@ export function useLiveReviewDoc({
   reseed,
   externalEditAt,
   storedEmpty,
+  me,
 }: LiveReviewDocOptions): LiveReviewState {
-  const [live, setLive] = useState<Y.Doc | null>(null);
+  const [live, setLive] = useState<{ doc: Y.Doc; awareness: Awareness } | null>(null);
   const [gaveUp, setGaveUp] = useState<string | null>(null);
   const providerRef = useRef<RtdbYjsProvider | null>(null);
   const seedRef = useRef(seed);
   const reseedRef = useRef(reseed);
   const tokenRef = useRef(externalEditAt);
   const storedEmptyRef = useRef(storedEmpty);
+  const meRef = useRef(me);
   useEffect(() => {
     seedRef.current = seed;
     reseedRef.current = reseed;
     tokenRef.current = externalEditAt;
     storedEmptyRef.current = storedEmpty;
+    meRef.current = me;
   });
 
   useEffect(() => {
     if (!rtdb || !docId) return;
     const doc = new Y.Doc();
+    // Who is in the box: the provider publishes this over the doc's ephemeral
+    // awareness node, and the box's caret moves ride on it too.
+    const awareness = new Awareness(doc);
+    const who = meRef.current;
+    if (who) awareness.setLocalStateField('user', liveUserFor(who));
     let closed = false;
+    const close = () => {
+      providerRef.current = null;
+      provider.destroy();
+      awareness.destroy();
+      doc.destroy();
+    };
     const giveUp = () => {
       if (closed) return;
       closed = true;
-      providerRef.current = null;
-      provider.destroy();
-      doc.destroy();
+      close();
       setGaveUp(docId);
     };
     const timeout = setTimeout(giveUp, LIVE_CONNECT_TIMEOUT);
     const provider = new RtdbYjsProvider(rtdb, docId, doc, {
       basePath: REVIEW_RTDB_BASE,
+      awareness,
       onSynced: async (degraded) => {
         if (closed) return;
         clearTimeout(timeout);
@@ -121,7 +149,7 @@ export function useLiveReviewDoc({
         }
         if (closed) return;
         if (seedIt) seedRef.current(doc);
-        setLive(doc);
+        setLive({ doc, awareness });
       },
     });
     providerRef.current = provider;
@@ -130,9 +158,7 @@ export function useLiveReviewDoc({
       setLive(null);
       if (closed) return;
       closed = true;
-      providerRef.current = null;
-      provider.destroy();
-      doc.destroy();
+      close();
     };
   }, [rtdb, docId]);
 
@@ -143,14 +169,27 @@ export function useLiveReviewDoc({
     if (!live || !externalEditAt || !provider) return;
     let stale = false;
     void provider.claimExternalEdit(externalEditAt).then((mine) => {
-      if (mine && !stale) reseedRef.current(live);
+      if (mine && !stale) reseedRef.current(live.doc);
     });
     return () => {
       stale = true;
     };
   }, [live, externalEditAt]);
 
-  if (live) return { state: 'live', doc: live };
-  if (!rtdb || !docId || gaveUp === docId) return { state: 'single', doc: null };
-  return { state: 'connecting', doc: null };
+  if (live) return { state: 'live', doc: live.doc, awareness: live.awareness };
+  if (!rtdb || !docId || gaveUp === docId) return { state: 'single', doc: null, awareness: null };
+  return { state: 'connecting', doc: null, awareness: null };
+}
+
+/** The teammates in a live box, one face per person, yourself left out. */
+export function useLivePeers(awareness: Awareness | null, meUid: string | null | undefined): Peer[] {
+  const [peers, setPeers] = useState<Peer[]>([]);
+  useEffect(() => {
+    if (!awareness) return;
+    const update = () => setPeers(peersFromAwareness(awareness.getStates(), awareness.clientID, meUid ?? ''));
+    awareness.on('change', update);
+    update();
+    return () => awareness.off('change', update);
+  }, [awareness, meUid]);
+  return awareness ? peers : [];
 }
