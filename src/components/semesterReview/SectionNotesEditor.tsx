@@ -11,6 +11,7 @@ import { useLanguage } from '../LanguageProvider';
 import { cn } from '../../lib/utils';
 import { TightTaskList } from '../../lib/tightTaskList';
 import { TabIndent } from '../../lib/tabIndent';
+import { TaskDoneDate } from '../../lib/taskDoneDate';
 import { SECTION_NOTES_MAX } from '../../lib/data/semesterReview';
 import { editorMarkdown, notesExtensions } from '../../lib/liveMarkdown';
 
@@ -131,6 +132,8 @@ export default function SectionNotesEditor({
             ...notesExtensions(),
             // A selection indents; Tab at a caret still moves on to the next box.
             TabIndent.configure({ spacesAtCaret: false }),
+            // Ticking a to-do stamps the day it was done.
+            TaskDoneDate,
             Placeholder.configure({ placeholder }),
             Collaboration.configure({ document: collab.doc, field: collab.field }),
           ]
@@ -140,6 +143,7 @@ export default function SectionNotesEditor({
             TightTaskList,
             TaskItem.configure({ nested: true }),
             TabIndent.configure({ spacesAtCaret: false }),
+            TaskDoneDate,
             Placeholder.configure({ placeholder }),
           ],
       editorProps: {

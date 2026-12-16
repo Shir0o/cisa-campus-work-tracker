@@ -162,6 +162,22 @@ describe('SectionNotesEditor', () => {
     expect(tab?.options.spacesAtCaret).toBe(false);
   });
 
+  it('stamps the day a to-do is ticked, in a plain box and a live one', () => {
+    renderEditor();
+    expect(h.config.extensions.some((e: any) => e?.name === 'taskDoneDate')).toBe(true);
+    h.editor = null;
+    render(
+      <SectionNotesEditor
+        value=""
+        onSave={vi.fn().mockResolvedValue(undefined)}
+        label="Campus"
+        placeholder="What the team learned…"
+        collab={{ doc: {} as any, field: 'campus' }}
+      />,
+    );
+    expect(h.config.extensions.some((e: any) => e?.name === 'taskDoneDate')).toBe(true);
+  });
+
   it('seeds the saved note into the editor when the term loads it', () => {
     h.empty = true;
     renderEditor(vi.fn().mockResolvedValue(undefined), '**From last term**');
