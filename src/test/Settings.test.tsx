@@ -1231,6 +1231,26 @@ describe('Settings', () => {
 
   // ── Weekly reminders (#1301) ──
 
+  describe('team roster privacy (#2264)', () => {
+    it('does not subscribe a Trainee to the users roster or pending invitations', async () => {
+      setupTraineeAuth();
+      const paths: (string | undefined)[] = [];
+      vi.mocked(onSnapshot).mockImplementation((ref: any, callback: any) => {
+        paths.push(ref?.path);
+        callback({ docs: [], size: 0 });
+        return vi.fn();
+      });
+
+      render(<Settings />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Your account and preferences.')).toBeInTheDocument();
+      });
+      expect(paths).not.toContain('users');
+      expect(paths).not.toContain('invitations');
+    });
+  });
+
   describe('weekly reminders', () => {
     it('lets a Full-timer edit the team schedule', async () => {
       setupManagerAuth();

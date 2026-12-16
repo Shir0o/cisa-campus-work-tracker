@@ -50,7 +50,7 @@ describe('Cloudflare Pages Proxy Function (functions/api/[[path]].ts)', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('x-backend-header')).toBe('test-value');
     expect(response.headers.get('x-proxied-by')).toBe('Cloudflare-Pages-Function-Proxy');
-    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
 
     // Transport/encoding headers must be deleted so Safari does not fail with EOF error
     expect(response.headers.get('content-length')).toBeNull();
@@ -59,9 +59,54 @@ describe('Cloudflare Pages Proxy Function (functions/api/[[path]].ts)', () => {
     expect(response.headers.get('connection')).toBeNull();
   });
 
-  it('handles OPTIONS preflight request with correct CORS headers', async () => {
-    const mockRequest = new Request('https://cisa-campus.pages.dev/api/test', {
+  it('echoes an allowlisted origin on proxied responses and strips any backend wildcard', async () => {
+    const backendHeaders = new Headers({
+      'access-control-allow-origin': '*',
+      'content-type': 'application/json',
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), { status: 200, headers: backendHeaders }),
+    );
+    const request = new Request('https://cisa-campus-work-tracker.pages.dev/api/test', {
+      method: 'GET',
+      headers: new Headers({ Origin: 'https://cisa-campus-work-tracker-qa.pages.dev' }),
+    });
+
+    const response = await onRequest({
+      request,
+      env: { BACKEND_API_URL: 'https://test-backend.a.run.app' },
+    } as any);
+
+    expect(response.headers.get('access-control-allow-origin')).toBe(
+      'https://cisa-campus-work-tracker-qa.pages.dev',
+    );
+    expect(response.headers.get('vary')).toContain('Origin');
+  });
+
+  it('omits the CORS header for an unknown origin', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response('{}', {
+        status: 200,
+        headers: { 'access-control-allow-origin': '*' },
+      }),
+    );
+    const request = new Request('https://cisa-campus-work-tracker.pages.dev/api/test', {
+      method: 'GET',
+      headers: new Headers({ Origin: 'https://evil.example' }),
+    });
+
+    const response = await onRequest({
+      request,
+      env: { BACKEND_API_URL: 'https://test-backend.a.run.app' },
+    } as any);
+
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('handles OPTIONS preflight request with allowlisted CORS headers', async () => {
+    const mockRequest = new Request('https://cisa-campus-work-tracker.pages.dev/api/test', {
       method: 'OPTIONS',
+      headers: new Headers({ Origin: 'https://cisa-campus-work-tracker.pages.dev' }),
     });
 
     const context: any = {
@@ -72,8 +117,23 @@ describe('Cloudflare Pages Proxy Function (functions/api/[[path]].ts)', () => {
     const response = await onRequest(context);
 
     expect(response.status).toBe(204);
-    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    expect(response.headers.get('access-control-allow-origin')).toBe(
+      'https://cisa-campus-work-tracker.pages.dev',
+    );
+    expect(response.headers.get('vary')).toContain('Origin');
     expect(response.headers.get('access-control-allow-methods')).toContain('POST');
+  });
+
+  it('does not hand a wildcard CORS grant to a cross-origin preflight', async () => {
+    const mockRequest = new Request('https://cisa-campus-work-tracker.pages.dev/api/test', {
+      method: 'OPTIONS',
+      headers: new Headers({ Origin: 'https://evil.example' }),
+    });
+
+    const response = await onRequest({ request: mockRequest, env: {} } as any);
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
   });
   it('vouches for the visitor address with the shared secret, replacing whatever the caller sent', async () => {
     const fetchSpy = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));

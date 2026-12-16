@@ -3106,7 +3106,7 @@ export default function Settings() {
   };
 
   const [users, setUsers] = useState<AppUser[]>([]);
-  const myWeeklyOff = !!users.find((u) => u.uid === currentUser?.uid)?.weeklyRemindersOff;
+  const [myWeeklyOff, setMyWeeklyOff] = useState(false);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [teamError, setTeamError] = useState(false);
@@ -3124,7 +3124,19 @@ export default function Settings() {
   const [showPurgeModal, setShowPurgeModal] = useState(false);
 
   useEffect(() => {
-    if (!isManager) return;
+    if (!currentUser?.uid) return;
+    return onSnapshot(
+      doc(db, 'users', currentUser.uid),
+      (snapshot) => {
+        const data = typeof snapshot.data === 'function' ? snapshot.data() : undefined;
+        setMyWeeklyOff(!!data?.weeklyRemindersOff);
+      },
+      (error) => console.error('Error fetching weekly reminder setting:', error),
+    );
+  }, [currentUser?.uid]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
 
     let timer: any = null;
     // Read every user doc and sort here: orderBy('email') would silently drop
@@ -3164,7 +3176,7 @@ export default function Settings() {
       unsubscribeUsers();
       unsubscribeInvites();
     };
-  }, [isManager, teamReloadKey]);
+  }, [isAdmin, teamReloadKey]);
 
   const sendInvitation = async (e: React.FormEvent) => {
     e.preventDefault();

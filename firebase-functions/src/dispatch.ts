@@ -164,7 +164,7 @@ export async function dispatchNotification(
         }
       } catch (e) {
         // One bad device must not cost the recipient's other devices.
-        console.error(`push to ${uid}/${id} failed`, e);
+        console.error(`push to ${uid} failed`, e);
       }
     }
   }

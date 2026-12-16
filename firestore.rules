@@ -33,14 +33,16 @@ service cloud.firestore {
     function hasRole(role) {
       return isSignedIn() && (
         isSuperAdmin() || 
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getStoredUser().role == role)
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         getStoredUser().role == role &&
+         getStoredUser().approved == true)
       );
     }
 
-    function isAdmin() { return hasRole('admin') || isSuperAdmin(); }
+    function isAdmin() { return hasRole('admin'); }
     // An unapproved Trainee — self-registered, revoked, or a downgraded legacy
     // Student/Community account — passes no Trainee gate until approved.
-    function isManager() { return isAdmin() || (hasRole('manager') && getStoredUser().approved == true); }
+    function isManager() { return isAdmin() || hasRole('manager'); }
 
     // Approved AND manager-or-above, resolved from one user-document read.
     // Composing isApprovedUser() && isManager() re-walks isSuperAdmin, exists
@@ -90,6 +92,9 @@ service cloud.firestore {
     match /users/{userId} {
       function isValidUser(data) {
         return data.keys().hasAll(['email', 'displayName', 'role', 'approved']) &&
+               data.keys().hasOnly(['email', 'displayName', 'photoURL', 'role', 'approved',
+                                    'team', 'weeklyRemindersOff', 'weeklyReminderAt',
+                                    'reporterLabel', 'createdAt', 'updatedAt']) &&
                data.email is string && data.email.size() <= 128 &&
                data.displayName is string && data.displayName.size() <= 128 &&
                (data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 512)) &&
@@ -129,12 +134,6 @@ service cloud.firestore {
         return existing().get('weeklyRemindersOff', null) == incoming().get('weeklyRemindersOff', null);
       }
 
-      // A person's push token is their own device registration; a non-admin
-      // manager updating someone else's record leaves it exactly as it was.
-      function pushTokenUnchanged() {
-        return existing().get('pushToken', null) == incoming().get('pushToken', null);
-      }
-
       allow get: if isValidId(userId) && (isOwner(userId) || isApprovedUser());
       allow list: if isApprovedUser();
       
@@ -158,14 +157,12 @@ service cloud.firestore {
                       );
 
       allow update: if isValidId(userId) && (
-                      (isManager() && (isAdmin() || (teamUnchanged() && managerRoleChangeAllowed(userId) && pushTokenUnchanged())) && weeklyRemindersOffUnchanged() && isValidUser(incoming())) ||
+                      (isManager() && (isAdmin() || (teamUnchanged() && managerRoleChangeAllowed(userId))) && weeklyRemindersOffUnchanged() && isValidUser(incoming())) ||
                       (isOwner(userId) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt', 'pushToken', 'weeklyRemindersOff']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt', 'weeklyRemindersOff']) &&
                        incoming().email == existing().email &&
                        incoming().role == existing().role &&
                        incoming().approved == existing().approved &&
-                       (!('pushToken' in incoming()) || incoming().pushToken == null ||
-                        (incoming().pushToken is string && incoming().pushToken.size() <= 200)) &&
                        isValidUser(incoming()))
                     );
       allow delete: if isValidId(userId) && isAdmin();
@@ -238,8 +235,8 @@ service cloud.firestore {
                data.approved is bool;
       }
 
-      allow get: if isManager() || (isSignedIn() && getAuthEmail() == email.lower());
-      allow list: if isManager();
+      allow get: if isAdmin() || (isSignedIn() && getAuthEmail() == email.lower());
+      allow list: if isAdmin();
       // Only a Full-timer invites a Full-timer.
       allow create, update: if isManager() && isValidInvitation(incoming()) &&
                               (isAdmin() || incoming().role != 'admin');

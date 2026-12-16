@@ -332,7 +332,6 @@ export interface AppUser {
   photoURL: string;
   approved: boolean;
   role: 'admin' | 'manager';
-  pushToken?: string | null;
   /** Which team they're on — the division above the gospel-partner pairs
    *  (#727). Absent means unassigned. */
   team?: string | null;

@@ -16,10 +16,13 @@ export type RoleClaim = 'admin' | 'manager' | null;
  */
 export function roleClaimFor(input: {
   role?: unknown;
+  approved?: unknown;
   email?: string | null;
   emailVerified?: boolean;
 }): RoleClaim {
   if (input.emailVerified === true && isAppOwner(input.email)) return 'admin';
+  // An unapproved account — including a revoked Full-timer — holds no claim.
+  if (input.approved !== true) return null;
   if (input.role === 'admin') return 'admin';
   if (input.role === 'manager') return 'manager';
   return null;

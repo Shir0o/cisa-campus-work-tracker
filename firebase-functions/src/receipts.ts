@@ -67,7 +67,7 @@ export async function processExpoReceipts(
       if (receipt.status === "error") {
         result.errors++;
         console.error(
-          `[pushReceipts] Expo delivery failed for ${t.uid}/${t.deviceId}: ` +
+          `[pushReceipts] Expo delivery failed for ${t.uid}: ` +
             `${receipt.details?.error ?? "unknown"} — ${receipt.message ?? ""}`,
         );
         if (receipt.details?.error === "DeviceNotRegistered") {

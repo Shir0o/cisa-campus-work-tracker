@@ -171,7 +171,7 @@ export async function createApp() {
       }
 
       const userData = userDoc.data()!;
-      if (userData.role !== "admin") {
+      if (userData.role !== "admin" || userData.approved !== true) {
         throw new Error("User is not an administrator");
       }
       role = userData.role;
@@ -199,9 +199,8 @@ export async function createApp() {
       }
       return { actorId: "test-user", actorName: "Test User" };
     } catch (authErr: any) {
-      res
-        .status(403)
-        .json({ success: false, error: `Forbidden: ${authErr.message || String(authErr)}` });
+      console.error("Full-timer authorization failed:", authErr);
+      res.status(403).json({ success: false, error: "Forbidden." });
       return null;
     }
   }
@@ -320,6 +319,7 @@ export async function createApp() {
       // mirroring firestore.rules isAdmin()/isSuperAdmin().
       const role = roleClaimFor({
         role: data.role,
+        approved: data.approved,
         email: decoded.email,
         emailVerified: decoded.email_verified === true,
       });
@@ -334,7 +334,7 @@ export async function createApp() {
       return res.json({ role });
     } catch (error: any) {
       console.error("Error in POST /api/sync-claims: ", error);
-      return res.status(500).json({ error: error.message || "Internal Server Error" });
+      return res.status(500).json({ error: "Internal Server Error" });
     }
   });
 
@@ -392,11 +392,11 @@ export async function createApp() {
         updates: result.updates ?? {},
       });
     } catch (error: any) {
-      if (error.status) {
-        return res.status(error.status).json({ error: error.message });
-      }
       console.error("Error in POST /api/webhook/github: ", error);
-      res.status(500).json({ error: error.message || "Internal Server Error" });
+      if (error?.status) {
+        return res.status(error.status).json({ error: "Invalid webhook payload." });
+      }
+      return res.status(500).json({ error: "Internal Server Error" });
     }
   });
 
@@ -409,7 +409,8 @@ export async function createApp() {
         try {
           await authorizeAdmin(req);
         } catch (authErr: any) {
-          return res.status(403).json({ error: `Forbidden: ${authErr.message || String(authErr)}` });
+          console.error("Authorization failed:", authErr);
+          return res.status(403).json({ error: "Forbidden." });
         }
       }
 
@@ -499,7 +500,7 @@ ${JSON.stringify(contactsList)}`;
       res.status(200).json({ success: true, data: { contacts: parsed.contacts || [] } });
     } catch (error: any) {
       console.error("AI Smart Import Error: ", error);
-      res.status(500).json({ error: error.message || "Failed to parse text" });
+      res.status(500).json({ error: "Failed to parse text" });
     }
   });
 
@@ -526,7 +527,8 @@ ${JSON.stringify(contactsList)}`;
           if (!resolved.allowed) throw new Error(resolved.reason);
           access = resolved;
         } catch (authErr: any) {
-          return res.status(403).json({ error: `Forbidden: ${authErr.message || String(authErr)}` });
+          console.error("Authorization failed:", authErr);
+          return res.status(403).json({ error: "Forbidden." });
         }
       }
 
@@ -627,7 +629,8 @@ ${JSON.stringify(contactsList)}`;
           uid = authorized.uid;
           userName = decodedToken.name || decodedToken.email?.split("@")[0] || "Smart Import";
         } catch (authErr: any) {
-          return res.status(403).json({ error: `Forbidden: ${authErr.message || String(authErr)}` });
+          console.error("Authorization failed:", authErr);
+          return res.status(403).json({ error: "Forbidden." });
         }
       }
 

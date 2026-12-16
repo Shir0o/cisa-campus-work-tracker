@@ -16,6 +16,7 @@ import {
   type Firestore,
 } from "firebase/firestore";
 import type { AppRole } from "../permissions";
+import { expoPushDeviceId } from "../pushDeviceId";
 import type { AppUser, Invitation } from "../types";
 
 export interface FullTimerSummary {
@@ -106,12 +107,7 @@ export async function changeUserRole(db: Firestore, uid: string, newRole: AppRol
   await updateDoc(doc(db, "users", uid), { role: newRole, updatedAt: serverTimestamp() });
 }
 
-/** A phone's device doc id under users/{uid}/pushDevices: the Expo token
- *  with the characters doc ids may not carry replaced, so re-registering the
- *  same phone overwrites rather than duplicates. */
-export function expoPushDeviceId(token: string): string {
-  return `expo-${token.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, 128);
-}
+export { expoPushDeviceId } from "../pushDeviceId";
 
 /** Registers this phone to receive `uid`'s alerts — one doc per device, so
  *  signing in on a second phone adds it rather than taking over. The
