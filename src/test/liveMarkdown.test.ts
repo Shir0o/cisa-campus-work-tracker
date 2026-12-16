@@ -22,4 +22,13 @@ describe('liveMarkdown', () => {
   it('reads an empty fragment as no notes', () => {
     expect(fragmentMarkdown(new Y.Doc(), 'body')).toBe('');
   });
+
+  it('keeps highlighted text, with its color and formatting, through the live doc', () => {
+    const doc = new Y.Doc();
+    const md = 'A =={green}green== point, a ==yellow== one, and ==**bold**== text.';
+    setFragmentMarkdown(doc, 'body', md);
+    expect(fragmentMarkdown(doc, 'body')).toBe(
+      'A =={green}green== point, a ==yellow== one, and **==bold==** text.',
+    );
+  });
 });

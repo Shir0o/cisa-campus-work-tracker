@@ -9,6 +9,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import { Markdown } from 'tiptap-markdown';
 import type * as Y from 'yjs';
 import { Bold, CornerDownRight, Italic, List, ListChecks, ListOrdered, Quote, Strikethrough, Type } from 'lucide-react';
+import { Highlight, HIGHLIGHT_COLORS } from '../../lib/highlight';
 import { useLanguage } from '../LanguageProvider';
 import { cn } from '../../lib/utils';
 import { TightTaskList } from '../../lib/tightTaskList';
@@ -157,6 +158,7 @@ export default function SectionNotesEditor({
             Markdown.configure({ html: false, tightLists: true, linkify: true, transformPastedText: true }),
             TightTaskList,
             TaskItem.configure({ nested: true }),
+            Highlight,
             TabIndent.configure({ spacesAtCaret: false }),
             TaskDoneDate,
             TodoUpdate,
@@ -252,6 +254,16 @@ export default function SectionNotesEditor({
             <ToolBtn title={t('semester_review.strikethrough')} on={editor.isActive('strike')} onClick={() => chain().toggleStrike().run()}>
               <Strikethrough className="w-4 h-4" />
             </ToolBtn>
+            {HIGHLIGHT_COLORS.map((color) => (
+              <ToolBtn
+                key={color}
+                title={t(`semester_review.highlight_${color}`)}
+                on={editor.isActive('highlight', { color })}
+                onClick={() => chain().toggleHighlight({ color }).run()}
+              >
+                <span className="hl-swatch" data-color={color} aria-hidden="true" />
+              </ToolBtn>
+            ))}
             <span className="w-px h-5 bg-outline-variant mx-1.5" />
             <ToolBtn title={t('semester_review.bulleted_list')} on={editor.isActive('bulletList')} onClick={() => chain().toggleBulletList().run()}>
               <List className="w-4 h-4" />
