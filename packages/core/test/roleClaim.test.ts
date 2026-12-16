@@ -3,25 +3,32 @@ import { roleClaimFor, mergeRoleClaim } from '../src/roleClaim';
 import { OWNER_EMAIL } from '../src/permissions';
 
 describe('roleClaimFor', () => {
-  it('gives a stored admin the admin claim', () => {
-    expect(roleClaimFor({ role: 'admin', email: 'a@example.com' })).toBe('admin');
+  it('gives an approved stored admin the admin claim', () => {
+    expect(roleClaimFor({ role: 'admin', approved: true, email: 'a@example.com' })).toBe('admin');
   });
 
-  it('gives a Trainee — approved, pending or a cut legacy role — only the manager claim', () => {
-    expect(roleClaimFor({ role: 'manager', email: 'a@example.com' })).toBe('manager');
-    expect(roleClaimFor({ role: 'operator', email: 'a@example.com' })).toBeNull();
-    expect(roleClaimFor({ role: 'viewer', email: 'a@example.com' })).toBeNull();
-    expect(roleClaimFor({ email: 'a@example.com' })).toBeNull();
+  it('gives an approved Trainee — or a cut legacy role — only the manager claim', () => {
+    expect(roleClaimFor({ role: 'manager', approved: true, email: 'a@example.com' })).toBe('manager');
+    expect(roleClaimFor({ role: 'operator', approved: true, email: 'a@example.com' })).toBeNull();
+    expect(roleClaimFor({ role: 'viewer', approved: true, email: 'a@example.com' })).toBeNull();
+    expect(roleClaimFor({ approved: true, email: 'a@example.com' })).toBeNull();
+  });
+
+  it('gives an unapproved account no claim, full-timer included', () => {
+    expect(roleClaimFor({ role: 'admin', approved: false, email: 'a@example.com' })).toBeNull();
+    expect(roleClaimFor({ role: 'manager', approved: false, email: 'a@example.com' })).toBeNull();
+    expect(roleClaimFor({ role: 'admin', email: 'a@example.com' })).toBeNull();
   });
 
   it('treats the verified owner address as a Full-timer whatever the doc says', () => {
-    expect(roleClaimFor({ role: 'manager', email: OWNER_EMAIL, emailVerified: true })).toBe('admin');
+    expect(roleClaimFor({ role: 'manager', approved: true, email: OWNER_EMAIL, emailVerified: true })).toBe('admin');
+    expect(roleClaimFor({ role: 'admin', approved: false, email: OWNER_EMAIL, emailVerified: true })).toBe('admin');
     expect(roleClaimFor({ email: OWNER_EMAIL, emailVerified: true })).toBe('admin');
   });
 
   it('does not trust the owner address when it is unverified or a different address', () => {
-    expect(roleClaimFor({ role: 'manager', email: OWNER_EMAIL, emailVerified: false })).toBe('manager');
-    expect(roleClaimFor({ role: 'manager', email: 'not-the-owner@example.com', emailVerified: true })).toBe('manager');
+    expect(roleClaimFor({ role: 'manager', approved: true, email: OWNER_EMAIL, emailVerified: false })).toBe('manager');
+    expect(roleClaimFor({ role: 'manager', approved: true, email: 'not-the-owner@example.com', emailVerified: true })).toBe('manager');
   });
 });
 

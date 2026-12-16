@@ -821,7 +821,7 @@ describe("POST /api/smart-import/parse", () => {
     mockGenerateContent.mockResolvedValue({ text: "" });
     const res = await request(app).post("/api/smart-import/parse").send({ text: "Met Amy today." });
     expect(res.status).toBe(500);
-    expect(res.body.error).toContain("No response returned from Gemini API");
+    expect(res.body.error).toBe("Failed to parse text");
   });
 });
 
@@ -844,7 +844,7 @@ describe("authorizeAdmin role enforcement", () => {
       .send({ text: "Met someone" });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toContain("User does not exist");
+    expect(res.body.error).toBe("Forbidden.");
   });
 
   it("refuses the test account purge to anyone but a Full-timer", async () => {
@@ -856,7 +856,7 @@ describe("authorizeAdmin role enforcement", () => {
       .send({ dryRun: true });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toContain("not an administrator");
+    expect(res.body.error).toBe("Forbidden.");
   });
 
   it("purges only what the preview showed, refusing a changed scan (Nov 2026)", async () => {
@@ -910,7 +910,7 @@ describe("authorizeAdmin role enforcement", () => {
       .send({ text: "Met someone" });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toContain("not an administrator");
+    expect(res.body.error).toBe("Forbidden.");
   });
 
   it("allows the founder email without a users doc", async () => {
@@ -940,7 +940,7 @@ describe("authorizeAdmin role enforcement", () => {
       .set("Authorization", "Bearer tok")
       .send({ text: "Met someone" });
     expect(res.status).toBe(403);
-    expect(res.body.error).toContain("User does not exist");
+    expect(res.body.error).toBe("Forbidden.");
   });
 
   it("refuses Smart Import parsing to anyone but a Full-timer", async () => {
@@ -973,7 +973,7 @@ describe("authorizeAdmin role enforcement", () => {
       email: "admin@example.com",
       firebase: { sign_in_second_factor: "totp" },
     });
-    seedDoc("users", "admin-1", { role: "admin" });
+    seedDoc("users", "admin-1", { role: "admin", approved: true });
     mockGenerateContent.mockResolvedValue({ text: JSON.stringify({ contacts: [] }) });
     const res = await request(app)
       .post("/api/smart-import/parse")
@@ -982,19 +982,34 @@ describe("authorizeAdmin role enforcement", () => {
     expect(res.status).toBe(200);
   });
 
+  it("refuses an unapproved admin (revoked Full-timer)", async () => {
+    mockVerifyIdToken.mockResolvedValue({
+      uid: "admin-unapproved",
+      email: "admin@example.com",
+      firebase: { sign_in_second_factor: "totp" },
+    });
+    seedDoc("users", "admin-unapproved", { role: "admin", approved: false });
+    const res = await request(app)
+      .post("/api/smart-import/parse")
+      .set("Authorization", "Bearer tok")
+      .send({ text: "Met someone" });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("Forbidden.");
+  });
+
   it("rejects an admin whose token did not complete a second factor", async () => {
     mockVerifyIdToken.mockResolvedValue({
       uid: "admin-2",
       email: "admin@example.com",
       firebase: { sign_in_provider: "password" },
     });
-    seedDoc("users", "admin-2", { role: "admin" });
+    seedDoc("users", "admin-2", { role: "admin", approved: true });
     const res = await request(app)
       .post("/api/smart-import/parse")
       .set("Authorization", "Bearer tok")
       .send({ text: "Met someone" });
     expect(res.status).toBe(403);
-    expect(res.body.error).toContain("Multi-factor authentication required");
+    expect(res.body.error).toBe("Forbidden.");
   });
 });
 
@@ -2500,14 +2515,14 @@ describe("POST /api/sync-claims", () => {
     expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { admin: true, role: "admin" });
   });
 
-  it("mints role manager for a pending Trainee, so the Board denies them (#2054)", async () => {
+  it("gives a pending Trainee no claim (§2264)", async () => {
     seedDoc("users", "u-123", { role: "manager", approved: false });
 
     const res = await sync();
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ role: "manager" });
-    expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { role: "manager" });
+    expect(res.body).toEqual({ role: null });
+    expect(mockSetCustomUserClaims).not.toHaveBeenCalled();
   });
 
   it("cannot be escalated by the request body", async () => {
@@ -2518,8 +2533,18 @@ describe("POST /api/sync-claims", () => {
       .set("Authorization", "Bearer tok")
       .send({ role: "admin", uid: "someone-else" });
 
-    expect(res.body).toEqual({ role: "manager" });
-    expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { role: "manager" });
+    expect(res.body).toEqual({ role: null });
+    expect(mockSetCustomUserClaims).not.toHaveBeenCalled();
+  });
+
+  it("strips an admin role claim when the Full-timer is unapproved", async () => {
+    seedDoc("users", "u-123", { role: "admin", approved: false });
+    mockGetUser.mockResolvedValue({ customClaims: { admin: true, role: "admin" } });
+
+    const res = await sync();
+
+    expect(res.body).toEqual({ role: null });
+    expect(mockSetCustomUserClaims).toHaveBeenCalledWith("u-123", { admin: true });
   });
 
   it("removes a stale role claim when the doc holds a cut Student/Community role", async () => {
@@ -2562,7 +2587,7 @@ describe("POST /api/sync-claims", () => {
       email: "yilongwang05@gmail.com",
       email_verified: false,
     });
-    seedDoc("users", "u-123", { role: "manager", approved: false });
+    seedDoc("users", "u-123", { role: "manager", approved: true });
 
     const res = await sync();
 

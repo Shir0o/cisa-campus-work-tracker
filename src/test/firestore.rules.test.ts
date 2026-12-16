@@ -104,7 +104,7 @@ describeRules('Firestore Security Rules', () => {
       }));
     });
 
-    it('Owner can update pushToken alone', async () => {
+    it('Owner cannot write the retired legacy pushToken field', async () => {
       const db = getFirestore({ uid: 'user3', email: 'user3@example.com' });
       const userRef = doc(db, 'users', 'user3');
 
@@ -121,7 +121,7 @@ describeRules('Firestore Security Rules', () => {
         });
       });
 
-      await assertSucceeds(updateDoc(userRef, { pushToken: 'ExponentPushToken[abc123]', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(userRef, { pushToken: 'ExponentPushToken[abc123]', updatedAt: serverTimestamp() }));
     });
 
     it('Owner cannot smuggle role/approved alongside a pushToken update', async () => {
@@ -144,12 +144,10 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(updateDoc(userRef, { pushToken: 'ExponentPushToken[abc123]', role: 'admin' }));
     });
 
-    it('Owner cannot set an oversized or non-string pushToken', async () => {
+    it('Owner can still update their ordinary fields under the user allowlist', async () => {
       const db = getFirestore({ uid: 'user5', email: 'user5@example.com' });
       const userRef = doc(db, 'users', 'user5');
 
-      // Unapproved, so only the owner branch applies: there is no non-staff
-      // approved role left to stand in for a plain owner.
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const adminDb = context.firestore();
         await setDoc(doc(adminDb, 'users', 'user5'), {
@@ -157,14 +155,14 @@ describeRules('Firestore Security Rules', () => {
           displayName: 'User Five',
           photoURL: null,
           role: 'manager',
-          approved: false,
+          approved: true,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
         });
       });
 
-      await assertFails(updateDoc(userRef, { pushToken: 'x'.repeat(201) }));
-      await assertFails(updateDoc(userRef, { pushToken: 12345 }));
+      await assertSucceeds(updateDoc(userRef, { displayName: 'Renamed', updatedAt: serverTimestamp() }));
+      await assertSucceeds(updateDoc(userRef, { weeklyRemindersOff: true }));
     });
 
     // ── Which team they're on (#727) ──
@@ -186,9 +184,9 @@ describeRules('Firestore Security Rules', () => {
       });
     };
 
-    it("A non-admin manager cannot change another manager's pushToken", async () => {
+    it('Nobody may write the retired pushToken field, Full-timer included', async () => {
       await seedUser('traineePush');
-      await seedUser('traineePushTarget', { pushToken: 'ExponentPushToken[original]' });
+      await seedUser('traineePushTarget');
       await seedUser('adminPush', { role: 'admin' });
 
       const trainee = getFirestore({ uid: 'traineePush', email: 'traineePush@example.com' });
@@ -199,18 +197,62 @@ describeRules('Firestore Security Rules', () => {
       );
 
       const admin = getFirestore({ uid: 'adminPush', email: 'adminPush@example.com' });
-      await assertSucceeds(
+      await assertFails(
         updateDoc(doc(admin, 'users', 'traineePushTarget'), {
           pushToken: 'ExponentPushToken[admin-set]',
         }),
       );
 
       const owner = getFirestore({ uid: 'traineePushTarget', email: 'traineePushTarget@example.com' });
-      await assertSucceeds(
+      await assertFails(
         updateDoc(doc(owner, 'users', 'traineePushTarget'), {
           pushToken: 'ExponentPushToken[self]',
         }),
       );
+    });
+
+    it('An unapproved Full-timer has no admin access', async () => {
+      await seedUser('revokedAdmin', { role: 'admin', approved: false });
+      await seedUser('traineeTarget');
+      const db = getFirestore({ uid: 'revokedAdmin', email: 'revokedAdmin@example.com' });
+
+      await assertFails(
+        updateDoc(doc(db, 'users', 'traineeTarget'), { approved: false }),
+      );
+      await assertFails(
+        setDoc(doc(db, 'invitations', 'new@example.com'), {
+          email: 'new@example.com',
+          role: 'admin',
+          approved: true,
+        }),
+      );
+      await assertFails(getDoc(doc(db, 'users', 'traineeTarget')));
+    });
+
+    it('Restricts invitation reads to Full-timers and the matching invitee', async () => {
+      await seedUser('inviteTrainee');
+      await seedUser('inviteAdmin', { role: 'admin' });
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const adminDb = context.firestore();
+        await setDoc(doc(adminDb, 'invitations', 'inviteTrainee@example.com'), {
+          email: 'inviteTrainee@example.com',
+          role: 'manager',
+          approved: true,
+        });
+        await setDoc(doc(adminDb, 'invitations', 'someone-else@example.com'), {
+          email: 'someone-else@example.com',
+          role: 'manager',
+          approved: true,
+        });
+      });
+
+      const trainee = getFirestore({ uid: 'inviteTrainee', email: 'inviteTrainee@example.com' });
+      await assertSucceeds(getDoc(doc(trainee, 'invitations', 'inviteTrainee@example.com')));
+      await assertFails(getDoc(doc(trainee, 'invitations', 'someone-else@example.com')));
+      await assertFails(getDocs(collection(trainee, 'invitations')));
+
+      const admin = getFirestore({ uid: 'inviteAdmin', email: 'inviteAdmin@example.com' });
+      await assertSucceeds(getDocs(collection(admin, 'invitations')));
     });
 
     it('An admin can put a trainee on a team, and take them off again', async () => {

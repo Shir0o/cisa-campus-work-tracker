@@ -18,15 +18,22 @@ The fix cannot be a Firestore lookup: RTDB security rules have no `get()` and ca
 
 2. **The claim is minted from the caller's own `users/{uid}` doc**, by `POST /api/sync-claims`. The route reads the doc server-side and never trusts the request body, so it cannot be used to escalate. It merges into the user's existing claims, leaving the manually-set `admin` claim intact, and is a no-op when the role already matches. A verified `OWNER_EMAIL` address is a Full-timer even if the doc lags, mirroring `isSuperAdmin()`.
 
-3. **There is no separate `approved` claim.** Firestore's `isAdmin()` does not read `approved` either; mirroring it exactly avoids a token that is stricter than the database it guards. The issue's case — a pending or downgraded Trainee — is denied because their role is `manager`, not because of approval.
+3. **There is no separate `approved` claim.** Firestore's `isAdmin()` now also reads `approved == true` (amended by #2264), and `roleClaimFor()` mirrors it: an unapproved admin gets no `role` claim, which keeps the token no looser than the database it guards. The issue's case — a pending or downgraded Trainee — is denied because their role/approval do not meet the gate.
 
 4. **The client reconciles itself on load.** `AuthProvider` already reads the user doc and the ID token result at sign-in, and listens to the doc. When the claim and the doc disagree it calls the route once and forces `getIdToken(true)`, so the RTDB connection reconnects with the new claim. This is what removes the need for a one-off backfill: every account mints its claim on its first load after deploy.
 
-5. **A Firestore trigger makes a demotion authoritative.** `roleClaimOnUserProd` watches `users/{uid}` on the `prod` database and, when `role` changes, rewrites the claim. The client route alone would leave a demoted account's Auth user still carrying `admin` forever unless that account cooperated; the trigger does not ask. It ignores writes that leave `role` alone (push tokens, reminder stamps, display names).
+5. **A Firestore trigger makes a demotion authoritative.** `roleClaimOnUserProd` watches `users/{uid}` on the `prod` database and, when `role` or `approved` changes (amended by #2264), rewrites the claim. The client route alone would leave a demoted account's Auth user still carrying `admin` forever unless that account cooperated; the trigger does not ask. It ignores writes that leave `role` and `approved` alone (reminder stamps, display names).
 
 6. **The guest branch stays.** `firestore.rules`, `database.rules.json` and `storage.rules` still treat `guest: true` as non-member and scope it to the one doc named in `guestDoc`. No code mints such a token since ADR 0053; the branch is defence-in-depth for a token already issued.
 
 ## Trade-off, recorded plainly
+
+**Amended by #2264 (Dec 2026).** A stored admin claim now requires
+`approved == true` in `firestore.rules`, `authorizeAdmin()` and
+`roleClaimFor()`, mirroring the verified owner email as the one exception.
+`roleClaimOnUserProd` also re-mints the claim when `approved` changes, so
+unapproving a Full-timer strips their `role` claim; an unapproved account gets
+no claim at all.
 
 Claims are cached in the token. A demotion rewrites the Auth claim at once, but a token already issued stays valid until it expires, so an open RTDB session can keep editing for up to an hour. Firestore's own `board_docs` rule already closes that gap for the durable copy, and an open RTDB session is what the Yjs log is: if it is still connected, it is still editing. Immediate revocation would need a per-request lookup, which RTDB rules cannot do.
 

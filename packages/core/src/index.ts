@@ -2,6 +2,7 @@
 export * from './types';
 export * from './permissions';
 export * from './roleClaim';
+export * from './pushDeviceId';
 export * from './impersonate';
 export * from './walking';
 export * from './threads';

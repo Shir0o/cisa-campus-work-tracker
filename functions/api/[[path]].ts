@@ -13,6 +13,22 @@ type PagesFunction<Env = any> = (context: {
   data?: Record<string, any>;
 }) => Promise<Response> | Response;
 
+// Only the production and QA Pages origins may call this proxy cross-origin.
+const ALLOWED_ORIGINS = new Set([
+  "https://cisa-campus-work-tracker.pages.dev",
+  "https://cisa-campus-work-tracker-qa.pages.dev",
+]);
+
+function allowedOrigin(request: Request): string | null {
+  const origin = request.headers.get("origin");
+  return origin && ALLOWED_ORIGINS.has(origin) ? origin : null;
+}
+
+function responseCorsHeaders(origin: string | null): Record<string, string> {
+  if (!origin) return {};
+  return { "Access-Control-Allow-Origin": origin, Vary: "Origin" };
+}
+
 export const onRequest: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -26,12 +42,14 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
   console.log(`[CF Proxy] Forwarding to: "${targetUrl.origin}${targetUrl.pathname}"`);
 
-  // Handle HTTP OPTIONS preflight request for cross-origin compliance
+  const origin = allowedOrigin(request);
+
+  // Handle HTTP OPTIONS preflight request for allowed cross-origin callers.
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
       headers: {
-        "Access-Control-Allow-Origin": "*",
+        ...responseCorsHeaders(origin),
         "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, X-Sync-Token, X-Twilio-Signature, X-Signature-Ed25519, X-Quick-Add-Key",
         "Access-Control-Max-Age": "86400",
@@ -69,7 +87,12 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
     const responseHeaders = new Headers(backendResponse.headers);
     responseHeaders.set("X-Proxied-By", "Cloudflare-Pages-Function-Proxy");
-    responseHeaders.set("Access-Control-Allow-Origin", "*");
+    // Never let the backend's own CORS policy through: this proxy owns it.
+    responseHeaders.delete("access-control-allow-origin");
+    for (const [name, value] of Object.entries(responseCorsHeaders(origin))) {
+      if (name === "Vary") responseHeaders.append("Vary", value);
+      else responseHeaders.set(name, value);
+    }
 
     // Strip transport and content transformation headers to prevent Safari EOF error
     // when streaming decompressed response bodies back to the browser.
@@ -97,7 +120,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         status: 502,
         headers: {
           "Content-Type": "application/json",
-          "Access-Control-Allow-Origin": "*",
+          ...responseCorsHeaders(origin),
         },
       }
     );

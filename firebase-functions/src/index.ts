@@ -32,6 +32,7 @@ import {
 } from "./reminders";
 import { attendanceChangedIds, firestoreStageDeps, runStageAuto } from "./stageAuto";
 import { mergeRoleClaim, roleClaimFor } from "../../packages/core/src/roleClaim";
+import { expoPushDeviceId } from "../../packages/core/src/pushDeviceId";
 
 initializeApp();
 
@@ -324,6 +325,7 @@ async function syncRoleClaimFor(database: string, uid: string): Promise<void> {
   const snap = await getFirestore(database).collection("users").doc(uid).get();
   const role = roleClaimFor({
     role: snap.data()?.role,
+    approved: snap.data()?.approved,
     email: user.email,
     emailVerified: user.emailVerified,
   });
@@ -339,7 +341,8 @@ function roleClaimOnUserFor(database: string) {
     async (event) => {
       const before = event.data?.before?.data();
       const after = event.data?.after?.data();
-      if (!after || (before && before.role === after.role)) return;
+      if (!after) return;
+      if (before && before.role === after.role && before.approved === after.approved) return;
       await syncRoleClaimFor(database, event.params.uid);
     },
   );
@@ -349,3 +352,31 @@ export const roleClaimOnUserProd = roleClaimOnUserFor("prod");
 // The web app's emulator runs against the (default) database (src/lib/firebase.ts).
 export const roleClaimOnUserEmulator =
   process.env.FUNCTIONS_EMULATOR === "true" ? roleClaimOnUserFor("(default)") : undefined;
+
+/** Move the legacy single-token `users/{uid}.pushToken` into the per-device
+ *  collection under a hashed id and delete the field, so an old install keeps
+ *  buzzing while no user document carries a push credential. */
+function pushTokenMigrationOnUserFor(database: string) {
+  return onDocumentWritten(
+    { document: "users/{uid}", database, region: "us-east1" },
+    async (event) => {
+      const after = event.data?.after?.data();
+      if (!after || !("pushToken" in after)) return;
+      const token = after.pushToken;
+      const db = getFirestore(database);
+      const userRef = db.collection("users").doc(event.params.uid);
+      if (typeof token === "string" && token) {
+        await userRef
+          .collection("pushDevices")
+          .doc(expoPushDeviceId(token))
+          .set({ kind: "expo", token, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      }
+      await userRef.update({ pushToken: FieldValue.delete() });
+    },
+  );
+}
+
+export const pushTokenMigrationOnUserProd = pushTokenMigrationOnUserFor("prod");
+export const pushTokenMigrationOnUserQa = pushTokenMigrationOnUserFor("qa-db");
+export const pushTokenMigrationOnUserEmulator =
+  process.env.FUNCTIONS_EMULATOR === "true" ? pushTokenMigrationOnUserFor("(default)") : undefined;
