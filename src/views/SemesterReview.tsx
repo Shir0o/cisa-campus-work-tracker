@@ -2225,7 +2225,7 @@ function StudentCard({
   const boxClass =
     'mt-1 w-full rounded-[10px] border border-outline-variant bg-background px-3 py-2 text-base text-on-surface resize-none overflow-hidden';
   const field = (key: (typeof NOTE_FIELDS)[number], label: string, placeholder: string) => (
-    <label className="block">
+    <div className="block">
       <span className="text-xs font-medium text-on-surface-variant">{label}</span>
       <NoteTextarea
         text={live.doc ? live.doc.getText(key) : null}
@@ -2236,6 +2236,7 @@ function StudentCard({
         }}
         maxLength={NOTE_MAX}
         rows={2}
+        aria-label={label}
         placeholder={placeholder}
         onFocus={() => {
           setFocused(true);
@@ -2247,7 +2248,7 @@ function StudentCard({
         }}
         className={boxClass}
       />
-    </label>
+    </div>
   );
 
   // Meeting mode reads what the team wrote; an empty field is no line at all.

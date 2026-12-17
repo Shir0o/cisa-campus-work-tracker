@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import * as Y from 'yjs';
 import { readLiveItems, seedLiveItems, writeLiveItems } from '../lib/liveNotesSections';
 import { MemoryRouter } from 'react-router-dom';
@@ -877,6 +878,27 @@ describe('Semester review page', () => {
       fireEvent.blur(within(sam).getByPlaceholderText("How last semester's burden went"));
       expect(await within(sam).findByText('Saved when you leave a box.')).toBeInTheDocument();
       expect(within(sam).queryByText(/Saved as you type/)).toBeNull();
+    } finally {
+      liveDocs.clear();
+    }
+  });
+
+  it('does not focus a student note box when its caption or the space around it is clicked', async () => {
+    const live = new Y.Doc();
+    live.getText('howItWent').insert(0, 'Read John');
+    liveDocs.set('~note~s1', live);
+    try {
+      renderPage();
+      openSection('Students');
+      const sam = await findStudent('Sam Rivera');
+      const box = within(sam).getByPlaceholderText("How last semester's burden went");
+      await userEvent.click(within(sam).getByText('How it went'));
+      expect(document.activeElement).not.toBe(box);
+      expect(within(sam).queryByText(/Saved as you type/)).toBeNull();
+      // Clicking the box itself still focuses it and starts live co-editing.
+      await userEvent.click(box);
+      expect(document.activeElement).toBe(box);
+      expect(await within(sam).findByText(/Saved as you type/)).toBeInTheDocument();
     } finally {
       liveDocs.clear();
     }
