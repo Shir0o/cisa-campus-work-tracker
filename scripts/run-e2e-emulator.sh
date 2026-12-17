@@ -13,7 +13,8 @@ LOG="${E2E_EMULATOR_LOG:-emulator.log}"
 # Any extra args (e.g. a single spec path, or `--shard=1/2`) are forwarded to
 # `playwright test`: `npm run test:e2e:emulator -- e2e/permissions.spec.ts`
 # and `npm run test:e2e:emulator -- --shard=1/2` both reach Playwright.
-npx firebase-tools emulators:exec \
+# Pin the CLI to v15: v16 requires JDK 25, while CI pins JDK 21.
+npx firebase-tools@^15 emulators:exec \
   --project sac-campus-hub \
   --config firebase.e2e.json \
   --only auth,firestore,functions \

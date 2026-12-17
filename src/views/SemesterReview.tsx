@@ -1995,36 +1995,53 @@ function AutoGrowTextarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElemen
   return <textarea ref={ref} rows={2} {...props} />;
 }
 
-/** A student's notes box bound to its Y.Text: this box's typing goes in as the
- *  smallest change, and a teammate's typing moves this box's caret with the
+/** A student's notes box: bound to its Y.Text once the card is live, and a
+ *  plain draft before that. One component either way, so the box that takes
+ *  focus keeps its caret when the live doc arrives. This box's typing goes in
+ *  as the smallest change, and a teammate's typing moves its caret with the
  *  text around it rather than to the end. */
-function LiveTextarea({
+function NoteTextarea({
   text,
+  value,
+  onChange,
   ...props
-}: { text: Y.Text } & Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'>) {
-  const [value, setValue] = useState(() => text.toString());
+}: {
+  /** The live Y.Text once the card joined its live doc; null shows `value`. */
+  text: Y.Text | null;
+  value: string;
+  onChange: (next: string) => void;
+} & Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'>) {
+  const [, setTick] = useState(0);
   const wrap = useRef<HTMLSpanElement>(null);
   const caret = useRef<[number, number] | null>(null);
   useEffect(() => {
+    if (!text) return;
     const observe = (event: Y.YTextEvent, tr: Y.Transaction) => {
       const el = wrap.current?.querySelector('textarea');
       if (!tr.local && el && document.activeElement === el) {
         caret.current = [mapIndex(event.delta, el.selectionStart), mapIndex(event.delta, el.selectionEnd)];
       }
-      setValue(text.toString());
+      setTick((n) => n + 1);
     };
-    setValue(text.toString());
     text.observe(observe);
     return () => text.unobserve(observe);
   }, [text]);
+  const shown = text ? text.toString() : value;
   useLayoutEffect(() => {
     const el = wrap.current?.querySelector('textarea');
     if (caret.current && el) el.setSelectionRange(caret.current[0], caret.current[1]);
     caret.current = null;
-  }, [value]);
+  }, [shown]);
   return (
     <span ref={wrap} className="contents">
-      <AutoGrowTextarea {...props} value={value} onChange={(e) => applyTextEdit(text, value, e.target.value)} />
+      <AutoGrowTextarea
+        {...props}
+        value={shown}
+        onChange={(e) => {
+          if (text) applyTextEdit(text, shown, e.target.value);
+          else onChange(e.target.value);
+        }}
+      />
     </span>
   );
 }
@@ -2059,6 +2076,8 @@ function StudentCard({
   // live unless this person is mid-edit.
   const [draft, setDraft] = useState<ReviewNote | null>(null);
   const [state, setState] = useState<SaveState>('idle');
+  /** Whether a box in this card holds focus; the live hint only fits then. */
+  const [focused, setFocused] = useState(false);
   const [moveState, setMoveState] = useState<'idle' | 'moving' | 'failed'>('idle');
   const [confirmRemove, setConfirmRemove] = useState(false);
   const shown: ReviewNote = draft ?? emptyNote(note);
@@ -2208,32 +2227,26 @@ function StudentCard({
   const field = (key: (typeof NOTE_FIELDS)[number], label: string, placeholder: string) => (
     <label className="block">
       <span className="text-xs font-medium text-on-surface-variant">{label}</span>
-      {live.doc ? (
-        <LiveTextarea
-          text={live.doc.getText(key)}
-          maxLength={NOTE_MAX}
-          rows={2}
-          placeholder={placeholder}
-          onBlur={() => void saveLive()}
-          className={boxClass}
-        />
-      ) : (
-        <AutoGrowTextarea
-          value={shown[key] ?? ''}
-          maxLength={NOTE_MAX}
-          rows={2}
-          placeholder={placeholder}
-          onFocus={() => {
-            if (by && rtdb) setLiveOn(true);
-          }}
-          onChange={(e) => {
-            setDraft({ ...shown, [key]: e.target.value });
-            setState('idle');
-          }}
-          onBlur={save}
-          className={boxClass}
-        />
-      )}
+      <NoteTextarea
+        text={live.doc ? live.doc.getText(key) : null}
+        value={shown[key] ?? ''}
+        onChange={(next) => {
+          setDraft({ ...shown, [key]: next });
+          setState('idle');
+        }}
+        maxLength={NOTE_MAX}
+        rows={2}
+        placeholder={placeholder}
+        onFocus={() => {
+          setFocused(true);
+          if (by && rtdb) setLiveOn(true);
+        }}
+        onBlur={() => {
+          setFocused(false);
+          void (live.doc ? saveLive() : save());
+        }}
+        className={boxClass}
+      />
     </label>
   );
 
@@ -2369,7 +2382,7 @@ function StudentCard({
                       ? t('semester_review.saved')
                       : state === 'failed'
                         ? t('semester_review.save_failed')
-                        : live.doc
+                        : live.doc && focused
                           ? t('semester_review.saved_live')
                           : t('semester_review.saved_on_blur')}
                 </p>

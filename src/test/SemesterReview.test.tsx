@@ -843,6 +843,45 @@ describe('Semester review page', () => {
     }
   });
 
+  it('keeps focus and the caret in the box when its live doc connects on first focus', async () => {
+    const live = new Y.Doc();
+    live.getText('howItWent').insert(0, 'Read John');
+    liveDocs.set('~note~s1', live);
+    try {
+      renderPage();
+      openSection('Students');
+      const sam = await findStudent('Sam Rivera');
+      const box = within(sam).getByPlaceholderText("How last semester's burden went");
+      act(() => box.focus());
+      expect(await within(sam).findByText(/Saved as you type/)).toBeInTheDocument();
+      // The box the click focused is still the one on screen, focused, and
+      // shows the live doc's text.
+      expect(box).toBeInTheDocument();
+      expect(document.activeElement).toBe(box);
+      expect(box).toHaveValue('Read John');
+    } finally {
+      liveDocs.clear();
+    }
+  });
+
+  it('shows the live save hint only while a box in the card is focused', async () => {
+    const live = new Y.Doc();
+    live.getText('burden').insert(0, 'Read John');
+    liveDocs.set('~note~s1', live);
+    try {
+      renderPage();
+      openSection('Students');
+      const sam = await findStudent('Sam Rivera');
+      fireEvent.focus(within(sam).getByPlaceholderText("How last semester's burden went"));
+      expect(await within(sam).findByText(/Saved as you type/)).toBeInTheDocument();
+      fireEvent.blur(within(sam).getByPlaceholderText("How last semester's burden went"));
+      expect(await within(sam).findByText('Saved when you leave a box.')).toBeInTheDocument();
+      expect(within(sam).queryByText(/Saved as you type/)).toBeNull();
+    } finally {
+      liveDocs.clear();
+    }
+  });
+
   it('keeps student textareas auto-sized when mounted hidden and grows with border on overflow', async () => {
     const observers: { cb: ResizeObserverCallback; targets: Element[] }[] = [];
     class StubResizeObserver {
