@@ -116,7 +116,7 @@ export default function Newsletter() {
                 onClick={() => setLangMode(mode)}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
                   langMode === mode
-                    ? 'bg-emerald-700 text-white'
+                    ? 'bg-[var(--primary)] text-[var(--on-primary)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text)]'
                 }`}
               >
@@ -145,7 +145,7 @@ export default function Newsletter() {
           <button
             type="button"
             onClick={() => handlePrint(langMode === 'es' ? 'es' : 'en')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[var(--primary)] hover:bg-[var(--accent-hover)] text-[var(--on-primary)]"
           >
             <Printer className="w-3.5 h-3.5" />
             Print / PDF
@@ -279,7 +279,7 @@ export default function Newsletter() {
               <button
                 type="button"
                 onClick={() => handlePrint('en')}
-                className="text-emerald-600 hover:underline"
+                className="text-[var(--success)] hover:underline"
               >
                 Print EN
               </button>
@@ -302,7 +302,7 @@ export default function Newsletter() {
               <button
                 type="button"
                 onClick={() => handlePrint('es')}
-                className="text-emerald-600 hover:underline"
+                className="text-[var(--success)] hover:underline"
               >
                 Imprimir ES
               </button>

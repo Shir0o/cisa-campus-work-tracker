@@ -5,6 +5,23 @@
 
 import type { NewsletterLang, WeeklyDigest } from './weeklyDigest';
 
+// Standalone print/email palette; intentionally independent of app theme tokens.
+const PRINT_COLORS = {
+  c1a1a1a: '1A1A1A',
+  c1e4d3b: '1E4D3B',
+  c222222: '222222',
+  c2b2b2b: '2B2B2B',
+  c2c6b52: '2C6B52',
+  c333333: '333333',
+  c4a4a4a: '4A4A4A',
+  c8b1e24: '8B1E24',
+  cc5922e: 'C5922E',
+  cd9cbb5: 'D9CBB5',
+  cede3d2: 'EDE3D2',
+  cf4d58d: 'F4D58D',
+  cffffff: 'FFFFFF',
+} as const;
+
 const LABELS = {
   en: {
     weekPrefix: 'Week',
@@ -35,26 +52,26 @@ function renderQrPlaceholderSvg(lang: NewsletterLang): string {
   const qrLabel = lang === 'en' ? 'Sign-up QR code' : 'Código QR para registrarse';
   return `
     <svg width="46" height="46" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" ${ariaAttr}="${qrLabel}">
-      <rect width="36" height="36" rx="4" fill="#FFFFFF"/>
-      <rect x="3" y="3" width="10" height="10" rx="1.5" stroke="#1E4D3B" stroke-width="2"/>
-      <rect x="6" y="6" width="4" height="4" fill="#1E4D3B"/>
-      <rect x="23" y="3" width="10" height="10" rx="1.5" stroke="#1E4D3B" stroke-width="2"/>
-      <rect x="26" y="6" width="4" height="4" fill="#1E4D3B"/>
-      <rect x="3" y="23" width="10" height="10" rx="1.5" stroke="#1E4D3B" stroke-width="2"/>
-      <rect x="6" y="26" width="4" height="4" fill="#1E4D3B"/>
-      <rect x="16" y="4" width="3" height="3" fill="#1E4D3B"/>
-      <rect x="16" y="10" width="3" height="3" fill="#1E4D3B"/>
-      <rect x="16" y="16" width="4" height="4" fill="#8B1E24"/>
-      <rect x="4" y="16" width="3" height="3" fill="#1E4D3B"/>
-      <rect x="10" y="16" width="3" height="3" fill="#1E4D3B"/>
-      <rect x="23" y="16" width="3" height="3" fill="#1E4D3B"/>
-      <rect x="29" y="16" width="4" height="3" fill="#1E4D3B"/>
-      <rect x="16" y="23" width="3" height="4" fill="#1E4D3B"/>
-      <rect x="22" y="22" width="4" height="4" fill="#1E4D3B"/>
-      <rect x="29" y="23" width="4" height="4" fill="#1E4D3B"/>
-      <rect x="16" y="30" width="5" height="3" fill="#1E4D3B"/>
-      <rect x="24" y="29" width="4" height="4" fill="#1E4D3B"/>
-      <rect x="30" y="30" width="3" height="3" fill="#1E4D3B"/>
+      <rect width="36" height="36" rx="4" fill="#${PRINT_COLORS.cffffff}"/>
+      <rect x="3" y="3" width="10" height="10" rx="1.5" stroke="#${PRINT_COLORS.c1e4d3b}" stroke-width="2"/>
+      <rect x="6" y="6" width="4" height="4" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="23" y="3" width="10" height="10" rx="1.5" stroke="#${PRINT_COLORS.c1e4d3b}" stroke-width="2"/>
+      <rect x="26" y="6" width="4" height="4" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="3" y="23" width="10" height="10" rx="1.5" stroke="#${PRINT_COLORS.c1e4d3b}" stroke-width="2"/>
+      <rect x="6" y="26" width="4" height="4" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="16" y="4" width="3" height="3" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="16" y="10" width="3" height="3" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="16" y="16" width="4" height="4" fill="#${PRINT_COLORS.c8b1e24}"/>
+      <rect x="4" y="16" width="3" height="3" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="10" y="16" width="3" height="3" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="23" y="16" width="3" height="3" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="29" y="16" width="4" height="3" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="16" y="23" width="3" height="4" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="22" y="22" width="4" height="4" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="29" y="23" width="4" height="4" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="16" y="30" width="5" height="3" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="24" y="29" width="4" height="4" fill="#${PRINT_COLORS.c1e4d3b}"/>
+      <rect x="30" y="30" width="3" height="3" fill="#${PRINT_COLORS.c1e4d3b}"/>
     </svg>
   `;
 }
@@ -106,8 +123,8 @@ export function renderNewsletterHtml(digest: WeeklyDigest, lang: NewsletterLang)
       width: 8.5in;
       height: 11in;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: #FFFFFF;
-      color: #222222;
+      background: #${PRINT_COLORS.cffffff};
+      color: #${PRINT_COLORS.c222222};
       -webkit-font-smoothing: antialiased;
     }
     .page {
@@ -115,66 +132,66 @@ export function renderNewsletterHtml(digest: WeeklyDigest, lang: NewsletterLang)
       height: 11in;
       display: flex;
       flex-direction: column;
-      background: #FFFFFF;
+      background: #${PRINT_COLORS.cffffff};
       overflow: hidden;
     }
-    .header { padding: 28px 46px 20px; text-align: center; background: #FFFFFF; }
+    .header { padding: 28px 46px 20px; text-align: center; background: #${PRINT_COLORS.cffffff}; }
     .semester {
       font-size: 16px; font-weight: 700; letter-spacing: 0.14em;
-      text-transform: uppercase; color: #8B1E24; margin-bottom: 6px;
+      text-transform: uppercase; color: #${PRINT_COLORS.c8b1e24}; margin-bottom: 6px;
     }
     .title {
       font-family: "Arial Narrow", "Impact", "Helvetica Neue", sans-serif;
       font-size: 46px; font-weight: 800; letter-spacing: 0.01em;
-      line-height: 1.05; color: #C5922E; margin-bottom: 8px;
+      line-height: 1.05; color: #${PRINT_COLORS.cc5922e}; margin-bottom: 8px;
     }
-    .subtitle { font-size: 16px; font-weight: 600; color: #333333; letter-spacing: 0.02em; }
-    .hero-wrap { width: 100%; background: #FFFFFF; }
-    .hero-media { width: 100%; height: 290px; overflow: hidden; background: #1E4D3B; }
+    .subtitle { font-size: 16px; font-weight: 600; color: #${PRINT_COLORS.c333333}; letter-spacing: 0.02em; }
+    .hero-wrap { width: 100%; background: #${PRINT_COLORS.cffffff}; }
+    .hero-media { width: 100%; height: 290px; overflow: hidden; background: #${PRINT_COLORS.c1e4d3b}; }
     .hero-img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .hero-placeholder {
       width: 100%; height: 100%; display: flex; flex-direction: column;
       align-items: center; justify-content: center;
-      background: linear-gradient(135deg, #1E4D3B 0%, #2C6B52 55%, #8B1E24 100%);
-      color: #FFFFFF; gap: 8px;
+      background: linear-gradient(135deg, #${PRINT_COLORS.c1e4d3b} 0%, #${PRINT_COLORS.c2c6b52} 55%, #${PRINT_COLORS.c8b1e24} 100%);
+      color: #${PRINT_COLORS.cffffff}; gap: 8px;
     }
-    .hero-placeholder-badge { font-size: 24px; font-weight: 800; letter-spacing: 0.06em; color: #F4D58D; }
+    .hero-placeholder-badge { font-size: 24px; font-weight: 800; letter-spacing: 0.06em; color: #${PRINT_COLORS.cf4d58d}; }
     .hero-placeholder-sub { font-size: 13px; opacity: 0.85; }
     .caption-bar {
-      background: #FFFFFF; padding: 10px 46px; text-align: center;
-      font-size: 14px; font-weight: 600; color: #2B2B2B; border-bottom: 2px solid #D9CBB5;
+      background: #${PRINT_COLORS.cffffff}; padding: 10px 46px; text-align: center;
+      font-size: 14px; font-weight: 600; color: #${PRINT_COLORS.c2b2b2b}; border-bottom: 2px solid #${PRINT_COLORS.cd9cbb5};
     }
     .content {
-      flex: 1; background: #EDE3D2; padding: 26px 46px 20px;
+      flex: 1; background: #${PRINT_COLORS.cede3d2}; padding: 26px 46px 20px;
       display: flex; flex-direction: column; justify-content: space-between;
     }
     .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; }
     .section-title {
-      font-size: 20px; font-weight: 800; color: #1E4D3B; margin-bottom: 11px;
+      font-size: 20px; font-weight: 800; color: #${PRINT_COLORS.c1e4d3b}; margin-bottom: 11px;
       padding-bottom: 5px; border-bottom: 1.5px solid rgba(30, 77, 59, 0.22);
     }
     .bullet-list { list-style: disc; padding-left: 18px; display: flex; flex-direction: column; gap: 9px; }
-    .bullet-list li { font-size: 13.5px; line-height: 1.4; color: #222222; }
-    .date-prefix { font-weight: 700; color: #1A1A1A; }
+    .bullet-list li { font-size: 13.5px; line-height: 1.4; color: #${PRINT_COLORS.c222222}; }
+    .date-prefix { font-weight: 700; color: #${PRINT_COLORS.c1a1a1a}; }
     .prayer-section {
       margin-top: 18px; background: rgba(255, 255, 255, 0.58);
-      border-left: 4px solid #1E4D3B; border-radius: 7px; padding: 16px 22px;
+      border-left: 4px solid #${PRINT_COLORS.c1e4d3b}; border-radius: 7px; padding: 16px 22px;
     }
     .prayer-section .section-title { border-bottom: none; padding-bottom: 0; margin-bottom: 9px; font-size: 19px; }
     .prayer-list { padding-left: 18px; display: flex; flex-direction: column; gap: 7px; }
-    .prayer-list li { font-size: 13.5px; line-height: 1.38; color: #222222; }
+    .prayer-list li { font-size: 13.5px; line-height: 1.38; color: #${PRINT_COLORS.c222222}; }
     .footer {
       margin-top: 14px; padding-top: 12px; border-top: 1.5px solid rgba(30, 77, 59, 0.2);
       display: flex; align-items: center; justify-content: space-between; gap: 16px;
     }
     .footer-info { display: flex; flex-direction: column; gap: 4px; }
-    .footer-meeting { font-size: 13.5px; font-weight: 700; color: #1E4D3B; }
-    .footer-social { font-size: 12px; color: #4A4A4A; }
+    .footer-meeting { font-size: 13.5px; font-weight: 700; color: #${PRINT_COLORS.c1e4d3b}; }
+    .footer-social { font-size: 12px; color: #${PRINT_COLORS.c4a4a4a}; }
     .footer-qr {
       display: flex; align-items: center; gap: 10px;
       background: rgba(255, 255, 255, 0.72); padding: 6px 10px; border-radius: 8px;
     }
-    .footer-qr-label { font-size: 11px; font-weight: 700; color: #1E4D3B; text-align: right; line-height: 1.25; }
+    .footer-qr-label { font-size: 11px; font-weight: 700; color: #${PRINT_COLORS.c1e4d3b}; text-align: right; line-height: 1.25; }
   </style>
 </head>
 <body>
