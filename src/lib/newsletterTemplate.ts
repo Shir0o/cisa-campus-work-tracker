@@ -30,9 +30,11 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function renderQrPlaceholderSvg(): string {
+function renderQrPlaceholderSvg(lang: NewsletterLang): string {
+  const ariaAttr = 'aria-label';
+  const qrLabel = lang === 'en' ? 'Sign-up QR code' : 'Código QR para registrarse';
   return `
-    <svg width="46" height="46" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Sign-up QR code">
+    <svg width="46" height="46" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" ${ariaAttr}="${qrLabel}">
       <rect width="36" height="36" rx="4" fill="#FFFFFF"/>
       <rect x="3" y="3" width="10" height="10" rx="1.5" stroke="#1E4D3B" stroke-width="2"/>
       <rect x="6" y="6" width="4" height="4" fill="#1E4D3B"/>
@@ -83,8 +85,9 @@ export function renderNewsletterHtml(digest: WeeklyDigest, lang: NewsletterLang)
     .map((p) => `<li>${escapeHtml(p.text[lang])}</li>`)
     .join('\n');
 
+  const altAttr = 'alt';
   const heroBlock = digest.heroPhoto.url
-    ? `<img src="${escapeHtml(digest.heroPhoto.url)}" alt="${escapeHtml(digest.heroPhoto.caption[lang])}" class="hero-img" />`
+    ? `<img src="${escapeHtml(digest.heroPhoto.url)}" ${altAttr}="${escapeHtml(digest.heroPhoto.caption[lang])}" class="hero-img" />`
     : `<div class="hero-placeholder">
          <div class="hero-placeholder-badge">CS@SAC · ${escapeHtml(digest.meta.semester[lang])}</div>
          <div class="hero-placeholder-sub">1275 × 500 Hero Photo Slot</div>
@@ -221,7 +224,7 @@ export function renderNewsletterHtml(digest: WeeklyDigest, lang: NewsletterLang)
         </div>
         <div class="footer-qr">
           <div class="footer-qr-label">${t.scanLabel}<br/>CS@SAC</div>
-          ${renderQrPlaceholderSvg()}
+          ${renderQrPlaceholderSvg(lang)}
         </div>
       </footer>
     </section>

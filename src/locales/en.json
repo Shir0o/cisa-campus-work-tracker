@@ -2655,5 +2655,20 @@
     "empty_column": "Drop someone here",
     "last_contact": "Last connected {date}",
     "no_contact": "No contact logged"
+  },
+  "newsletter": {
+    "title": "CS@SAC Weekly Newsletter",
+    "semester_week": "Semester & Week",
+    "fall": "Fall",
+    "spring": "Spring",
+    "updates_start": "Updates start",
+    "updates_end": "Updates end / Issue date",
+    "upcoming_through": "Upcoming Events Through",
+    "caption_en": "Photo Caption (EN)",
+    "caption_es": "Photo Caption (ES)",
+    "english_edition": "English Edition (8.5\" × 11\")",
+    "preview_en": "CS@SAC Newsletter EN",
+    "spanish_edition": "Edición en Español (8.5\" × 11\")",
+    "preview_es": "CS@SAC Newsletter ES"
   }
 }

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Download, Printer, Languages, Calendar, Image as ImageIcon } from 'lucide-react';
+import { useLanguage } from '../components/LanguageProvider';
 import { useWeeklyDigestData } from '../hooks/useWeeklyDigestData';
 import { buildWeeklyDigest, type NewsletterLang } from '../lib/weeklyDigest';
 import { renderNewsletterHtml } from '../lib/newsletterTemplate';
@@ -28,6 +29,7 @@ function downloadTextFile(filename: string, content: string, mime = 'text/html;c
 }
 
 export default function Newsletter() {
+  const { t } = useLanguage();
   const { gatherings, rhythms, prayers, contacts, loading, error } = useWeeklyDigestData();
 
   const initialToday = useMemo(() => todayIso(), []);
@@ -99,7 +101,7 @@ export default function Newsletter() {
     <div className="max-w-7xl mx-auto px-4 py-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text)]">CS@SAC Weekly Newsletter</h1>
+          <h1 className="text-2xl font-bold text-[var(--text)]">{t('newsletter.title')}</h1>
           <p className="text-sm text-[var(--text-muted)]">
             Live bilingual preview generated from Firestore gatherings, attendance, and team prayer burdens.
           </p>
@@ -154,15 +156,15 @@ export default function Newsletter() {
       {/* Controls */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 p-4 rounded-xl border border-[var(--border)] bg-[var(--surface)]">
         <label className="text-xs font-medium text-[var(--text-muted)] space-y-1">
-          <span>Semester &amp; Week</span>
+          <span>{t('newsletter.semester_week')}</span>
           <div className="flex gap-2">
             <select
               value={semester}
               onChange={(e) => setSemester(e.target.value as 'Fall' | 'Spring')}
               className="w-1/2 px-2.5 py-1.5 text-sm rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--text)]"
             >
-              <option value="Fall">Fall</option>
-              <option value="Spring">Spring</option>
+              <option value="Fall">{t('newsletter.fall')}</option>
+              <option value="Spring">{t('newsletter.spring')}</option>
             </select>
             <input
               type="number"
@@ -192,7 +194,7 @@ export default function Newsletter() {
               type="date"
               value={windowStart}
               onChange={(e) => setWindowStart(e.target.value)}
-              title="Updates start"
+              title={t('newsletter.updates_start')}
               className="w-1/2 px-2 py-1.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--text)]"
             />
             <input
@@ -202,14 +204,14 @@ export default function Newsletter() {
                 setWindowEnd(e.target.value);
                 setIssueDate(e.target.value);
               }}
-              title="Updates end / Issue date"
+              title={t('newsletter.updates_end')}
               className="w-1/2 px-2 py-1.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--text)]"
             />
           </div>
         </label>
 
         <label className="text-xs font-medium text-[var(--text-muted)] space-y-1">
-          <span>Upcoming Events Through</span>
+          <span>{t('newsletter.upcoming_through')}</span>
           <input
             type="date"
             value={upcomingEnd}
@@ -232,7 +234,7 @@ export default function Newsletter() {
         </label>
 
         <label className="text-xs font-medium text-[var(--text-muted)] space-y-1 md:col-span-2">
-          <span>Photo Caption (EN)</span>
+          <span>{t('newsletter.caption_en')}</span>
           <input
             type="text"
             value={captionEn}
@@ -242,7 +244,7 @@ export default function Newsletter() {
         </label>
 
         <label className="text-xs font-medium text-[var(--text-muted)] space-y-1 md:col-span-2">
-          <span>Photo Caption (ES)</span>
+          <span>{t('newsletter.caption_es')}</span>
           <input
             type="text"
             value={captionEs}
@@ -273,7 +275,7 @@ export default function Newsletter() {
         {langMode !== 'es' && (
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold text-[var(--text)]">
-              <span>English Edition (8.5&quot; × 11&quot;)</span>
+              <span>{t('newsletter.english_edition')}</span>
               <button
                 type="button"
                 onClick={() => handlePrint('en')}
@@ -285,7 +287,7 @@ export default function Newsletter() {
             <div className="w-full aspect-[8.5/11] overflow-hidden rounded-lg border border-[var(--border)] bg-white">
               <iframe
                 ref={enFrameRef}
-                title="CS@SAC Newsletter EN"
+                title={t('newsletter.preview_en')}
                 srcDoc={htmlEn}
                 className="w-[816px] h-[1056px] border-0 origin-top-left scale-[0.55] sm:scale-[0.72]"
               />
@@ -296,7 +298,7 @@ export default function Newsletter() {
         {langMode !== 'en' && (
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold text-[var(--text)]">
-              <span>Edición en Español (8.5&quot; × 11&quot;)</span>
+              <span>{t('newsletter.spanish_edition')}</span>
               <button
                 type="button"
                 onClick={() => handlePrint('es')}
@@ -308,7 +310,7 @@ export default function Newsletter() {
             <div className="w-full aspect-[8.5/11] overflow-hidden rounded-lg border border-[var(--border)] bg-white">
               <iframe
                 ref={esFrameRef}
-                title="CS@SAC Newsletter ES"
+                title={t('newsletter.preview_es')}
                 srcDoc={htmlEs}
                 className="w-[816px] h-[1056px] border-0 origin-top-left scale-[0.55] sm:scale-[0.72]"
               />
