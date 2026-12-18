@@ -1,3 +1,4 @@
+import { buildMcpWeeklyDigest } from './weeklyDigest.ts';
 /**
  * The CISA Campus Work Tracker tool set, in one place.
  *
@@ -3531,7 +3532,83 @@ const setContactFounders: ToolDef = {
 
 // ─── Registration ───────────────────────────────────────────────────────────
 
+
+const GetWeeklyDigestInput = z.object({
+  semester: z.enum(['Fall', 'Spring']).default('Fall'),
+  year: z.number().int().min(2022).max(2035).default(2026),
+  weekNumber: z.number().int().min(1).max(20).default(16),
+  issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Issue date (yyyy-MM-dd).'),
+  windowStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Updates window start (yyyy-MM-dd).'),
+  windowEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Updates window end (yyyy-MM-dd).'),
+  upcomingEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Upcoming events window end (yyyy-MM-dd).'),
+});
+
+const getWeeklyDigest: ToolDef = {
+  name: 'get_weekly_digest',
+  title: 'Get weekly newsletter digest',
+  description:
+    'Build a structured bilingual (EN/ES) weekly newsletter digest from Firestore events, rhythms, ' +
+    'attendance counts, and anonymized active team prayer burdens.',
+  inputSchema: GetWeeklyDigestInput.shape,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(ctx, args) {
+    const input = GetWeeklyDigestInput.parse(args);
+    const [eventDocs, rhythmDocs, prayerDocs, contactDocs] = await Promise.all([
+      ctx.backend.listCollection('events', { limit: MAX_SCAN }),
+      ctx.backend.listCollection('rhythms', { limit: MAX_SCAN }),
+      ctx.backend.listCollection('prayers', { limit: MAX_SCAN }),
+      ctx.backend.listCollection('contacts', { limit: MAX_SCAN }),
+    ]);
+
+    const digest = buildMcpWeeklyDigest({
+      ...input,
+      gatherings: eventDocs.map((d) => {
+        const g = normalizeGathering(d);
+        return {
+          id: d.id,
+          name: asString(g.name),
+          date: dayOf(g.date),
+          order: Number(g.order ?? 0),
+          rhythmId: asString(g.rhythmId) || undefined,
+          location: asString(g.location) || undefined,
+          cancelled: g.cancelled === true,
+          attendance: g.attendance as { present?: string[]; absent?: string[] } | undefined,
+        };
+      }),
+      rhythms: rhythmDocs.map((d) => {
+        const data = asRecord(d.data);
+        return {
+          id: d.id,
+          name: asString(data.name),
+          location: asString(data.location) || undefined,
+        };
+      }),
+      prayers: prayerDocs.map((d) => {
+        const data = asRecord(d.data);
+        return {
+          id: d.id,
+          contactId: asString(data.contactId),
+          burden: asString(data.burden),
+          status: asString(data.status, 'pending'),
+          teamPrayer: typeof data.teamPrayer === 'boolean' ? data.teamPrayer : undefined,
+        };
+      }),
+      contacts: contactDocs.map((d) => {
+        const data = asRecord(d.data);
+        return {
+          id: d.id,
+          name: asString(data.name),
+          prayerListRemoved: data.prayerListRemoved,
+        };
+      }),
+    });
+
+    return json(digest);
+  },
+};
+
 export const TOOLS: readonly ToolDef[] = [
+  getWeeklyDigest,
   listContacts,
   getContact,
   createContact,
