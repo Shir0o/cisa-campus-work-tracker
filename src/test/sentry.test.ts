@@ -103,6 +103,21 @@ describe('sentry (web & pwa telemetry)', () => {
       const options = buildSentryOptions('https://public@sentry.example.com/1', 'development');
       expect(options.tracesSampleRate).toBe(1.0);
     });
+
+    it('ignores only the Safari DB_TIMEOUT auth internal error', () => {
+      const options = buildSentryOptions('https://public@sentry.example.com/1', 'production');
+      const ignoreErrors = (options.ignoreErrors ?? []).map((pattern) =>
+        pattern instanceof RegExp ? pattern : new RegExp(pattern)
+      );
+      const matches = (message: string) => ignoreErrors.some((pattern) => pattern.test(message));
+
+      expect(
+        matches(
+          'FirebaseError: Firebase: An internal AuthError has occurred: DB_TIMEOUT (auth/internal-error).'
+        )
+      ).toBe(true);
+      expect(matches('FirebaseError: Firebase: Error (auth/internal-error).')).toBe(false);
+    });
   });
 
   describe('free-plan quota discipline', () => {
