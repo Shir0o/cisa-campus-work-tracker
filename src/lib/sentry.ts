@@ -61,6 +61,9 @@ export function buildSentryOptions(
     // Sampling rate: 100% in development (with DSN), 20% in production for quota discipline
     tracesSampleRate: environment === 'development' ? 1.0 : 0.2,
 
+    // Transient Safari/WebKit IndexedDB timeout inside @firebase/auth (no app frames)
+    ignoreErrors: [/An internal AuthError has occurred: DB_TIMEOUT \(auth\/internal-error\)/],
+
     // PII Scrubbing Hooks
     beforeBreadcrumb(breadcrumb) {
       // Strip sensitive user input values from UI click/input breadcrumbs
