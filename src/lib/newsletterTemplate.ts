@@ -1,11 +1,13 @@
 /**
  * Single-Source Bilingual HTML/CSS Newsletter Template
- * Renders EN or ES at exact 8.5"x11" (1275x1650 @ 150 DPI) for PNG & 1-page PDF export.
+ * Print-only: renders EN or ES at exact 8.5"x11" (1275x1650 @ 150 DPI) for
+ * in-app preview, standalone HTML download, and PNG & 1-page PDF export.
+ * Not an email template — the digest has no email-distribution path.
  */
 
 import type { NewsletterLang, WeeklyDigest } from './weeklyDigest';
 
-// Standalone print/email palette; intentionally independent of app theme tokens.
+// Standalone print palette; intentionally independent of app theme tokens.
 const PRINT_COLORS = {
   c1a1a1a: '1A1A1A',
   c1e4d3b: '1E4D3B',
@@ -111,6 +113,7 @@ export function renderNewsletterHtml(digest: WeeklyDigest, lang: NewsletterLang)
        </div>`;
 
   return `<!DOCTYPE html>
+<!-- Print-only template: 8.5in × 11in page for preview, HTML download, and PDF/PNG printing. -->
 <html lang="${lang}">
 <head>
   <meta charset="UTF-8" />

@@ -130,4 +130,24 @@ describe('weeklyDigest', () => {
     expect(htmlEn).toContain('Christian Students at SAC');
     expect(htmlEs).toContain('Cargas de Oración');
   });
+
+  it('labels the rendered newsletter as print-only', () => {
+    const digest = buildWeeklyDigest({
+      semester: 'Fall',
+      year: 2026,
+      weekNumber: 1,
+      issueDate: '2026-08-24',
+      windowStart: '2026-08-17',
+      windowEnd: '2026-08-24',
+      upcomingEnd: '2026-09-07',
+      gatherings: [],
+      prayers: [],
+    });
+
+    for (const lang of ['en', 'es'] as const) {
+      const html = renderNewsletterHtml(digest, lang);
+      expect(html).toContain('Print-only template');
+      expect(html).not.toMatch(/\bemail\b/i);
+    }
+  });
 });
