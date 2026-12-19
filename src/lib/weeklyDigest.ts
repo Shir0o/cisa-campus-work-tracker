@@ -130,15 +130,25 @@ export function formatCompactDateWithWeekday(iso: string): BilingualText {
 export function anonymizePrayerText(raw: string, contactName?: string): string {
   let cleaned = raw.trim();
   if (contactName) {
-    const parts = contactName.trim().split(/\s+/);
-    if (parts.length > 1) {
-      const first = parts[0];
-      const fullRegex = new RegExp(contactName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-      cleaned = cleaned.replace(fullRegex, first);
+    const fullName = contactName.trim();
+    if (fullName) {
+      const fullRegex = new RegExp(fullName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      cleaned = cleaned.replace(fullRegex, '[name]');
+    }
+    const parts = fullName
+      .split(/\s+/)
+      .filter((part) => part.length >= 2)
+      .sort((a, b) => b.length - a.length);
+    for (const part of parts) {
+      const partRegex = new RegExp(part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      cleaned = cleaned.replace(partRegex, '[name]');
     }
   }
   cleaned = cleaned.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]');
-  cleaned = cleaned.replace(/\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '[phone]');
+  cleaned = cleaned.replace(
+    /(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g,
+    '[phone]'
+  );
   return cleaned;
 }
 
@@ -146,10 +156,6 @@ export function buildWeeklyDigest(input: WeeklyDigestInput): WeeklyDigest {
   const rhythmById = new Map<string, Rhythm>(
     (input.rhythms ?? []).map((r) => [r.id, r])
   );
-  const contactById = new Map<string, Contact>(
-    (input.contacts ?? []).map((c) => [c.id, c])
-  );
-
   const activeGatherings = input.gatherings
     .filter((g) => !g.cancelled)
     .slice()
@@ -218,25 +224,8 @@ export function buildWeeklyDigest(input: WeeklyDigestInput): WeeklyDigest {
     }
   }
 
-  const prayerBurdens: PrayerBurdenItem[] = input.prayers
-    .filter((p) => p.status === 'pending' || p.status === 'ongoing')
-    .filter((p) => p.teamPrayer !== false)
-    .filter((p) => {
-      const c = contactById.get(p.contactId);
-      return !c || !c.prayerListRemoved;
-    })
-    .slice(0, 5)
-    .map((p) => {
-      const contact = contactById.get(p.contactId);
-      const safeEn = anonymizePrayerText(p.burden, contact?.name);
-      return {
-        id: p.id,
-        text: {
-          en: safeEn,
-          es: safeEn,
-        },
-      };
-    });
+  // Shareable digests omit raw prayer burden text entirely.
+  const prayerBurdens: PrayerBurdenItem[] = [];
 
   return {
     meta: {

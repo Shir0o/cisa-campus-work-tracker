@@ -3548,7 +3548,7 @@ const getWeeklyDigest: ToolDef = {
   title: 'Get weekly newsletter digest',
   description:
     'Build a structured bilingual (EN/ES) weekly newsletter digest from Firestore events, rhythms, ' +
-    'attendance counts, and anonymized active team prayer burdens.',
+    'and attendance counts. Raw prayer burden text is omitted.',
   inputSchema: GetWeeklyDigestInput.shape,
   annotations: { readOnlyHint: true, openWorldHint: false },
   async run(ctx, args) {
