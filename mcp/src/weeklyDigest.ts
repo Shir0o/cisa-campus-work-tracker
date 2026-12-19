@@ -53,23 +53,8 @@ function compactDate(iso: string) {
   };
 }
 
-function anonymize(raw: string, contactName?: string): string {
-  let out = raw.trim();
-  if (contactName) {
-    const parts = contactName.trim().split(/\s+/);
-    if (parts.length > 1) {
-      const re = new RegExp(contactName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-      out = out.replace(re, parts[0]);
-    }
-  }
-  return out
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
-    .replace(/\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '[phone]');
-}
-
 export function buildMcpWeeklyDigest(input: McpDigestInput) {
   const rhythmMap = new Map(input.rhythms.map((r) => [r.id, r]));
-  const contactMap = new Map(input.contacts.map((c) => [c.id, c]));
 
   const active = input.gatherings
     .filter((g) => g.cancelled !== true)
@@ -108,19 +93,8 @@ export function buildMcpWeeklyDigest(input: McpDigestInput) {
       };
     });
 
-  const prayerBurdens = input.prayers
-    .filter((p) => p.status === 'pending' || p.status === 'ongoing')
-    .filter((p) => p.teamPrayer !== false)
-    .filter((p) => {
-      const c = contactMap.get(p.contactId);
-      return !c || !c.prayerListRemoved;
-    })
-    .slice(0, 5)
-    .map((p) => {
-      const c = contactMap.get(p.contactId);
-      const safe = anonymize(p.burden, c?.name);
-      return { id: p.id, text: { en: safe, es: safe } };
-    });
+  // Shareable digests omit raw prayer burden text entirely.
+  const prayerBurdens: Array<{ id: string; text: { en: string; es: string } }> = [];
 
   return {
     meta: {

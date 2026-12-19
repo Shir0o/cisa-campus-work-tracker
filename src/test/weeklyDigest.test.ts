@@ -18,12 +18,12 @@ describe('weeklyDigest', () => {
     expect(tue.es).toBe('2 dic (Mar)');
   });
 
-  it('anonymizes contact last names, emails, and phone numbers in prayers', () => {
+  it('anonymizes contact names, emails, and phone numbers in prayers', () => {
     const safe = anonymizePrayerText(
-      'Pray for Maria Rodriguez (maria@sac.edu, 714-555-0192) during finals.',
+      'Pray for Maria Rodriguez (maria@sac.edu, (714) 555-0192) during finals.',
       'Maria Rodriguez'
     );
-    expect(safe).toBe('Pray for Maria ([email], [phone]) during finals.');
+    expect(safe).toBe('Pray for [name] ([email], [phone]) during finals.');
   });
 
   it('excludes cancelled gatherings and removed prayer contacts', () => {
@@ -122,12 +122,13 @@ describe('weeklyDigest', () => {
     expect(digest.updates[0].text.en).toContain('3 attended');
     expect(digest.upcomingEvents).toHaveLength(1);
     expect(digest.upcomingEvents[0].text.en).toContain('December Training');
-    expect(digest.prayerBurdens).toHaveLength(1);
-    expect(digest.prayerBurdens[0].text.en).toBe('Mateo would finish finals in peace.');
+    expect(digest.prayerBurdens).toEqual([]);
 
     const htmlEn = renderNewsletterHtml(digest, 'en');
     const htmlEs = renderNewsletterHtml(digest, 'es');
     expect(htmlEn).toContain('Christian Students at SAC');
+    expect(htmlEn).not.toContain('Mateo');
+    expect(htmlEn).not.toContain('finish finals');
     expect(htmlEs).toContain('Cargas de Oración');
   });
 

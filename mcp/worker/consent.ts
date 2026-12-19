@@ -7,6 +7,9 @@
 import type { AuthRequest, ConsentTransaction } from '@cloudflare/workers-oauth-provider';
 import type { Env } from './index.ts';
 
+const MAX_ATTEMPTS = 10;
+const WINDOW_SECONDS = 60;
+
 export async function handleConsent(
   request: Request,
   env: Env,
@@ -21,6 +24,18 @@ export async function handleConsent(
   }
   if (request.method !== 'POST') {
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, POST' } });
+  }
+
+  const rate = await rateLimit(request, env);
+  if (!rate.allowed) {
+    return new Response('Too many attempts. Try again later.', {
+      status: 429,
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'retry-after': String(rate.retryAfter),
+        'cache-control': 'no-store',
+      },
+    });
   }
 
   const body = await request.formData();
@@ -48,6 +63,61 @@ export async function handleConsent(
   const headers = new Headers(approved.headers);
   headers.set('location', redirectTo);
   return new Response(null, { status: 302, headers });
+}
+
+// Fixed-window, per-IP rate limit for POST /authorize. Counters live in the
+// existing OAUTH_KV namespace with a short TTL, keyed by a one-way hash of the
+// client IP so raw addresses are never stored.
+async function rateLimit(
+  request: Request,
+  env: Env
+): Promise<{ allowed: boolean; retryAfter: number }> {
+  const kv = env.OAUTH_KV;
+  if (!kv) return { allowed: true, retryAfter: 0 };
+
+  const now = Math.floor(Date.now() / 1000);
+  const windowStart = now - (now % WINDOW_SECONDS);
+  const retryAfter = windowStart + WINDOW_SECONDS - now;
+  const ipHash = await hashIp(clientIp(request));
+  const key = `ratelimit:authorize:POST:${ipHash}:${windowStart}`;
+
+  let count = 0;
+  try {
+    const raw = await kv.get(key);
+    count = Number.parseInt(raw ?? '0', 10);
+    if (!Number.isFinite(count) || count < 0) count = 0;
+  } catch {
+    // An unavailable KV should not lock members out of connecting.
+    return { allowed: true, retryAfter: 0 };
+  }
+
+  if (count >= MAX_ATTEMPTS) {
+    return { allowed: false, retryAfter };
+  }
+
+  try {
+    await kv.put(key, String(count + 1), {
+      expirationTtl: Math.max(WINDOW_SECONDS * 2, 60),
+    });
+  } catch {
+    // Best-effort counting; still answer the request.
+  }
+  return { allowed: true, retryAfter: 0 };
+}
+
+async function hashIp(ip: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip));
+  return Array.from(new Uint8Array(digest).slice(0, 16), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+}
+
+function clientIp(request: Request): string {
+  const direct = request.headers.get('CF-Connecting-IP');
+  if (direct) return direct.trim();
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) return forwarded.split(',')[0].trim();
+  return 'unknown';
 }
 
 /**
