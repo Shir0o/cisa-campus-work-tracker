@@ -129,6 +129,11 @@ export function formatCompactDateWithWeekday(iso: string): BilingualText {
 
 export function anonymizePrayerText(raw: string, contactName?: string): string {
   let cleaned = raw.trim();
+  cleaned = cleaned.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]');
+  cleaned = cleaned.replace(
+    /(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g,
+    '[phone]'
+  );
   if (contactName) {
     const fullName = contactName.trim();
     if (fullName) {
@@ -144,11 +149,6 @@ export function anonymizePrayerText(raw: string, contactName?: string): string {
       cleaned = cleaned.replace(partRegex, '[name]');
     }
   }
-  cleaned = cleaned.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]');
-  cleaned = cleaned.replace(
-    /(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g,
-    '[phone]'
-  );
   return cleaned;
 }
 
