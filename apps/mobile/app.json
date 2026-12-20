@@ -90,7 +90,8 @@
       ],
       "./plugins/withGradleJvmArgs",
       "./plugins/withWidgets",
-      "./plugins/withPodsDeploymentTarget"
+      "./plugins/withPodsDeploymentTarget",
+      "./plugins/withSceneLifecycle"
     ],
     "experiments": {
       "typedRoutes": false
