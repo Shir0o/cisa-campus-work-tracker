@@ -30,8 +30,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Build the tag for the simulator and launch it cold before anything is
+  # signed or uploaded. 1.18.5 reached App Review and crashed on launch; with
+  # this gate a build that cannot stay open never reaches TestFlight.
+  launch-check:
+    name: Launch check
+    uses: ./.github/workflows/ios-build-check.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref_name }}
+
   release:
     name: Build IPA and submit to TestFlight
+    needs: launch-check
     # Apple requires the iOS 27 SDK (Xcode 27) for App Store uploads from
     # April 2027 (ITMS-90725, first warned on build 1.17.0). The xcode-27 image
     # is arm64 and ships it.

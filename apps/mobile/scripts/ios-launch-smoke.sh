@@ -25,17 +25,21 @@ def ver(key):
     tail = key.rsplit("iOS-", 1)[-1]
     return tuple(int(p) for p in tail.split("-") if p.isdigit())
 ios = sorted((k for k in data if ".iOS-" in k), key=ver, reverse=True)
-for runtime in ios:
-    for d in data[runtime]:
-        if d["name"].startswith("iPhone"):
-            print(d["udid"]); sys.exit(0)
+import re
+# Prefer a plain numbered iPhone (what App Review uses) over foldables and
+# two-display devices, on the newest runtime that has one.
+for pick in (lambda n: re.match(r"iPhone \d", n) is not None, lambda n: n.startswith("iPhone")):
+    for runtime in ios:
+        for d in data[runtime]:
+            if pick(d["name"]):
+                print(d["udid"]); sys.exit(0)
 sys.exit("no available iPhone simulator")
 ')"
 echo "Simulator: $UDID"
 xcrun simctl list devices | grep "$UDID" || true
 
 xcrun simctl boot "$UDID" 2>/dev/null || true
-xcrun simctl bootstatus "$UDID" -b
+xcrun simctl bootstatus "$UDID" -b > /dev/null
 
 CRASH_DIR="$HOME/Library/Logs/DiagnosticReports"
 mkdir -p "$CRASH_DIR"
@@ -63,7 +67,8 @@ for _ in $(seq 1 "$SMOKE_SECONDS"); do
   sleep 1
 done
 
-xcrun simctl io "$UDID" screenshot "$OUT_DIR/after-launch.png" || true
+xcrun simctl io "$UDID" screenshot "$OUT_DIR/after-launch.png" 2>/dev/null \
+  || xcrun simctl io "$UDID" screenshot --display=1 "$OUT_DIR/after-launch.png" || true
 kill "$LOG_PID" 2>/dev/null || true
 
 # Crash reports written since this script started.
