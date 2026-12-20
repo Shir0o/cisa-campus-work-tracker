@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.1](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.0...v1.20.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ios:** stop the launch crash App Review hit on 1.18.5 and gate releases on a launch check ([#2301](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2301)) ([4cce986](https://github.com/Shir0o/cisa-campus-work-tracker/commit/4cce986179deabaf3ae5a7eb578d9430b61ad1a2))
+
 ## [1.20.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.19.0...v1.20.0) (2026-12-16)
 
 
