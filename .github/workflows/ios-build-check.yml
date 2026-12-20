@@ -1,22 +1,26 @@
 name: iOS build check
 
 # Builds the iOS app unsigned for the simulator on the same Xcode image the
-# release uses, so a toolchain bump (like the move to Xcode 27 for ITMS-90725)
-# is proven to compile before a release tag depends on it. Nothing is signed,
-# submitted or uploaded, and no secrets are read.
+# release uses, then installs it on an iOS Simulator and launches it cold. A
+# build that compiles but dies on launch (App Review rejected 1.18.5 for
+# exactly that) fails here instead of reaching TestFlight. release-ios.yml
+# calls this workflow for the tag and will not build or submit if it fails.
+# Nothing is signed, submitted or uploaded, and no secrets are read.
 on:
   pull_request:
     branches: [main]
     paths:
-      - 'apps/mobile/app.json'
-      - 'apps/mobile/app.config.ts'
-      - 'apps/mobile/package.json'
-      - 'apps/mobile/package-lock.json'
-      - 'apps/mobile/plugins/**'
-      - 'apps/mobile/modules/**'
-      - 'apps/mobile/patches/**'
+      - 'apps/mobile/**'
+      - 'packages/core/**'
+      - 'package-lock.json'
       - '.github/workflows/release-ios.yml'
       - '.github/workflows/ios-build-check.yml'
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to build and launch (the release tag).'
+        required: true
+        type: string
   workflow_dispatch:
 
 concurrency:
@@ -28,14 +32,16 @@ permissions:
 
 jobs:
   build-ios:
-    name: Build iOS (unsigned, Xcode 27)
+    name: Build iOS (unsigned, Xcode 27) and launch on a simulator
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Select the newest installed Xcode
         run: |
@@ -66,6 +72,15 @@ jobs:
       - name: Install mobile dependencies
         run: npm ci
 
+      # Bundle the JS with the same public config the store build gets, so the
+      # launch below runs what App Review runs. These are the non-secret
+      # EXPO_PUBLIC_* values from eas.json's production profile.
+      - name: Use the production profile's public env
+        run: |
+          set -euo pipefail
+          jq -r '.build.production.env | to_entries[] | "\(.key)=\(.value)"' eas.json >> "$GITHUB_ENV"
+          jq -r '.build.production.env | keys[]' eas.json
+
       - name: Generate the native iOS project
         run: npx expo prebuild --platform ios --clean --non-interactive
 
@@ -84,5 +99,24 @@ jobs:
             -configuration Release \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             build | tail -n 200
+
+      - name: Launch the Release build on a simulator
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          APP="$(find build/Build/Products/Release-iphonesimulator -maxdepth 1 -name '*.app' | head -1)"
+          test -n "$APP" || { echo "::error::No .app in the simulator build products."; exit 1; }
+          test -s "$APP/main.jsbundle" || { echo "::error::$APP has no embedded main.jsbundle."; exit 1; }
+          bash scripts/ios-launch-smoke.sh "$APP" launch-smoke
+
+      - name: Upload launch logs, crash reports and screenshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-launch-smoke
+          path: apps/mobile/launch-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
