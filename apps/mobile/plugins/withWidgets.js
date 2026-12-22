@@ -644,6 +644,14 @@ function addAndroidWidgetReceivers(androidManifest, widgets = ANDROID_WIDGETS) {
     });
   }
 
+  // Android Auto Backup copies SharedPreferences by default. The widget
+  // snapshot is a device-local cache: exclude its prefs file from cloud
+  // backup and device transfer (res/xml/widget_backup_rules.xml and
+  // widget_data_extraction_rules.xml ship beside the widget resources).
+  application.$ = application.$ || {};
+  application.$['android:fullBackupContent'] = '@xml/widget_backup_rules';
+  application.$['android:dataExtractionRules'] = '@xml/widget_data_extraction_rules';
+
   return androidManifest;
 }
 

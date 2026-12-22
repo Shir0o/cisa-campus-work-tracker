@@ -3,6 +3,15 @@ import { AppState, type AppStateStatus } from 'react-native';
 import type { Contact, DayGoal, PersonalPrayer } from '@cisa/core';
 import { publishWidgetFeed, type WidgetFeed } from './widgetFeed';
 import { WIDGET_WRITE_DEBOUNCE_MS, useWidgetSnapshot } from './useWidgetSnapshot';
+import { WIDGET_TEXT_MAX } from './widgetSnapshot';
+
+const mockWidgetPrefs = { showText: false };
+jest.mock('./widgetPrefs', () => ({
+  useWidgetPrefs: () => ({
+    prefs: { showText: mockWidgetPrefs.showText },
+    setShowText: jest.fn(),
+  }),
+}));
 
 type AuthState = {
   user: { uid: string } | null;
@@ -78,6 +87,7 @@ beforeEach(() => {
   publishWidgetFeed(null);
   mockGoalCb = null;
   mockPrayersCb = null;
+  mockWidgetPrefs.showText = false;
   jest.spyOn(AppState, 'addEventListener').mockImplementation((event: string, cb: any) => {
     if (event === 'change') appStateCb = cb;
     return { remove: jest.fn() } as any;
@@ -99,7 +109,7 @@ describe('useWidgetSnapshot', () => {
 
     await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
     expect(setSnapshot).toHaveBeenCalledTimes(1);
-    expect(lastWritten()).toMatchObject({ v: 1, signedIn: true, isFullTimer: false, onYou: { count: 3 } });
+    expect(lastWritten()).toMatchObject({ v: 2, signedIn: true, isFullTimer: false, onYou: { count: 3 } });
   });
 
   it('does not write again when nothing the widgets show has changed', async () => {
@@ -149,7 +159,35 @@ describe('useWidgetSnapshot', () => {
     expect(lastWritten()).toMatchObject({
       isFullTimer: true,
       today: { dayGoal: { target: 4, added: 0 } },
-      prayer: { id: 'p1', text: 'For the club' },
+      prayer: { id: 'p1' },
+    });
+    expect(lastWritten().prayer).toEqual({ id: 'p1' });
+  });
+
+  it('carries truncated titles and prayer text only when the reader opted in', async () => {
+    mockWidgetPrefs.showText = true;
+    signIn('me');
+    await renderHook(() => useWidgetSnapshot());
+    const longText = 'x'.repeat(WIDGET_TEXT_MAX + 10);
+    const task = {
+      id: 't1',
+      title: longText,
+      priority: 'medium',
+      status: 'pending',
+      assigneeId: 'me',
+      dueDate: new Date().toISOString(),
+    };
+
+    await act(async () => {
+      mockPrayersCb?.([{ id: 'p1', title: longText, date: '2026-01-01', status: 'open' }]);
+      publishWidgetFeed(feed({ tasks: [task] as never }));
+    });
+    await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
+
+    expect(lastWritten().prayer).toEqual({ id: 'p1', text: 'x'.repeat(WIDGET_TEXT_MAX) });
+    expect(lastWritten().today.todos[0]).toMatchObject({
+      id: 't1',
+      title: 'x'.repeat(WIDGET_TEXT_MAX),
     });
   });
 
@@ -180,7 +218,7 @@ describe('useWidgetSnapshot', () => {
       publishWidgetFeed(feed());
     });
     await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
-    expect(lastWritten().prayer).toEqual({ id: 'p1', text: 'For the club' });
+    expect(lastWritten().prayer).toEqual({ id: 'p1' });
 
     await act(async () => {
       mockPrayersCb?.([prayerB, prayerC, prayerA]);
@@ -189,7 +227,7 @@ describe('useWidgetSnapshot', () => {
     await act(async () => jest.advanceTimersByTime(WIDGET_WRITE_DEBOUNCE_MS));
 
     expect(setSnapshot).toHaveBeenCalledTimes(2);
-    expect(lastWritten().prayer).toEqual({ id: 'p1', text: 'For the club' });
+    expect(lastWritten().prayer).toEqual({ id: 'p1' });
   });
 
   it('replaces everything with the signed-out snapshot on sign-out', async () => {

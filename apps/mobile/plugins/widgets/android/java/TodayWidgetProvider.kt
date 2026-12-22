@@ -70,7 +70,11 @@ class TodayWidgetProvider : DayWidgetProvider() {
         continue
       }
       views.setViewVisibility(row.root, View.VISIBLE)
-      views.setTextViewText(row.title, todo.optString("title"))
+      // The title is omitted unless the reader opted in to widget text; the
+      // localized label stands in so a row is still drawn.
+      val todoTitle = todo.optString("title").takeIf { it.isNotEmpty() }
+        ?: labels?.optString("todo")?.takeIf { it.isNotEmpty() } ?: ""
+      views.setTextViewText(row.title, todoTitle)
       val due = dueText(todo.optString("due"))
       views.setViewVisibility(row.due, if (due == null) View.GONE else View.VISIBLE)
       views.setTextViewText(row.due, due ?: "")

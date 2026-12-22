@@ -36,6 +36,7 @@ import {
 import { syncPushToken } from '../../lib/pushRegistration';
 import { sendNotification } from '../../lib/firebase';
 import { useQueuePrefs, type QueueSettings } from '../../lib/queuePrefs';
+import { useWidgetPrefs } from '../../lib/widgetPrefs';
 import { useQueueState } from '../../lib/queueState';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useRoomTint, type V2RoomTint } from '../../lib/roomTint';
@@ -180,6 +181,7 @@ function Settings() {
   const { scheme, setScheme } = useTheme();
   const [tint, setTint] = useRoomTint(uid);
   const { prefs, set } = useQueuePrefs(uid);
+  const { prefs: widgetPrefs, setShowText } = useWidgetPrefs(uid);
   const queueState = useQueueState(uid);
   const { c, font, radius, fs } = useV2Theme();
   const season = useActiveSeason();
@@ -625,6 +627,53 @@ function Settings() {
             value={tint}
             onPick={setTint}
           />
+        </Section>
+
+        <Section title={t('mobile.settings.widgets_privacy')}>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: widgetPrefs.showText }}
+            onPress={() => setShowText(!widgetPrefs.showText)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              borderRadius: radius.chip,
+              borderWidth: 1.5,
+              borderColor: c.card.border,
+              backgroundColor: c.card.react,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+            }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontFamily: font.bold, fontSize: fs(14), color: c.card.ink }}>
+                {t('mobile.settings.widgets_show_text')}
+              </Text>
+              <Text style={{ fontFamily: font.medium, fontSize: fs(12), color: c.card.ink3 }}>
+                {t('mobile.settings.widgets_show_text_sub')}
+              </Text>
+            </View>
+            <View
+              style={{
+                width: 44,
+                height: 26,
+                borderRadius: 13,
+                backgroundColor: widgetPrefs.showText ? c.card.ink : c.card.border,
+                padding: 3,
+              }}
+            >
+              <View
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: 10,
+                  backgroundColor: c.card.bg,
+                  transform: [{ translateX: widgetPrefs.showText ? 18 : 0 }],
+                }}
+              />
+            </View>
+          </Pressable>
         </Section>
 
         <Section title={t('mobile.settings.account_session')}>

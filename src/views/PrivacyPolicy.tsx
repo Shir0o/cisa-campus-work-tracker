@@ -59,6 +59,7 @@ export default function PrivacyPolicy() {
               <li><strong className="text-on-surface">{t('privacy.data_messaging_label')}</strong> {t('privacy.data_messaging_body')}</li>
               <li><strong className="text-on-surface">{t('privacy.data_diagnostics_label')}</strong> {t('privacy.data_diagnostics_body')}</li>
               <li><strong className="text-on-surface">{t('privacy.data_push_tokens_label')}</strong> {t('privacy.data_push_tokens_body')}</li>
+              <li><strong className="text-on-surface">{t('privacy.data_widgets_label')}</strong> {t('privacy.data_widgets_body')}</li>
             </ul>
           </section>
 

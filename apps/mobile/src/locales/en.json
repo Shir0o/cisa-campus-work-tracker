@@ -959,7 +959,10 @@
       "dark": "Dark",
       "match_my_phone": "Match my phone",
       "green_room": "Green room",
-      "navy_room": "Navy room"
+      "navy_room": "Navy room",
+      "widgets_privacy": "On your Home Screen widgets",
+      "widgets_show_text": "Show to-do and prayer text",
+      "widgets_show_text_sub": "Off by default. When on, this phone keeps up to 40 characters of each to-do title and prayer text for its widgets. Widget data is excluded from device backups."
     },
     "drawer": {
       "menu": "Menu",
@@ -1231,6 +1234,8 @@
       "no_todos": "Nothing due",
       "prayer": "Prayer",
       "no_prayer": "No prayer to show yet",
+      "todo": "To-do",
+      "prayer_hidden": "Open the app to read today’s prayer",
       "signed_out": "Sign in to see this",
       "for_full_timers": "For Full-timers",
       "mark_done": "Mark done",

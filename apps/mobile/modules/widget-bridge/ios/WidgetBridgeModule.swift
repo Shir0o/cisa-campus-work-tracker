@@ -18,6 +18,7 @@ public class WidgetBridgeModule: Module {
         NSLog("WidgetBridge: App Group %@ is unavailable", appGroup)
         return
       }
+      excludeFromBackup()
       defaults.set(json, forKey: snapshotKey)
       WidgetCenter.shared.reloadAllTimelines()
     }
@@ -25,6 +26,22 @@ public class WidgetBridgeModule: Module {
     Function("clear") {
       UserDefaults(suiteName: appGroup)?.removeObject(forKey: snapshotKey)
       WidgetCenter.shared.reloadAllTimelines()
+    }
+  }
+
+  /// The App Group container is a widget cache, not user state: keep it out
+  /// of device backups so the snapshot's data is not copied off the phone.
+  private func excludeFromBackup() {
+    guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
+      return
+    }
+    do {
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      var url = container
+      try url.setResourceValues(values)
+    } catch {
+      NSLog("WidgetBridge: could not exclude the App Group from backup: %@", error.localizedDescription)
     }
   }
 }

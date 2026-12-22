@@ -33,7 +33,8 @@ struct WidgetSnapshot: Decodable {
 
   struct Todo: Decodable, Identifiable {
     let id: String
-    let title: String
+    /// Only present when the reader opted in to widget text.
+    let title: String?
     /// The local calendar day it is due (`YYYY-MM-DD`), if any.
     let due: String?
   }
@@ -51,13 +52,14 @@ struct WidgetSnapshot: Decodable {
 
   struct Prayer: Decodable {
     let id: String
-    let text: String
+    /// Only present when the reader opted in to widget text.
+    let text: String?
   }
 
   struct PrayerDay: Decodable {
     let date: String  // local YYYY-MM-DD
     let id: String
-    let text: String
+    let text: String?
   }
 
   let v: Int
@@ -138,7 +140,7 @@ struct WidgetSnapshot: Decodable {
 enum SnapshotStore {
   static let appGroup = "group.com.cisa.campus"
   static let key = "widgetSnapshot"
-  static let version = 1
+  static let version = 2
 
   /// The latest snapshot, or nil when the app has not written one yet, or
   /// wrote a version this build does not read.

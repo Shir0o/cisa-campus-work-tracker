@@ -34,9 +34,10 @@ struct PrayerWidgetView: View {
       Text(snapshot.labels.prayer)
         .font(.system(size: 14, weight: .bold))
       if let prayer = snapshot.prayer(on: entry.date) {
-        // Redacted when the phone is locked: `.systemSmall` can show in
-        // StandBy, and prayer text is personal.
-        Text(prayer.text)
+        // Text is omitted unless the reader opted in to widget text; the
+        // localized label stands in. Redacted when the phone is locked:
+        // `.systemSmall` can show in StandBy, and prayer text is personal.
+        Text(prayer.text ?? snapshot.labels.prayerHidden)
           .font(.system(size: 14))
           .lineLimit(family == .systemSmall ? 5 : 4)
           .truncationMode(.tail)

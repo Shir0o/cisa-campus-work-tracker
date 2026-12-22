@@ -51,26 +51,32 @@ JSON string under the key `widgetSnapshot`: on iOS in
 
 ```jsonc
 {
-  "v": 1,                        // readers ignore any other version
+  "v": 2,                        // readers ignore any other version
   "updatedAt": "2026-12-15T…Z",
   "day": "2026-12-15",           // local day the counts and `today` are for
   "signedIn": true,
   "isFullTimer": false,
   "labels": { "quickAdd", "onYou", "around", "notReached", "today",
-              "dayGoal", "noTodos", "prayer", "noPrayer", "signedOut",
-              "forFullTimers", "markDone" }, // localized; readers treat markDone as optional
+              "dayGoal", "noTodos", "prayer", "noPrayer", "todo",
+              "prayerHidden", "signedOut", "forFullTimers", "markDone" },
   "onYou": { "count": 3 },
   "around": { "count": 5 } | null,      // Full-timers only
   "notReached": { "count": 2 },
   "today": {
     "dayGoal": { "target": 5, "added": 2 } | null,
-    "todos": [{ "id", "title", "due": "YYYY-MM-DD" | null }]  // at most 3; due is the local day
+    "todos": [{ "id", "title"?, "due": "YYYY-MM-DD" | null }]  // at most 3; due is the local day
   },
   "todayWeek": [{ "date", "dayGoal", "todos" }], // `today` for today + next 6 local days
-  "prayer": { "id", "text" } | null      // one of your own prayers, changes daily
-  "prayerWeek": [{ "date", "id", "text" }] // today + next 6 local days (YYYY-MM-DD), for midnight rollover
+  "prayer": { "id", "text"? } | null     // one of your own prayers, changes daily
+  "prayerWeek": [{ "date", "id", "text"? }] // today + next 6 local days (YYYY-MM-DD), for midnight rollover
 }
 ```
+
+`title` and `text` are present **only** when the reader opted in to widget text
+(Settings > "Show to-do and prayer text"), and are truncated to
+`WIDGET_TEXT_MAX` characters. Otherwise the snapshot carries only IDs, due
+dates, counts and labels; the Today and Prayer widgets draw `labels.todo` and
+`labels.prayerHidden` in place of the omitted text.
 
 `due` is a bare local day, so a reader must parse it in the phone's own time
 zone: read as an ISO 8601 instant it is midnight UTC, a day early anywhere
@@ -157,14 +163,26 @@ does the work, as the signed-in user, through its normal data layer.
 
 ## Privacy
 
+- **Free text is off by default.** The snapshot carries only counts, IDs, due
+  dates and localized labels unless the reader turns on "Show to-do and prayer
+  text" in mobile Settings (device-local, per user). When on, to-do titles and
+  prayer text are truncated to `WIDGET_TEXT_MAX` (40) characters before they
+  reach the snapshot; when off, the Today and Prayer widgets show the
+  `todo`/`prayerHidden` labels instead.
+- **Excluded from device backups.** Android's backup and data-extraction rules
+  exclude the `widget_snapshot` shared-preferences file (`res/xml/
+  widget_backup_rules.xml` and `widget_data_extraction_rules.xml`), and the iOS
+  bridge marks the App Group container `isExcludedFromBackup`. The snapshot is
+  a device-local cache, not user state.
 - **Lock Screen and other accessory families** (`.accessoryCircular`,
   `.accessoryRectangular`, `.accessoryInline`, and Control Center) show
   **counts only**. Never show a name, a to-do title or prayer text there: anyone
   holding the phone can see them.
 - Names, to-do titles and prayer text appear only in **Home Screen**
-  (`.system*`) families. On iOS they are also marked `.privacySensitive()`, so
-  they are redacted while the phone is locked, including in StandBy, where a
-  `.systemSmall` widget can show. That has to be checked on a device.
+  (`.system*`) families, and only when widget text is on. On iOS they are also
+  marked `.privacySensitive()`, so they are redacted while the phone is locked,
+  including in StandBy, where a `.systemSmall` widget can show. That has to be
+  checked on a device.
 - Whenever there is no approved user of their own (signed out, not approved
   yet or any more, no role, or the owner seeing the app as someone else), the
   app replaces the snapshot with a signed-out one (`signedIn: false`, no data).
