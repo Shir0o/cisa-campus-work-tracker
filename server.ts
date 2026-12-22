@@ -424,20 +424,10 @@ export async function createApp() {
       const db = getAdminDb();
       const contactsSnapshot = await db.collection("contacts").get();
       const contactsList = contactsSnapshot.docs
-        .map((d) => {
-          const data = d.data();
-          const item: { id: string; name: string; email?: string; phone?: string } = {
-            id: d.id,
-            name: data.name || "Unknown",
-          };
-          if (data.email && typeof data.email === "string" && data.email.trim()) {
-            item.email = data.email.trim();
-          }
-          if (data.phone && typeof data.phone === "string" && data.phone.trim()) {
-            item.phone = data.phone.trim();
-          }
-          return item;
-        })
+        .map((d) => ({
+          id: d.id,
+          name: d.data().name || "Unknown",
+        }))
         .filter((c) => c.name !== "Unknown");
 
       const prompt = `Please parse the following unstructured text into structured contacts.
@@ -453,7 +443,7 @@ ${JSON.stringify(contactsList)}`;
         contents: prompt,
         config: {
           systemInstruction: `You are an expert assistant for a campus ministry work tracker. Parse the provided unstructured text into contacts:
-1. contacts: Individuals mentioned in the text. For each contact, infer their name, email, phone, stage ('lead', 'contact', 'follow-up', 'connected', or 'active'), spiritual background, notes/summary, and relevant tags. If a contact matches an existing contact from the provided Existing Contacts Database (by exact or close name/email/phone), set matchedContactId to their existing ID and matchedContactName to their existing name; otherwise set matchedContactId and matchedContactName to null. Assign a temporary ID 'c1', 'c2', etc.`,
+1. contacts: Individuals mentioned in the text. For each contact, infer their name, email, phone, stage ('lead', 'contact', 'follow-up', 'connected', or 'active'), spiritual background, notes/summary, and relevant tags. If a contact matches an existing contact from the provided Existing Contacts Database (by exact or close name), set matchedContactId to their existing ID and matchedContactName to their existing name; otherwise set matchedContactId and matchedContactName to null. Assign a temporary ID 'c1', 'c2', etc.`,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -493,6 +483,39 @@ ${JSON.stringify(contactsList)}`;
         parsed = JSON.parse(response.text.trim());
       } catch (parseErr: any) {
         throw new Error(`Failed to parse AI response: ${parseErr.message || String(parseErr)}`);
+      }
+
+      // Match email/phone locally against the in-memory snapshot so PII never
+      // enters the Gemini prompt.
+      const byEmail = new Map<string, { id: string; name: string }>();
+      const byPhone = new Map<string, { id: string; name: string }>();
+      for (const d of contactsSnapshot.docs) {
+        const data = d.data();
+        const name = data.name || "Unknown";
+        if (name === "Unknown") continue;
+        if (typeof data.email === "string" && data.email.trim()) {
+          byEmail.set(data.email.trim().toLowerCase(), { id: d.id, name });
+        }
+        const digits = typeof data.phone === "string" ? data.phone.replace(/\D/g, "") : "";
+        if (digits) byPhone.set(digits, { id: d.id, name });
+      }
+      for (const contact of parsed.contacts || []) {
+        if (contact.matchedContactId) continue;
+        const emailMatch =
+          typeof contact.email === "string"
+            ? byEmail.get(contact.email.trim().toLowerCase())
+            : undefined;
+        if (emailMatch) {
+          contact.matchedContactId = emailMatch.id;
+          contact.matchedContactName = emailMatch.name;
+          continue;
+        }
+        const phoneDigits = typeof contact.phone === "string" ? contact.phone.replace(/\D/g, "") : "";
+        const phoneMatch = phoneDigits ? byPhone.get(phoneDigits) : undefined;
+        if (phoneMatch) {
+          contact.matchedContactId = phoneMatch.id;
+          contact.matchedContactName = phoneMatch.name;
+        }
       }
 
       console.log(`[AI Smart Import] Parse complete: ${parsed.contacts?.length || 0} contacts.`);

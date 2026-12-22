@@ -102,7 +102,7 @@ export async function migrateCommentsToThreads(firestore: Firestore): Promise<vo
       if (SHOULD_WRITE) {
         await threadsRef.doc(newId).set(threadData);
       } else {
-        console.log(`  → ${contact.id}/${newId}: ${threadData.body.slice(0, 60).replace(/\s+/g, ' ')}`);
+        console.log(`  → ${contact.id}/${newId}: would migrate`);
       }
     }
   }
