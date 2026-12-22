@@ -624,6 +624,8 @@ describe('widgets plugin', () => {
     expect(today).not.toContain('ISO8601DateFormatter()');
     expect(today).toContain('parser.timeZone = TimeZone.current');
     const store = read(extensionDir, 'SnapshotStore.swift');
+    expect(store).toContain('let todo: String');
+    expect(store).toContain('let prayerHidden: String');
     expect(store).toContain('let todayWeek: [TodayDay]?');
     expect(store).toContain('func isCurrent(on date: Date) -> Bool');
     // Staleness: counts dim once the snapshot is older than six hours.
