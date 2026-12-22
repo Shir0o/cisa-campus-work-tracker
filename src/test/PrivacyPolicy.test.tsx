@@ -42,4 +42,21 @@ describe("PrivacyPolicy", () => {
     fireEvent.click(backButton);
     expect(screen.getByText("Home View")).toBeInTheDocument();
   });
+
+  it("gives header navigation controls 44px touch targets, wraps on mobile, and keeps focus rings", () => {
+    render(
+      <MemoryRouter>
+        <PrivacyPolicy />
+      </MemoryRouter>
+    );
+
+    const backButton = screen.getByRole("button", { name: /back to application/i });
+    const supportLink = screen.getByRole("link", { name: /help & support/i });
+    const navBar = backButton.parentElement;
+
+    expect(navBar).toHaveClass("flex-wrap", "gap-3");
+    expect(backButton).toHaveAttribute("type", "button");
+    expect(backButton).toHaveClass("min-h-[44px]", "inline-flex", "items-center", "focus-visible:ring-2");
+    expect(supportLink).toHaveClass("min-h-[44px]", "inline-flex", "items-center", "focus-visible:ring-2");
+  });
 });

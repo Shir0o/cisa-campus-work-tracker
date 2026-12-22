@@ -14,8 +14,9 @@ export default function Support() {
       <div className="max-w-3xl mx-auto space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
+            type="button"
             onClick={() => navigate("/")}
-            className="inline-flex min-h-[44px] items-center text-sm text-accent hover:opacity-80 transition-opacity gap-2 underline underline-offset-2"
+            className="inline-flex min-h-[44px] items-center rounded-md px-1 text-sm text-accent hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-opacity gap-2 underline underline-offset-2 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             {t('support.back_to_app')}
@@ -23,7 +24,7 @@ export default function Support() {
           {user && (
             <Link
               to="/help"
-              className="inline-flex min-h-[44px] items-center text-sm text-on-surface-variant hover:text-accent transition-colors gap-1.5 underline underline-offset-2"
+              className="inline-flex min-h-[44px] items-center rounded-md px-1 text-sm text-on-surface-variant hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors gap-1.5 underline underline-offset-2"
             >
               <HelpCircle className="w-4 h-4" />
               {t('support.help_link')}
@@ -31,7 +32,7 @@ export default function Support() {
           )}
           <Link
             to="/privacy"
-            className="inline-flex min-h-[44px] items-center text-sm text-on-surface-variant hover:text-accent transition-colors gap-1.5 underline underline-offset-2"
+            className="inline-flex min-h-[44px] items-center rounded-md px-1 text-sm text-on-surface-variant hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors gap-1.5 underline underline-offset-2"
           >
             <Shield className="w-4 h-4" />
             {t('support.privacy_policy')}
@@ -59,7 +60,7 @@ export default function Support() {
           <div className="text-sm space-y-1 text-on-surface-variant">
             <p>
               <strong className="text-on-surface">{t('support.email_label')}</strong>{" "}
-              <a href="mailto:yilongwang05@gmail.com" className="text-accent underline underline-offset-2 hover:opacity-80">
+              <a href="mailto:yilongwang05@gmail.com" className="rounded-sm text-accent underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background">
                 yilongwang05@gmail.com
               </a>
             </p>
@@ -104,7 +105,7 @@ export default function Support() {
               <h3 className="font-semibold text-on-surface">{t('support.faq_deletion_title')}</h3>
               <p className="text-on-surface-variant">
                 {t('support.faq_deletion_body')}{" "}
-                <a href="mailto:yilongwang05@gmail.com" className="text-accent underline underline-offset-2 hover:opacity-80">
+                <a href="mailto:yilongwang05@gmail.com" className="rounded-sm text-accent underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background">
                   yilongwang05@gmail.com
                 </a>
                 .
@@ -124,7 +125,7 @@ export default function Support() {
           </ul>
         </div>
 
-        <div className="pt-8 border-t border-outline-variant text-xs text-on-surface-variant/70 text-center">
+        <div className="pt-8 border-t border-outline-variant text-xs text-on-surface-variant text-center">
           {t('support.footer')}
         </div>
       </div>
