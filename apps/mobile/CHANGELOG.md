@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.2](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.1...v1.20.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **privacy:** minimize mobile widget snapshot text and exclude backups (closes [#2303](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2303)) ([#2304](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2304)) ([af99f6b](https://github.com/Shir0o/cisa-campus-work-tracker/commit/af99f6bd8f3d9ebe080166df4a91e83654438275))
+
 ## [1.20.1](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.0...v1.20.1) (2026-12-20)
 
 
