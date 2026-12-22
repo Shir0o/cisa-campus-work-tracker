@@ -1102,7 +1102,7 @@ describe("POST /api/webhook/github — payload edge cases", () => {
 });
 
 describe("POST /api/smart-import/parse — prompt composition", () => {
-  it("includes contact emails and phones in the parse prompt and skips unnamed contacts", async () => {
+  it("omits contact emails and phones from the parse prompt and skips unnamed contacts", async () => {
     seedDoc("contacts", "c-x", { name: "Wren Hall", email: "wren@example.com", phone: "555-0101" });
     seedDoc("contacts", "c-y", { email: "no@name.example" });
     mockGenerateContent.mockResolvedValue({ text: JSON.stringify({ contacts: [], interactions: [], discussions: [] }) });
@@ -1110,9 +1110,34 @@ describe("POST /api/smart-import/parse — prompt composition", () => {
     const res = await request(app).post("/api/smart-import/parse").send({ text: "Met Wren" });
     expect(res.status).toBe(200);
     const contents = mockGenerateContent.mock.calls[0][0].contents as string;
-    expect(contents).toContain("wren@example.com");
-    expect(contents).toContain("555-0101");
+    expect(contents).toContain("Wren Hall");
+    expect(contents).toContain("c-x");
+    expect(contents).not.toContain("wren@example.com");
+    expect(contents).not.toContain("555-0101");
     expect(contents).not.toContain("no@name.example");
+  });
+
+  it("matches parsed contacts to existing contacts by email and phone locally", async () => {
+    seedDoc("contacts", "c-email", { name: "Wren Hall", email: "wren@example.com", phone: "555-0101" });
+    seedDoc("contacts", "c-phone", { name: "Theo Park", phone: "(555) 0202" });
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({
+        contacts: [
+          { tempId: "c1", name: "Wren", email: "WREN@example.com", matchedContactId: null, matchedContactName: null },
+          { tempId: "c2", name: "Theo", phone: "555-0202", matchedContactId: null, matchedContactName: null },
+          { tempId: "c3", name: "New Person", email: "new@example.com" },
+        ],
+      }),
+    });
+
+    const res = await request(app).post("/api/smart-import/parse").send({ text: "Met Wren, Theo, and New Person" });
+    expect(res.status).toBe(200);
+    const contacts = res.body.data.contacts;
+    expect(contacts[0].matchedContactId).toBe("c-email");
+    expect(contacts[0].matchedContactName).toBe("Wren Hall");
+    expect(contacts[1].matchedContactId).toBe("c-phone");
+    expect(contacts[1].matchedContactName).toBe("Theo Park");
+    expect(contacts[2].matchedContactId).toBeUndefined();
   });
 });
 
