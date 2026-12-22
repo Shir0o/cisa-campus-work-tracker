@@ -69,9 +69,10 @@ describe("Support Component", () => {
     const navBar = backButton.parentElement;
 
     expect(navBar).toHaveClass("flex-wrap", "gap-3");
-    expect(backButton).toHaveClass("min-h-[44px]", "inline-flex", "items-center");
-    expect(helpLink).toHaveClass("min-h-[44px]", "inline-flex", "items-center");
-    expect(privacyLink).toHaveClass("min-h-[44px]", "inline-flex", "items-center");
+    expect(backButton).toHaveAttribute("type", "button");
+    expect(backButton).toHaveClass("min-h-[44px]", "inline-flex", "items-center", "focus-visible:ring-2");
+    expect(helpLink).toHaveClass("min-h-[44px]", "inline-flex", "items-center", "focus-visible:ring-2");
+    expect(privacyLink).toHaveClass("min-h-[44px]", "inline-flex", "items-center", "focus-visible:ring-2");
   });
 
   it("navigates back to home when Back to Application button is clicked", () => {

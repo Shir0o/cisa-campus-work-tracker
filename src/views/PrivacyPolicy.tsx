@@ -3,6 +3,10 @@ import { Shield, ArrowLeft, LifeBuoy } from "lucide-react";
 import { useNavigate, Link } from "react-router-dom";
 import { useLanguage } from "../components/LanguageProvider";
 
+const SUPPORT_EMAIL = "yilongwang05@gmail.com";
+const MAILTO_LINK_CLASS =
+  "rounded-sm text-accent underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
 export default function PrivacyPolicy() {
   const navigate = useNavigate();
   const { t } = useLanguage();
@@ -10,17 +14,18 @@ export default function PrivacyPolicy() {
   return (
     <main className="min-h-screen bg-background text-on-surface py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-3xl mx-auto space-y-8">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <button
+            type="button"
             onClick={() => navigate("/")}
-            className="inline-flex items-center text-sm text-accent hover:opacity-80 transition-opacity gap-2 underline underline-offset-2"
+            className="inline-flex min-h-[44px] items-center rounded-md px-1 text-sm text-accent hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-opacity gap-2 underline underline-offset-2 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             {t('privacy.back_to_app')}
           </button>
           <Link
             to="/support"
-            className="inline-flex items-center text-sm text-on-surface-variant hover:text-accent transition-colors gap-1.5 underline underline-offset-2"
+            className="inline-flex min-h-[44px] items-center rounded-md px-1 text-sm text-on-surface-variant hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors gap-1.5 underline underline-offset-2"
           >
             <LifeBuoy className="w-4 h-4" />
             {t('privacy.help_support')}
@@ -82,7 +87,7 @@ export default function PrivacyPolicy() {
           <section className="space-y-2">
             <h2 className="text-lg font-semibold text-on-surface">{t('privacy.account_title')}</h2>
             <p>
-              {t('privacy.account_body')} <a href="mailto:yilongwang05@gmail.com" className="text-accent underline underline-offset-2 hover:opacity-80">yilongwang05@gmail.com</a>.
+              {t('privacy.account_body')} <a href={`mailto:${SUPPORT_EMAIL}`} className={MAILTO_LINK_CLASS}>{SUPPORT_EMAIL}</a>.
             </p>
           </section>
 
@@ -96,12 +101,12 @@ export default function PrivacyPolicy() {
           <section className="space-y-2">
             <h2 className="text-lg font-semibold text-on-surface">{t('privacy.contact_title')}</h2>
             <p>
-              {t('privacy.contact_body')} <a href="mailto:yilongwang05@gmail.com" className="text-accent underline underline-offset-2 hover:opacity-80">yilongwang05@gmail.com</a>.
+              {t('privacy.contact_body')} <a href={`mailto:${SUPPORT_EMAIL}`} className={MAILTO_LINK_CLASS}>{SUPPORT_EMAIL}</a>.
             </p>
           </section>
         </div>
 
-        <div className="pt-8 border-t border-outline-variant text-xs text-on-surface-variant/70 text-center">
+        <div className="pt-8 border-t border-outline-variant text-xs text-on-surface-variant text-center">
           {t('privacy.footer')}
         </div>
       </div>
