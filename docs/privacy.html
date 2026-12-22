@@ -166,6 +166,13 @@
       <li><strong>Push Tokens:</strong> Device push tokens (via Expo Push / Web Push) for delivering reminders, task assignments, and announcement alerts.</li>
     </ul>
 
+    <h3>F. On-Device Widget Data</h3>
+    <ul>
+      <li><strong>Widget Snapshots:</strong> Counts, opaque IDs, due dates, and localized labels are cached on your phone (Android SharedPreferences or the iOS App Group) so the Home and Lock Screen widgets can draw without the app open.</li>
+      <li><strong>Optional Free Text:</strong> To-do titles and prayer text are included in that cache only when you turn on "Show to-do and prayer text" in mobile Settings (off by default), and are truncated to 40 characters.</li>
+      <li><strong>Backups:</strong> The widget cache is excluded from Android cloud backup/device transfer and iOS device backups.</li>
+    </ul>
+
     <h2>3. How We Use Collected Data</h2>
     <p>Data collected within the application is processed solely for:</p>
     <ul>
@@ -200,6 +207,9 @@
     </p>
     <p>
       Data is retained as long as necessary to support active campus ministry operations or until an authorized account deletion request is made.
+    </p>
+    <p>
+      On-device widget caches are excluded from cloud backup and device transfer (see Section 2.F); they hold no free-text prayer or to-do content unless you opt in on the phone.
     </p>
 
     <h2>7. Account Provisioning, Deletion & Your Rights</h2>

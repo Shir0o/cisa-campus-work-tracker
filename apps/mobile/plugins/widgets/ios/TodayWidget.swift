@@ -91,9 +91,10 @@ struct TodayWidgetView: View {
           HStack(spacing: 8) {
             Link(destination: todoURL(todo)) {
               VStack(alignment: .leading, spacing: 1) {
-                // Redacted when the phone is locked (StandBy, a locked Home
-                // Screen): titles can hold people's names.
-                Text(todo.title)
+                // Titles are omitted unless the reader opted in (snapshot
+                // label stands in). Redacted when the phone is locked
+                // (StandBy, a locked Home Screen): titles can hold names.
+                Text(todo.title ?? snapshot.labels.todo)
                   .font(.system(size: 13, weight: .semibold))
                   .lineLimit(1)
                   .privacySensitive()

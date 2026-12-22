@@ -43,7 +43,8 @@ class PrayerWidgetProvider : DayWidgetProvider() {
       when {
         missing -> context.getString(R.string.prayer_widget_no_snapshot)
         !signedIn -> labels?.optString("signedOut") ?: ""
-        prayer != null -> prayer.optString("text")
+        prayer != null -> prayer.optString("text").takeIf { it.isNotEmpty() }
+          ?: labels?.optString("prayerHidden")?.takeIf { it.isNotEmpty() } ?: ""
         else -> labels?.optString("noPrayer") ?: ""
       },
     )

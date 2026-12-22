@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto Backup (API 30 and below): the widget snapshot is a
+     device-local cache and stays off backups (plugins/widgets/README.md). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="widget_snapshot.xml" />
+</full-backup-content>

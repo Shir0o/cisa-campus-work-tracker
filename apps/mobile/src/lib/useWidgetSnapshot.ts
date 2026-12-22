@@ -19,6 +19,7 @@ import { subscribeDayGoal } from './data/goal';
 import { subscribePersonalPrayers } from './data/personalPrayers';
 import { getWidgetFeed, subscribeWidgetFeed } from './widgetFeed';
 import { buildWidgetSnapshot, emptySnapshot } from './widgetSnapshot';
+import { useWidgetPrefs } from './widgetPrefs';
 
 export const WIDGET_WRITE_DEBOUNCE_MS = 1500;
 
@@ -28,6 +29,9 @@ export function useWidgetSnapshot(): void {
   const { user, uid, role, isApproved, isImpersonating, loading } = useAuth();
   const { t } = useLanguage();
   const signedInUid = !loading && user && role && isApproved && !isImpersonating ? uid : null;
+  // Off unless the reader opted in on this phone (widgetPrefs.ts).
+  const { prefs: widgetPrefs } = useWidgetPrefs(signedInUid);
+  const showText = widgetPrefs.showText;
   // Once the session has resolved, anything short of that shows no one's data.
   const cleared = !loading && !signedInUid;
   const isFullTimer = role === 'admin';
@@ -67,6 +71,7 @@ export function useWidgetSnapshot(): void {
         dayGoal,
         personalPrayers,
         previousPrayer: lastPrayer.current,
+        showText,
       });
       lastPrayer.current = snapshot.prayer
         ? { day: snapshot.day, id: snapshot.prayer.id }
@@ -106,7 +111,7 @@ export function useWidgetSnapshot(): void {
       unsubscribes.forEach((unsubscribe) => unsubscribe());
       appState.remove();
     };
-  }, [signedInUid, isFullTimer, t]);
+  }, [signedInUid, isFullTimer, t, showText]);
 
   useEffect(() => {
     if (!cleared) return;

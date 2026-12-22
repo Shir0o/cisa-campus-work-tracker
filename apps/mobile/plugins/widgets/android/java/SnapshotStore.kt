@@ -17,7 +17,7 @@ import org.json.JSONObject
 object SnapshotStore {
   private const val PREFS_NAME = "widget_snapshot"
   private const val KEY = "widgetSnapshot"
-  private const val VERSION = 1
+  private const val VERSION = 2
 
   /** Counts built longer than this ago are dimmed until the app writes again. */
   const val STALE_AFTER_MS = 6L * 60 * 60 * 1000

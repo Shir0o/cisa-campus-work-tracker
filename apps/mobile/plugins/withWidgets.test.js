@@ -299,6 +299,8 @@ describe('widgets plugin', () => {
       expect(swift).toContain(`"${APP_GROUP}"`);
       expect(swift).toContain('"widgetSnapshot"');
     }
+    // The App Group is a widget cache, kept out of device backups.
+    expect(bridgeSwift).toContain('isExcludedFromBackup');
     const bridgeKotlin = read(
       MOBILE_ROOT,
       'modules/widget-bridge/android/src/main/java/expo/modules/widgetbridge/WidgetBridgeModule.kt',
@@ -615,8 +617,9 @@ describe('widgets plugin', () => {
     // Each entry draws its own day's Today, from the snapshot's todayWeek.
     expect(today).toContain('snapshot.today(on: entry.date)');
     expect(today).not.toContain('snapshot.today.todos');
-    // To-do titles can hold names: redacted on a locked phone (StandBy).
-    expect(today).toMatch(/Text\(todo\.title\)[^}]*\.privacySensitive\(\)/);
+    // To-do titles can hold names: redacted on a locked phone (StandBy), and
+    // omitted when the reader has not opted in (the snapshot label stands in).
+    expect(today).toMatch(/Text\(todo\.title \?\? snapshot\.labels\.todo\)[^}]*\.privacySensitive\(\)/);
     // A bare due day is read in the phone's own time zone, never as midnight UTC.
     expect(today).not.toContain('ISO8601DateFormatter()');
     expect(today).toContain('parser.timeZone = TimeZone.current');
@@ -634,8 +637,11 @@ describe('widgets plugin', () => {
     expect(prayer).toContain('.widgetURL(WidgetLinks.url("prayer-log"))');
     expect(prayer).toContain('snapshot.labels.noPrayer');
     expect(prayer).not.toMatch(/accessory/);
-    // Prayer text is personal: redacted on a locked phone (StandBy).
-    expect(prayer).toMatch(/Text\(prayer\.text\)[^}]*\.privacySensitive\(\)/);
+    // Prayer text is personal: redacted on a locked phone (StandBy), and
+    // omitted unless the reader opted in (the snapshot label stands in).
+    expect(prayer).toMatch(
+      /Text\(prayer\.text \?\? snapshot\.labels\.prayerHidden\)[^}]*\.privacySensitive\(\)/,
+    );
 
     // Both have an entry at the next local midnight, so the day rolls over.
     const shared = read(extensionDir, 'WidgetShared.swift');
@@ -664,6 +670,8 @@ describe('widgets plugin', () => {
     // No snapshot (or a version mismatch): fall back to the widget's own strings.
     expect(today).toContain('context.getString(R.string.today_widget_label)');
     expect(today).toContain('context.getString(R.string.today_widget_no_snapshot)');
+    // A row whose title is omitted shows the snapshot's localized fallback.
+    expect(today).toContain('labels?.optString("todo")');
     const todayLayout = read(dir, 'app/src/main/res/layout/today_widget.xml');
     for (const n of [1, 2, 3]) {
       expect(todayLayout).toContain(`android:id="@+id/today_widget_row_${n}_done"`);
@@ -676,6 +684,8 @@ describe('widgets plugin', () => {
     expect(prayer).toContain('R.layout.prayer_widget');
     expect(prayer).toContain('context.getString(R.string.prayer_widget_label)');
     expect(prayer).toContain('context.getString(R.string.prayer_widget_no_snapshot)');
+    // Prayer text omitted when the reader has not opted in: label stands in.
+    expect(prayer).toContain('labels?.optString("prayerHidden")');
 
     // Both redraw at local midnight (and on a clock or time zone change), and
     // Today draws that day's entry from todayWeek.
@@ -717,6 +727,8 @@ describe('widgets plugin', () => {
       'drawable/today_widget_done.xml',
       'values/today_widget_strings.xml',
       'values/prayer_widget_strings.xml',
+      'xml/widget_backup_rules.xml',
+      'xml/widget_data_extraction_rules.xml',
     ]) {
       const contents = read(dir, `app/src/main/res/${file}`);
       expect({ file, leftover: TOKEN.exec(contents)?.[0] ?? null }).toEqual({ file, leftover: null });
@@ -876,6 +888,23 @@ describe('widgets plugin', () => {
     const permissions = manifest.manifest['uses-permission'];
     expect(permissions).toHaveLength(1);
     expect(permissions[0].$['android:name']).toBe('android.permission.RECEIVE_BOOT_COMPLETED');
+    // Widget preferences stay out of Android backup and device transfer.
+    expect(application.$['android:fullBackupContent']).toBe('@xml/widget_backup_rules');
+    expect(application.$['android:dataExtractionRules']).toBe(
+      '@xml/widget_data_extraction_rules',
+    );
+    const backupRules = read(
+      WIDGETS_DIR,
+      'android/res/xml/widget_backup_rules.xml',
+    );
+    expect(backupRules).toContain('domain="sharedpref" path="widget_snapshot.xml"');
+    const extractionRules = read(
+      WIDGETS_DIR,
+      'android/res/xml/widget_data_extraction_rules.xml',
+    );
+    expect(extractionRules).toContain('<cloud-backup>');
+    expect(extractionRules).toContain('<device-transfer>');
+    expect(extractionRules.match(/path="widget_snapshot\.xml"/g)).toHaveLength(2);
   });
 
   it('lets the day-based Android widgets hear clock, time zone and reboot changes', () => {

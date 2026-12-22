@@ -7,6 +7,10 @@
 // @cisa/core derivation the app's own screens use for it, so a widget can
 // never disagree with the app.
 //
+// Free text is minimized by default: to-do titles and prayer text stay out of
+// the stored snapshot unless the reader opts in (Settings), and even then only
+// a short prefix is written.
+//
 // Pure: plain data and a clock in, the snapshot out.
 import {
   aroundTeamToWorkThrough,
@@ -30,9 +34,12 @@ import type { TranslateFunction } from './LanguageProvider';
 import { interactionMs, toAskPeopleOf } from './toAskView';
 
 /** Bump when a field changes meaning or shape; native readers check it. */
-export const WIDGET_SNAPSHOT_VERSION = 1;
+export const WIDGET_SNAPSHOT_VERSION = 2;
 /** The "Today" widget's to-do rows. */
 export const WIDGET_TODO_LIMIT = 3;
+/** The longest title or prayer text the snapshot may carry when the reader
+ *  opts in to widget text; the rest stays in the app. */
+export const WIDGET_TEXT_MAX = 40;
 
 const DAY_MS = 86_400_000;
 
@@ -46,6 +53,10 @@ export interface WidgetLabels {
   noTodos: string;
   prayer: string;
   noPrayer: string;
+  /** Stands in for a to-do's title when widget text is off. */
+  todo: string;
+  /** Stands in for today's prayer text when widget text is off. */
+  prayerHidden: string;
   signedOut: string;
   /** Shown by the Full-timers-only widgets to everyone else. */
   forFullTimers: string;
@@ -55,7 +66,8 @@ export interface WidgetLabels {
 
 export interface WidgetTodo {
   id: string;
-  title: string;
+  /** Only when the reader opted in to widget text; already truncated. */
+  title?: string;
   /** The local calendar day the to-do is due (`YYYY-MM-DD`), or null. A bare
    *  day, so a widget never shifts it through UTC. */
   due: string | null;
@@ -92,14 +104,15 @@ export interface WidgetSnapshot {
    * while the app is closed. Empty when signed out.
    */
   todayWeek: ({ date: string } & WidgetToday)[];
-  /** One of the reader's own open prayers, the same one all day. */
-  prayer: { id: string; text: string } | null;
+  /** One of the reader's own open prayers, the same one all day. `text` is
+   *  present only when the reader opted in to widget text. */
+  prayer: { id: string; text?: string } | null;
   /**
    * The prayer for today and each of the next six local days (`YYYY-MM-DD`), so
    * a widget can roll over at midnight while the app is closed. Empty with no
-   * open prayer.
+   * open prayer. `text` is present only when the reader opted in.
    */
-  prayerWeek: { date: string; id: string; text: string }[];
+  prayerWeek: { date: string; id: string; text?: string }[];
 }
 
 export interface WidgetSnapshotInput {
@@ -123,6 +136,8 @@ export interface WidgetSnapshotInput {
   personalPrayers: PersonalPrayer[];
   /** The prayer this day showed before, kept while it is still open. */
   previousPrayer?: { day: string; id: string } | null;
+  /** Carry truncated titles and prayer text in the snapshot. Off by default. */
+  showText?: boolean;
 }
 
 function labelsFor(t: TranslateFunction): WidgetLabels {
@@ -136,6 +151,8 @@ function labelsFor(t: TranslateFunction): WidgetLabels {
     noTodos: t('mobile.widgets.no_todos'),
     prayer: t('mobile.widgets.prayer'),
     noPrayer: t('mobile.widgets.no_prayer'),
+    todo: t('mobile.widgets.todo'),
+    prayerHidden: t('mobile.widgets.prayer_hidden'),
     signedOut: t('mobile.widgets.signed_out'),
     forFullTimers: t('mobile.widgets.for_full_timers'),
     markDone: t('mobile.widgets.mark_done'),
@@ -177,6 +194,8 @@ const localDayNumber = (now: number) => {
 
 export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot {
   const { now, uid, isFullTimer, contacts, interactions, events } = input;
+  const showText = input.showText === true;
+  const truncate = (value: string) => value.slice(0, WIDGET_TEXT_MAX);
 
   // Not reached yet: the My Day card's rule, narrowed to the reader's ties.
   const reach = reachByContact({
@@ -224,7 +243,9 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
           : null,
       todos: [...todos.today, ...todos.laterThisWeek].slice(0, WIDGET_TODO_LIMIT).map((task) => {
         const due = toLocalDate(task.dueDate);
-        return { id: task.id, title: task.title, due: due ? localDateKey(due) : null };
+        const todo: WidgetTodo = { id: task.id, due: due ? localDateKey(due) : null };
+        if (showText) todo.title = truncate(task.title);
+        return todo;
       }),
     };
   };
@@ -255,7 +276,11 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
   const prayerWeek = open.length
     ? week.map((day) => {
         const p = pickFor(day.getTime())!;
-        return { date: localDateKey(day), id: p.id, text: p.title };
+        return {
+          date: localDateKey(day),
+          id: p.id,
+          ...(showText ? { text: truncate(p.title) } : {}),
+        };
       })
     : [];
 
@@ -268,7 +293,7 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
     notReached: { count: notReached },
     today: todayAt(now),
     todayWeek: week.map((day) => ({ date: localDateKey(day), ...todayAt(day.getTime()) })),
-    prayer: picked ? { id: picked.id, text: picked.title } : null,
+    prayer: picked ? { id: picked.id, ...(showText ? { text: truncate(picked.title) } : {}) } : null,
     prayerWeek,
   };
 }

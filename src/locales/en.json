@@ -364,6 +364,8 @@
     "data_diagnostics_body": "Bug reports, user-agents, viewport sizes, and optional client-side screenshot diagnostics.",
     "data_push_tokens_label": "Push Notification Tokens:",
     "data_push_tokens_body": "Expo Push / Web Push tokens for delivery of reminders and updates.",
+    "data_widgets_label": "Widget Snapshots (On-Device):",
+    "data_widgets_body": "Counts, IDs, due dates, and localized labels cached on your phone for the Home and Lock Screen widgets. To-do titles and prayer text are stored only if you opt in under mobile Settings, truncated to 40 characters. The widget cache is excluded from device backups.",
     "usage_title": "3. How Data Is Used",
     "usage_body1": "Collected data is processed strictly for enterprise authentication, access control, audit logging, and core workflow operations within your workspace. We do not sell, track, or share your data with third-party advertisers.",
     "usage_body2": "Server-side AI processing (e.g. Smart Import, for Full-timers, and Quick add, for Full-timers and Trainees, parsing notes via the Google Gemini API) operates strictly for real-time extraction and is not used to train public machine learning models.",

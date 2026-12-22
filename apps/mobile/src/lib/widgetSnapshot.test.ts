@@ -15,6 +15,7 @@ import { translate } from './i18n';
 import {
   WIDGET_SNAPSHOT_VERSION,
   WIDGET_TODO_LIMIT,
+  WIDGET_TEXT_MAX,
   buildWidgetSnapshot,
   emptySnapshot,
   type WidgetSnapshotInput,
@@ -112,6 +113,8 @@ describe('buildWidgetSnapshot', () => {
       noTodos: 'Nothing due',
       prayer: 'Prayer',
       noPrayer: 'No prayer to show yet',
+      todo: 'To-do',
+      prayerHidden: 'Open the app to read today’s prayer',
       signedOut: 'Sign in to see this',
       forFullTimers: 'For Full-timers',
       markDone: 'Mark done',
@@ -123,7 +126,7 @@ describe('buildWidgetSnapshot', () => {
     const snap = buildWidgetSnapshot(input({ onYouCount: 4 }));
 
     expect(JSON.parse(JSON.stringify(snap))).toEqual(snap);
-    expect(snap.v).toBe(1);
+    expect(snap.v).toBe(2);
     expect(snap.signedIn).toBe(true);
     expect(snap.updatedAt).toBe(iso(NOW));
     expect(snap.onYou).toEqual({ count: 4 });
@@ -215,10 +218,31 @@ describe('buildWidgetSnapshot', () => {
 
     expect(WIDGET_TODO_LIMIT).toBe(3);
     expect(today.todos).toEqual([
-      { id: 'overdue', title: 'To-do overdue', due: localKey(NOW - 2 * DAY) },
-      { id: 'today', title: 'To-do today', due: localKey(NOW) },
-      { id: 'tomorrow', title: 'To-do tomorrow', due: localKey(NOW + DAY) },
+      { id: 'overdue', due: localKey(NOW - 2 * DAY) },
+      { id: 'today', due: localKey(NOW) },
+      { id: 'tomorrow', due: localKey(NOW + DAY) },
     ]);
+  });
+
+  it('keeps free text out of the snapshot by default, and truncates it when the reader opts in', () => {
+    const tasks = [task('today', { dueDate: iso(NOW), title: 'x'.repeat(WIDGET_TEXT_MAX + 10) })];
+    const prayers = [prayer('a', { title: 'y'.repeat(WIDGET_TEXT_MAX + 10) })];
+
+    const off = buildWidgetSnapshot(input({ tasks, personalPrayers: prayers }));
+    expect(off.today.todos[0]).toEqual({ id: 'today', due: localKey(NOW) });
+    expect(off.prayer).toEqual({ id: 'a' });
+    expect(off.prayerWeek.every((entry) => !('text' in entry))).toBe(true);
+    expect(off.todayWeek.every((day) => day.todos.every((todo) => !('title' in todo)))).toBe(true);
+
+    const on = buildWidgetSnapshot(input({ tasks, personalPrayers: prayers, showText: true }));
+    expect(on.today.todos[0].title).toBe('x'.repeat(WIDGET_TEXT_MAX));
+    expect(on.todayWeek[1].todos[0].title).toBe('x'.repeat(WIDGET_TEXT_MAX));
+    expect(on.prayer).toEqual({ id: 'a', text: 'y'.repeat(WIDGET_TEXT_MAX) });
+    expect(on.prayerWeek[0]).toEqual({
+      date: localKey(NOW),
+      id: 'a',
+      text: 'y'.repeat(WIDGET_TEXT_MAX),
+    });
   });
 
   it('gives each due date as its local calendar day, so a widget never shifts it through UTC', () => {
@@ -322,8 +346,15 @@ describe('buildWidgetSnapshot', () => {
 
       expect(morning.prayer).not.toBeNull();
       expect(['a', 'b', 'c']).toContain(morning.prayer!.id);
-      expect(morning.prayer!.text).toBe(`Prayer ${morning.prayer!.id}`);
+      expect(morning.prayer).toEqual({ id: morning.prayer!.id });
       expect(evening.prayer).toEqual(morning.prayer);
+    });
+
+    it('carries the prayer text only when the reader opted in to widget text', () => {
+      const optIn = buildWidgetSnapshot(input({ personalPrayers: prayers, showText: true }));
+      const picked = prayers.find((p) => p.id === optIn.prayer!.id)!;
+      expect(optIn.prayer).toEqual({ id: picked.id, text: picked.title });
+      expect(optIn.prayerWeek.every((day) => typeof day.text === 'string')).toBe(true);
     });
 
     it('moves on to another prayer the next day, whatever order the list arrived in', () => {
@@ -385,7 +416,7 @@ describe('buildWidgetSnapshot', () => {
       expect(snap.prayerWeek[0]).toEqual({ date: '2026-12-30', ...snap.prayer });
       snap.prayerWeek.forEach((day, i) => {
         const that = buildWidgetSnapshot(input({ now: new Date(2026, 11, 30 + i, 9).getTime(), personalPrayers: prayers }));
-        expect({ id: day.id, text: day.text }).toEqual(that.prayer);
+        expect({ id: day.id }).toEqual(that.prayer);
       });
     });
 
