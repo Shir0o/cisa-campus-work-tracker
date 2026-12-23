@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.3](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.2...v1.20.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ios:** declare todo and prayerHidden on WidgetSnapshot.Labels ([#2308](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2308)) ([09b6943](https://github.com/Shir0o/cisa-campus-work-tracker/commit/09b69431fe50dda8b7ad3e5248b301b13ef1cc8d))
+
 ## [1.20.2](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.1...v1.20.2) (2026-12-22)
 
 
