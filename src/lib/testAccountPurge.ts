@@ -1,4 +1,5 @@
 import { NON_PERSON_RE } from './permissions';
+import { isReviewerAccount } from './reviewerAccount';
 
 /**
  * Checks whether an account is a non-person test/reviewer account
@@ -11,6 +12,9 @@ export function isTestAccount(target: {
   uid?: string | null;
 }): boolean {
   if (!target) return false;
+  // The store-review account is an access-gated fixture, not a test trace:
+  // never let the purge select it for deletion (or its Auth login).
+  if (isReviewerAccount(target)) return false;
   const email = (target.email || '').trim().toLowerCase();
   // `cisa` needs a separator after it, as in NON_PERSON_RE, so a real
   // address like cisacampus@… is not swept up.

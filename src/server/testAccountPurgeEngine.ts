@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { isTestAccount, selectedPurgePaths, type PurgePlan } from "../lib/testAccountPurge";
+import { isReviewerAccount, REVIEWER_ACCOUNT_UID } from "../lib/reviewerAccount";
 
 /**
  * A fingerprint of what a plan would delete. The preview hands it to the
@@ -90,7 +91,9 @@ export class TestAccountPurgeEngine {
     const accountLabels: string[] = [];
 
     const isKept = (uid: string, email?: string | null) =>
-      uid === actorId || (email || "").trim().toLowerCase() === this.ownerEmail;
+      uid === actorId ||
+      (email || "").trim().toLowerCase() === this.ownerEmail ||
+      isReviewerAccount({ uid, email });
 
     const usersSnap = await this.db.collection("users").get();
     for (const d of usersSnap.docs) {
@@ -228,17 +231,38 @@ export class TestAccountPurgeEngine {
     let deletedCount = 0;
     const failed: PurgeResult["failed"] = [];
 
+    // Defence in depth: even a stale or hand-built plan may not remove the
+    // store-review account or anything filed under its uid.
+    const withoutProtected = (paths: string[]) =>
+      paths.filter((path) => !path.split("/").includes(REVIEWER_ACCOUNT_UID));
+    const safePlan: PurgePlan = {
+      ...plan,
+      accounts: withoutProtected(plan.accounts),
+      logins: plan.logins.filter((uid) => uid !== REVIEWER_ACCOUNT_UID),
+      invitations: withoutProtected(plan.invitations),
+      personal: withoutProtected(plan.personal),
+      interactions: withoutProtected(plan.interactions),
+      notes: withoutProtected(plan.notes),
+      chats: withoutProtected(plan.chats),
+      activity: withoutProtected(plan.activity),
+      asks: withoutProtected(plan.asks),
+      feedback: withoutProtected(plan.feedback),
+      announcements: withoutProtected(plan.announcements),
+      announcementGotIt: withoutProtected(plan.announcementGotIt),
+      contacts: withoutProtected(plan.contacts),
+    };
+
     // A test account's Got it comes off a real post it never wrote, field by
     // field; rule 17 lets nothing else on an announcement change. Every test
     // uid the scan matched is either an Auth login (`logins`) or a users doc
     // (`accounts`), so those two name the same set the scan flagged the stamps
     // for, without carrying a second copy of the uids in the plan.
-    const testUids = new Set(plan.logins);
-    for (const path of plan.accounts) {
+    const testUids = new Set(safePlan.logins);
+    for (const path of safePlan.accounts) {
       const uid = path.split("/").pop();
       if (uid) testUids.add(uid);
     }
-    for (const path of plan.announcementGotIt) {
+    for (const path of safePlan.announcementGotIt) {
       try {
         await this.db.doc(path).update(
           Object.fromEntries([...testUids].map((uid) => [`gotIt.${uid}`, FieldValue.delete()])),
@@ -248,7 +272,7 @@ export class TestAccountPurgeEngine {
       }
     }
 
-    for (const path of selectedPurgePaths(plan, opts.deleteTestContacts)) {
+    for (const path of selectedPurgePaths(safePlan, opts.deleteTestContacts)) {
       try {
         await this.db.recursiveDelete(this.db.doc(path));
         deletedCount++;
@@ -257,8 +281,8 @@ export class TestAccountPurgeEngine {
       }
     }
 
-    for (let i = 0; i < plan.logins.length; i += AUTH_DELETE_BATCH) {
-      const batch = plan.logins.slice(i, i + AUTH_DELETE_BATCH);
+    for (let i = 0; i < safePlan.logins.length; i += AUTH_DELETE_BATCH) {
+      const batch = safePlan.logins.slice(i, i + AUTH_DELETE_BATCH);
       try {
         const res = await this.auth.deleteUsers(batch);
         const failedIdx = new Set(res.errors.map((e) => e.index));
