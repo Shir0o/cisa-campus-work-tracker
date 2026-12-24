@@ -8,6 +8,7 @@ import {
   type PurgeAuth,
   type PurgeDb,
 } from '../server/testAccountPurgeEngine';
+import { REVIEWER_ACCOUNT_EMAIL, REVIEWER_ACCOUNT_UID } from '../lib/reviewerAccount';
 
 const OWNER = 'owner@example.com';
 
@@ -71,6 +72,8 @@ function seed() {
   return {
     'users/me': user('cisa-admin@cisa.campus', 'cisa-admin'),
     'users/real': user('sarah@campus.edu', 'Sarah Lee'),
+    [`users/${REVIEWER_ACCOUNT_UID}`]: user(REVIEWER_ACCOUNT_EMAIL, 'App Store Reviewer'),
+    [`userPreferences/${REVIEWER_ACCOUNT_UID}`]: { theme: 'light' },
     'users/rev': user('reviewer@gmail.com', 'App Store Reviewer'),
     'users/rev/personalPrayers/p1': { text: 'x' },
     'users/rev/pushDevices/d1': { token: 't' },
@@ -114,6 +117,7 @@ function seed() {
 const authUsers = [
   { uid: 'me', email: 'cisa-admin@cisa.campus' },
   { uid: 'real', email: 'sarah@campus.edu' },
+  { uid: REVIEWER_ACCOUNT_UID, email: REVIEWER_ACCOUNT_EMAIL, displayName: 'App Store Reviewer' },
   { uid: 'rev', email: 'reviewer@gmail.com' },
   { uid: 'authOnly', email: 'cisa-ghost@gmail.com' },
   { uid: 'owner', email: OWNER, displayName: 'cisa-owner' },
@@ -142,6 +146,27 @@ describe('TestAccountPurgeEngine', () => {
     expect(plan.announcementGotIt).toEqual(['announcements/an-real']);
     expect(plan.keptSelf).toEqual(['cisa-admin@cisa.campus']);
     expect(plan.accountLabels).toEqual(['reviewer@gmail.com']);
+    // The store-review fixture is protected, even though it matches reviewer*.
+    expect(plan.accounts).not.toContain(`users/${REVIEWER_ACCOUNT_UID}`);
+    expect(plan.logins).not.toContain(REVIEWER_ACCOUNT_UID);
+    expect(plan.personal).not.toContain(`userPreferences/${REVIEWER_ACCOUNT_UID}`);
+  });
+
+  it('never deletes the protected store-review account, even from an injected plan', async () => {
+    const { db, docs } = createFakeDb(seed());
+    const { auth, live } = createFakeAuth(authUsers);
+    const engine = new TestAccountPurgeEngine({ db, auth, ownerEmail: OWNER });
+    const plan = await engine.scan('me');
+    plan.accounts.push(`users/${REVIEWER_ACCOUNT_UID}`);
+    plan.logins.push(REVIEWER_ACCOUNT_UID);
+    plan.personal.push(`userPreferences/${REVIEWER_ACCOUNT_UID}`);
+
+    const res = await engine.purge(plan, { deleteTestContacts: false });
+
+    expect(res.failed).toEqual([]);
+    expect(docs.has(`users/${REVIEWER_ACCOUNT_UID}`)).toBe(true);
+    expect(docs.has(`userPreferences/${REVIEWER_ACCOUNT_UID}`)).toBe(true);
+    expect(live.has(REVIEWER_ACCOUNT_UID)).toBe(true);
   });
 
   it('fingerprints what a plan deletes, so a changed scan can be told apart (Nov 2026)', async () => {
@@ -205,7 +230,7 @@ describe('TestAccountPurgeEngine', () => {
     ]) {
       expect(docs.has(kept), kept).toBe(true);
     }
-    expect([...live.keys()].sort()).toEqual(['me', 'owner', 'real']);
+    expect([...live.keys()].sort()).toEqual(['me', 'owner', 'real', REVIEWER_ACCOUNT_UID].sort());
     // 16 docs (contacts not chosen) + 2 logins. The stripped Got it is an
     // update, not a document removed, so it is not counted here.
     expect(res.deletedCount).toBe(18);

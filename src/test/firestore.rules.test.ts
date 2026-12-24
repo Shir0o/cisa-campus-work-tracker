@@ -28,6 +28,7 @@ import * as fs from 'fs';
 import { nullEmailContact, noOwnerContact } from './fixtures/contacts';
 import { buildContactActivityPatch } from '../lib/contactActivity';
 import { visibleToOf } from '../lib/contactTies';
+import { REVIEWER_ACCOUNT_EMAIL, REVIEWER_ACCOUNT_UID } from '../lib/reviewerAccount';
 
 let testEnv: RulesTestEnvironment;
 const PROJECT_ID = 'campus-hub-security-test';
@@ -5584,6 +5585,46 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(deleteDoc(ref('trainee1')));
       await assertFails(deleteDoc(ref('pendingft')));
       await assertSucceeds(deleteDoc(ref('ft2')));
+    });
+  });
+
+  describe('Protected store-review account', () => {
+    const seedReviewer = async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await setDoc(doc(db, 'users', 'admin1'), {
+          email: 'admin@example.com',
+          displayName: 'Admin One',
+          photoURL: null,
+          role: 'admin',
+          approved: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+        await setDoc(doc(db, 'users', REVIEWER_ACCOUNT_UID), {
+          email: REVIEWER_ACCOUNT_EMAIL,
+          displayName: 'App Store Reviewer',
+          photoURL: '',
+          role: 'admin',
+          approved: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+      });
+    };
+
+    it('cannot be unapproved, demoted, have its email changed, or be deleted', async () => {
+      await seedReviewer();
+      const db = getFirestore({ uid: 'admin1', email: 'admin@example.com' });
+      const reviewer = doc(db, 'users', REVIEWER_ACCOUNT_UID);
+
+      await assertFails(updateDoc(reviewer, { approved: false }));
+      await assertFails(updateDoc(reviewer, { role: 'manager' }));
+      await assertFails(updateDoc(reviewer, { email: 'other@example.com' }));
+      await assertFails(deleteDoc(reviewer));
+
+      // Other edits that preserve its approved admin identity remain allowed.
+      await assertSucceeds(updateDoc(reviewer, { displayName: 'App Store Reviewer', updatedAt: serverTimestamp() }));
     });
   });
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isTestAccount, selectedPurgePaths, purgeTotal, type PurgePlan } from '../lib/testAccountPurge';
+import { REVIEWER_ACCOUNT_EMAIL, REVIEWER_ACCOUNT_UID } from '../lib/reviewerAccount';
 
 const emptyPlan = (): PurgePlan => ({
   accounts: [],
@@ -26,6 +27,21 @@ describe('testAccountPurge', () => {
       expect(isTestAccount({ email: 'reviewer-appstore@campus.edu' })).toBe(true);
       expect(isTestAccount({ displayName: 'App Store Reviewer' })).toBe(true);
       expect(isTestAccount({ displayName: 'reviewer' })).toBe(true);
+    });
+
+    it('never treats the protected store-review account as a purge target', () => {
+      expect(
+        isTestAccount({
+          email: REVIEWER_ACCOUNT_EMAIL,
+          displayName: 'App Store Reviewer',
+        }),
+      ).toBe(false);
+      expect(
+        isTestAccount({
+          uid: REVIEWER_ACCOUNT_UID,
+          email: REVIEWER_ACCOUNT_EMAIL,
+        }),
+      ).toBe(false);
     });
 
     it('identifies cisa service/test accounts by email or name', () => {

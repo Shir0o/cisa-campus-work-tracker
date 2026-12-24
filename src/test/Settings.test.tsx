@@ -4,6 +4,7 @@ import { onSnapshot, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import Settings from '../views/Settings';
 import { useAuth } from '../components/AuthProvider';
 import { dayKey, pairingId, type PartnerPairing } from '../lib/partners';
+import { REVIEWER_ACCOUNT_EMAIL, REVIEWER_ACCOUNT_UID } from '../lib/reviewerAccount';
 import { handleFirestoreError } from '../lib/firebase';
 import React from 'react';
 
@@ -1093,6 +1094,33 @@ describe('Settings', () => {
           expect.objectContaining({ approved: false, updatedAt: 'mock-timestamp' })
         );
       });
+    });
+
+    it('does not offer edit or remove access for the protected store-review account', async () => {
+      setupManagerAuth();
+      const protectedUser = {
+        id: REVIEWER_ACCOUNT_UID,
+        data: () => ({
+          uid: REVIEWER_ACCOUNT_UID,
+          email: REVIEWER_ACCOUNT_EMAIL,
+          displayName: 'App Store Reviewer',
+          approved: true,
+          role: 'admin',
+          photoURL: null,
+        }),
+      };
+      vi.mocked(onSnapshot).mockImplementation((ref: any, callback: any) => {
+        if (ref?.path === 'users') callback({ docs: [...mockUsers, protectedUser] });
+        else if (ref?.path === 'invitations') callback({ docs: mockInvitations });
+        else callback({ docs: [] });
+        return vi.fn();
+      });
+
+      render(<Settings />);
+
+      expect(await screen.findByText('App Store Reviewer')).toBeInTheDocument();
+      // Alice (admin, not you) is the only member offered a Member options menu.
+      expect(screen.getAllByRole('button', { name: /Member options/i })).toHaveLength(1);
     });
 
     it('closes member options menu when clicking outside', async () => {

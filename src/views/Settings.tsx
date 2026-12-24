@@ -86,6 +86,7 @@ import {
   type Weekday,
 } from '../lib/weeklyReminders';
 import { effectiveRole, isRealPerson } from '../lib/permissions';
+import { isReviewerAccount } from '../lib/reviewerAccount';
 import {
   addStage,
   applyStageReorder,
@@ -3223,6 +3224,7 @@ export default function Settings() {
   };
 
   const toggleApproval = async (uid: string, currentStatus: boolean) => {
+    if (isReviewerAccount({ uid })) return;
     setUpdatingId(uid);
     const userPath = `users/${uid}`;
     try {
@@ -3236,6 +3238,7 @@ export default function Settings() {
 
 
   const updateMember = async (uid: string, updates: { displayName: string; role: AppRole }) => {
+    if (isReviewerAccount({ uid })) return;
     setUpdatingId(uid);
     const userPath = `users/${uid}`;
     try {
@@ -3392,8 +3395,8 @@ export default function Settings() {
                 key={u.uid}
                 user={u}
                 isYou={isYou}
-                canEdit={isAdmin && !isYou}
-                canRemove={isManager && !isYou}
+                canEdit={isAdmin && !isYou && !isReviewerAccount(u)}
+                canRemove={isManager && !isYou && !isReviewerAccount(u)}
                 onEdit={() => setEditTarget(u)}
                 onRemove={() => setRemoveTarget(u)}
               />
