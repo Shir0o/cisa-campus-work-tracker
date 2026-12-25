@@ -183,7 +183,7 @@ function EmailPasswordForm() {
               passwordRef.current?.focus();
             }}
             aria-label={showPassword ? t("auth.hide_password") : t("auth.show_password")}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-[8px] text-on-surface-variant hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
+            className="absolute inset-y-0 right-0 w-11 h-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[8px] text-on-surface-variant hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
           >
             {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
           </button>
@@ -197,14 +197,14 @@ function EmailPasswordForm() {
       <button
         type="submit"
         disabled={busy}
-        className="w-full h-11 min-h-[44px] bg-surface text-on-surface border border-outline rounded-[14px] font-semibold hover:bg-surface-container-high active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface transition-all disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
+        className="w-full h-11 min-h-[44px] bg-background text-on-surface border border-outline rounded-[14px] font-semibold hover:bg-surface-container-high active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface transition-all disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
       >
         {busy ? t("auth.signing_in") : t("auth.sign_in_email")}
       </button>
       <div className="pt-2 text-center flex flex-wrap items-center justify-center gap-x-1 text-xs text-on-surface-variant">
         <Link
           to="/privacy"
-          className="inline-flex items-center min-h-[44px] sm:min-h-[32px] px-2 rounded-md underline underline-offset-2 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+          className="inline-flex items-center min-h-[44px] px-2 rounded-md underline underline-offset-2 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
         >
           {t("auth.privacy_policy")}
         </Link>
@@ -213,7 +213,7 @@ function EmailPasswordForm() {
         </span>
         <Link
           to="/support"
-          className="inline-flex items-center min-h-[44px] sm:min-h-[32px] px-2 rounded-md underline underline-offset-2 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+          className="inline-flex items-center min-h-[44px] px-2 rounded-md underline underline-offset-2 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
         >
           {t("auth.support")}
         </Link>
@@ -349,7 +349,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
           <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-on-surface text-balance mb-3">
             {t("auth.welcome_title")}
           </h1>
-          <p className="text-on-surface-variant mb-8">
+          <p className="text-on-surface-variant text-balance mb-8">
             {t("auth.welcome_subtitle")}
           </p>
           <button
@@ -375,9 +375,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
           )}
 
           <div className="flex items-center gap-3 my-6">
-            <div className="flex-1 h-px bg-outline-variant" />
+            <div className="flex-1 h-px bg-outline" />
             <span className="text-xs text-on-surface-variant">{t("auth.or_divider")}</span>
-            <div className="flex-1 h-px bg-outline-variant" />
+            <div className="flex-1 h-px bg-outline" />
           </div>
 
           <EmailPasswordForm />

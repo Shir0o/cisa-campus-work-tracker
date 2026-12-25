@@ -227,9 +227,22 @@ describe('App Component', () => {
 
     expect(googleBtn.className).toMatch(/\bbg-primary\b/);
     expect(emailBtn.className).not.toMatch(/\bbg-primary\b/);
-    expect(emailBtn.className).toMatch(/\bbg-surface\b/);
+    expect(emailBtn.className).toMatch(/\bbg-background\b/);
+    expect(emailBtn.className).not.toMatch(/(?:^|\s)bg-surface(?:\s|$)/);
     expect(emailBtn.className).toMatch(/\bborder-outline\b/);
+    expect(emailBtn.className).toMatch(/hover:bg-surface-container-high/);
     expect(emailBtn.className).toMatch(/focus-visible:ring-2/);
+  });
+
+  it('renders a visible divider and balances sign-in heading copy', () => {
+    render(<App />);
+    const divider = screen.getByText('or').parentElement!;
+    expect(divider.children[0]).toHaveClass('bg-outline');
+    expect(divider.children[0]).not.toHaveClass('bg-outline-variant');
+    expect(divider.children[2]).toHaveClass('bg-outline');
+    expect(
+      screen.getByText('Please sign in with your Google account to continue.'),
+    ).toHaveClass('text-balance');
   });
 
   it('shows the MFA challenge and completes it with the entered code', async () => {
@@ -278,6 +291,10 @@ describe('App Component', () => {
     expect(support).toHaveAttribute('href', '/support');
     expect(privacy).not.toHaveAttribute('target');
     expect(support).not.toHaveAttribute('target');
+    for (const link of [privacy, support]) {
+      expect(link).toHaveClass('min-h-[44px]', 'inline-flex', 'items-center', 'px-2', 'underline');
+      expect(link.className).not.toMatch(/sm:min-h-\[32px\]/);
+    }
   });
 
   it('calls signIn on Google sign in click', () => {
@@ -352,7 +369,9 @@ describe('App Component', () => {
     render(<App />);
     const passwordInput = screen.getByPlaceholderText('Password');
     expect(passwordInput).toHaveAttribute('type', 'password');
-    expect(screen.getByRole('button', { name: 'Show password' })).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+    expect(toggle).toBeInTheDocument();
+    expect(toggle).toHaveClass('w-11', 'h-11', 'min-h-[44px]', 'min-w-[44px]', 'right-0');
   });
 
   it('toggles password visibility to plaintext and back, keeping focus on the field', () => {
