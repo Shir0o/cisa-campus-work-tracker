@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.4](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.3...v1.20.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** upgrade domutils to &gt;=4.1.0 via css-select override (alerts [#286](https://github.com/Shir0o/cisa-campus-work-tracker/issues/286)-296) ([#2312](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2312)) ([7e0a2e5](https://github.com/Shir0o/cisa-campus-work-tracker/commit/7e0a2e5ab25850d681524ed07655df5721f06153))
+
 ## [1.20.3](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.2...v1.20.3) (2026-12-23)
 
 
