@@ -1,0 +1,51 @@
+appId: com.cisa.campus
+---
+# What a Full-timer opens the app for: write down a visit with someone, then
+# find it on that person's page. The person is one of qa-db's seeded contacts
+# (scripts/seed-qa.ts).
+- launchApp:
+    clearState: true
+- assertVisible: "Sign in"
+- tapOn:
+    id: "sign-in-email"
+- inputText: ${FT_EMAIL}
+- tapOn:
+    id: "sign-in-password"
+- inputText: ${FT_PASSWORD}
+- tapOn:
+    id: "sign-in-submit"
+- runFlow:
+    when:
+      visible: "Carry on"
+    commands:
+      - tapOn: "Carry on"
+
+- extendedWaitUntil:
+    visible: "Log a moment"
+    timeout: 20000
+- tapOn: "Log a moment"
+- tapOn: "A conversation"
+- tapOn: "Start typing a name"
+- inputText: "Emerson"
+- tapOn: "Emerson Ahn"
+- evalScript: ${output.note = 'Core check visit ' + Date.now()}
+- tapOn: "What they said, what you noticed, what's next."
+- inputText: ${output.note}
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Save it"
+    direction: DOWN
+- tapOn: "Save it"
+- extendedWaitUntil:
+    visible: "It's written down."
+    timeout: 20000
+
+# Their page has the visit, so it was saved.
+- scrollUntilVisible:
+    element: "Open Emerson's page.*"
+    direction: DOWN
+- tapOn: "Open Emerson's page.*"
+- scrollUntilVisible:
+    element: ".*${output.note}.*"
+    direction: DOWN
+    timeout: 60000

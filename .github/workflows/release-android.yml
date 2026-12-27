@@ -28,8 +28,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  core-check:
+    name: Core check
+    uses: ./.github/workflows/mobile-e2e.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref_name }}
+    secrets:
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY }}
+      E2E_TEST_CREDENTIALS: ${{ secrets.E2E_TEST_CREDENTIALS }}
+
   release:
     name: Build AAB and submit to Play internal
+    # Nothing is built or submitted until the app opens on an emulator and its
+    # core flows work.
+    needs: core-check
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: mobile-release
