@@ -5,6 +5,18 @@ on:
     # Run every day at midnight (00:00 UTC)
     - cron: '0 0 * * *'
   workflow_dispatch:
+  # release-android.yml waits for this before it builds and submits.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Tag to test'
+        required: true
+        type: string
+    secrets:
+      EXPO_PUBLIC_FIREBASE_API_KEY:
+        required: true
+      E2E_TEST_CREDENTIALS:
+        required: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -24,6 +36,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
