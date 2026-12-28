@@ -32,6 +32,14 @@ dotenv.config();
 
 export async function createApp() {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+    next();
+  });
   // Cloud Run's front end is one proxy hop: trusting it makes req.ip the real
   // caller instead of Google's front end, so rate limits count per visitor.
   // Requests through the Cloudflare proxy are keyed by rateLimitKey().
