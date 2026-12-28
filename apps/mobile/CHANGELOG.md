@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.5](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.4...v1.20.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **compliance:** age gate, sign-up copy, task/notification rules, CSP, vault disclosure ([#2322](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2322)) ([897aa95](https://github.com/Shir0o/cisa-campus-work-tracker/commit/897aa955b910ff372908e407144f811cdf4b67be))
+
 ## [1.20.4](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.3...v1.20.4) (2026-12-25)
 
 
