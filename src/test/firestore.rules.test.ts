@@ -3009,6 +3009,59 @@ describeRules('Firestore Security Rules', () => {
       const db = getFirestore({ uid: 'admin1' });
       await assertFails(setDoc(doc(db, 'tasks', 'tdBad'), { ...validTask, status: 'archived' }));
     });
+
+    const seedContacts = async () => {
+      await seedRoles();
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const fs = context.firestore();
+        await setDoc(doc(fs, 'contacts', 'c-tied'), { name: 'Tied', visibleTo: ['manager1'] });
+        await setDoc(doc(fs, 'contacts', 'c-untied'), { name: 'Untied', visibleTo: [] });
+        await setDoc(doc(fs, 'tasks', 'td-tied'), { ...validTask, contactId: 'c-tied', contactName: 'Tied' });
+        await setDoc(doc(fs, 'tasks', 'td-untied'), { ...validTask, contactId: 'c-untied', contactName: 'Untied' });
+        await setDoc(doc(fs, 'tasks', 'td-general'), { ...validTask, contactId: null });
+      });
+    };
+
+    it('TD6: a Trainee reads only tasks about visible contacts or with no contact', async () => {
+      await seedContacts();
+      const db = getFirestore({ uid: 'manager1' });
+      await assertSucceeds(getDoc(doc(db, 'tasks', 'td-tied')));
+      await assertFails(getDoc(doc(db, 'tasks', 'td-untied')));
+      await assertSucceeds(getDoc(doc(db, 'tasks', 'td-general')));
+      // List queries carry the contactId constraint the rule can prove.
+      await assertSucceeds(getDocs(query(collection(db, 'tasks'), where('assigneeId', '==', 'manager1'), where('contactId', '==', null))));
+      await assertSucceeds(getDocs(query(collection(db, 'tasks'), where('assigneeId', '==', 'manager1'), where('contactId', '==', 'c-tied'))));
+      await assertFails(getDocs(query(collection(db, 'tasks'), where('assigneeId', '==', 'manager1'), where('contactId', '==', 'c-untied'))));
+      await assertFails(getDocs(query(collection(db, 'tasks'), where('assigneeId', '==', 'manager1'))));
+    });
+
+    it('TD7: a Full-timer reads every task, including about untied people', async () => {
+      await seedContacts();
+      const db = getFirestore({ uid: 'admin1' });
+      await assertSucceeds(getDoc(doc(db, 'tasks', 'td-untied')));
+      const snap = await assertSucceeds(getDocs(query(collection(db, 'tasks'), where('assigneeId', '==', 'manager1'))));
+      expect(snap.docs.map((d) => d.id).sort()).toEqual(['td-general', 'td-tied', 'td-untied']);
+    });
+
+    it('TD8: a Trainee cannot create, edit, move or delete a task about an untied person', async () => {
+      await seedContacts();
+      const db = getFirestore({ uid: 'manager1' });
+      await assertSucceeds(setDoc(doc(db, 'tasks', 'td-new-tied'), { ...validTask, contactId: 'c-tied', contactName: 'Tied' }));
+      await assertFails(setDoc(doc(db, 'tasks', 'td-new-untied'), { ...validTask, contactId: 'c-untied', contactName: 'Untied' }));
+      await assertSucceeds(updateDoc(doc(db, 'tasks', 'td-tied'), { title: 'Edited visible' }));
+      await assertFails(updateDoc(doc(db, 'tasks', 'td-untied'), { title: 'Edited hidden' }));
+      await assertFails(updateDoc(doc(db, 'tasks', 'td-tied'), { contactId: 'c-untied', contactName: 'Untied' }));
+      await assertSucceeds(deleteDoc(doc(db, 'tasks', 'td-tied')));
+      await assertFails(deleteDoc(doc(db, 'tasks', 'td-untied')));
+    });
+
+    it('TD9: interaction metadata must carry a contactId', async () => {
+      await seedRoles();
+      const db = getFirestore({ uid: 'manager1' });
+      await assertFails(setDoc(doc(db, 'tasks', 'td-bad-meta'), {
+        ...validTask, contactId: null, sourceInteractionId: 'i1', sourceInteractionTitle: 'Met',
+      }));
+    });
   });
 
   // ── Visits are an interaction type (cut-or-keep §5) ──
@@ -4414,6 +4467,29 @@ describeRules('Firestore Security Rules', () => {
         userId: 'ALL_ADMINS', title: 'New event', message: 'Dinner Friday', type: 'event', read: false,
         createdAt: serverTimestamp(),
       }));
+    });
+
+    it('N0c: a Trainee may notify an existing approved teammate', async () => {
+      await seedUsers();
+      const db = getFirestore({ uid: 'trainee1' });
+      await assertSucceeds(setDoc(doc(db, 'notifications', 'ok-trainee'), {
+        userId: 'trainee2', title: 'Hi', message: 'msg', type: 'info', read: false,
+        createdAt: serverTimestamp(),
+      }));
+    });
+
+    it('N0d: a Trainee cannot broadcast to ALL_ADMINS or address an arbitrary/unapproved UID', async () => {
+      await seedUsers();
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'users', 'pending1'), { role: 'manager', approved: false });
+      });
+      const db = getFirestore({ uid: 'trainee1' });
+      const notif = (userId: string) => ({
+        userId, title: 'Hi', message: 'msg', type: 'info', read: false, createdAt: serverTimestamp(),
+      });
+      await assertFails(setDoc(doc(db, 'notifications', 'bad-broadcast'), notif('ALL_ADMINS')));
+      await assertFails(setDoc(doc(db, 'notifications', 'bad-arbitrary'), notif('nobody-here')));
+      await assertFails(setDoc(doc(db, 'notifications', 'bad-pending'), notif('pending1')));
     });
 
     it('N1: the recipient can mark their own personal notification read', async () => {

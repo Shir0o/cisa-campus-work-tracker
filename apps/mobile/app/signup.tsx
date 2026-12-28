@@ -7,6 +7,7 @@ import {
   signUpYearValue,
   validateSignUpBasics,
   validateSignUpInterests,
+  signUpAgeDecision,
   SIGNUP_GENDERS,
   SIGNUP_INTERESTS,
   SIGNUP_SPIRITUAL_BACKGROUNDS,
@@ -37,6 +38,9 @@ export default function SignUp() {
   const [botField, setBotField] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ageInput, setAgeInput] = useState('');
+  const [ageStatus, setAgeStatus] = useState<'unconfirmed' | 'ok' | 'underage'>('unconfirmed');
+  const [ageError, setAgeError] = useState<string | null>(null);
 
   const set = <K extends keyof SignUpFormState>(k: K, v: SignUpFormState[K]) =>
     setForm((prev) => ({ ...prev, [k]: v }));
@@ -51,6 +55,19 @@ export default function SignUp() {
     setBotField('');
     setError(null);
     setSubmitted(false);
+    setAgeInput('');
+    setAgeStatus('unconfirmed');
+    setAgeError(null);
+  };
+
+  const confirmAge = () => {
+    const decision = signUpAgeDecision(ageInput);
+    if (decision === 'invalid') {
+      setAgeError('Please enter your age as a whole number.');
+      return;
+    }
+    setAgeError(null);
+    setAgeStatus(decision);
   };
 
   const handleSubmit = async () => {
@@ -99,6 +116,57 @@ export default function SignUp() {
     color: colors.onSurface,
     backgroundColor: colors.surfaceContainer,
   };
+
+  if (ageStatus !== 'ok') {
+    return (
+      <Screen style={{ backgroundColor: paper }}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, padding: spacing.xl, justifyContent: 'center' }}>
+          <AppText variant="title">First, how old are you?</AppText>
+          <AppText variant="body" color={colors.onSurfaceVariant} style={{ marginTop: spacing.sm }}>
+            We ask before you share anything else.
+          </AppText>
+          {ageStatus === 'underage' ? (
+            <View style={{ marginTop: spacing.lg, backgroundColor: colors.errorContainer, borderRadius: radius.md, padding: 12, gap: 6 }}>
+              <AppText variant="body" color={colors.onErrorContainer}>
+                We can't take this sign-up online.
+              </AppText>
+              <AppText variant="body" color={colors.onErrorContainer}>
+                We're not able to accept sign-ups from anyone under 13 online. Please have a parent or guardian contact the team directly, and we'll follow up with them.
+              </AppText>
+            </View>
+          ) : (
+            <>
+              <View style={{ marginTop: spacing.lg }}>
+                <Field label="Your age">
+                  <TextInput
+                    style={inputStyle}
+                    value={ageInput}
+                    onChangeText={(v) => {
+                      setAgeInput(v);
+                      if (ageError) setAgeError(null);
+                    }}
+                    keyboardType="number-pad"
+                    autoComplete="off"
+                  />
+                </Field>
+              </View>
+              {ageError && (
+                <AppText variant="body" color={colors.error} style={{ marginTop: spacing.xs }}>
+                  {ageError}
+                </AppText>
+              )}
+              <View style={{ marginTop: spacing.lg }}>
+                <Button title="Continue" onPress={confirmAge} />
+              </View>
+            </>
+          )}
+          <View style={{ marginTop: spacing.sm }}>
+            <Button title="Back to app" variant="ghost" onPress={() => router.replace('/')} />
+          </View>
+        </ScrollView>
+      </Screen>
+    );
+  }
 
   if (submitted) {
     return (
@@ -240,7 +308,7 @@ export default function SignUp() {
             style={[inputStyle, { minHeight: 72, maxHeight: MULTILINE_FIELD_MAX_HEIGHT, textAlignVertical: 'top' }]}
             value={form.prayerRequest}
             onChangeText={(v) => set('prayerRequest', v)}
-            placeholder="Totally optional. We hold these confidentially."
+            placeholder="Totally optional. Only approved ministry staff see this."
             placeholderTextColor={colors.onSurfaceVariant}
             multiline
           />

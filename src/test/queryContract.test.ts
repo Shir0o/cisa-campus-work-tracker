@@ -37,6 +37,7 @@ import {
   getDocs,
   query,
   setDoc,
+  where,
   Timestamp,
   updateDoc,
   type Firestore,
@@ -92,10 +93,11 @@ import type { Announcement } from '../../packages/core/src/announcements';
 import { subscribeReviewedStackIds } from '../../packages/core/src/data/inboxState';
 import { setTeamPrayer } from '../../packages/core/src/data/prayers';
 import { submitSignUp } from '../../packages/core/src/data/signup';
+import { subscribeAssignedTasks } from '../../packages/core/src/data/todos';
 import { buildQueue } from '../../packages/core/src/queue';
 import { traineeWaitingItems } from '../../packages/core/src/inbox';
 import { applyRoster } from '../../packages/core/src/walking';
-import type { Contact, AppUser } from '../../packages/core/src/types';
+import type { Contact, AppUser, Task } from '../../packages/core/src/types';
 import type { Touch } from '../../packages/core/src/myday';
 import type { ThreadMessageWithContact } from '../../packages/core/src/threads';
 import { nullEmailContact, noOwnerContact } from './fixtures/contacts';
@@ -311,6 +313,19 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
         priority: 'medium',
         dueDate: null,
         createdAt: ISO,
+      });
+      // Tasks behind My Day (#2320): one general, one about a visible contact
+      // and one about a contact this Trainee cannot see, all assigned to them.
+      await seedDoc(db, 'tasks/t-mine-general', {
+        title: 'General', status: 'pending', priority: 'medium', assigneeId: TRAINEE, contactId: null,
+      });
+      await seedDoc(db, 'tasks/t-mine-visible', {
+        title: 'Visible', status: 'pending', priority: 'medium', assigneeId: TRAINEE,
+        contactId: 'c-mine', contactName: 'c-mine',
+      });
+      await seedDoc(db, 'tasks/t-mine-hidden', {
+        title: 'Hidden', status: 'pending', priority: 'medium', assigneeId: TRAINEE,
+        contactId: 'c-theirs', contactName: 'c-theirs',
       });
     });
 
@@ -856,6 +871,34 @@ describeRules('query contracts against the rules emulator (#1474)', () => {
     // never theirs to load.
     const denied = await awaitSnapshot<TodoRow[]>((cb, onError) => subscribeOpenTodos(dbFor(PENDING), cb, onError));
     expect(denied.ok).toBe(false);
+  });
+
+  it('tasks — a Trainee My Day reads only general + visible-contact tasks (#2320)', async () => {
+    const hasBoth = (tasks: Task[]) =>
+      tasks.some((t) => t.id === 't-mine-general') && tasks.some((t) => t.id === 't-mine-visible');
+    const res = await awaitSnapshot<Task[]>(
+      (cb, onError) => subscribeAssignedTasks(dbFor(TRAINEE), TRAINEE, 'manager', cb, onError),
+      hasBoth,
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const ids = res.value.map((t) => t.id);
+      expect(ids).toContain('t-mine-general');
+      expect(ids).toContain('t-mine-visible');
+      expect(ids).not.toContain('t-mine-hidden'); // negative
+    }
+    // The unscoped pre-#2320 query is denied.
+    await assertFails(getDocs(query(collection(dbFor(TRAINEE), 'tasks'), where('assigneeId', '==', TRAINEE))));
+    // Full-timers still read the whole assigned slice.
+    const admin = await awaitSnapshot<Task[]>(
+      (cb, onError) => subscribeAssignedTasks(dbFor(ADMIN), TRAINEE, 'admin', cb, onError),
+      (tasks) => tasks.length >= 3,
+    );
+    expect(admin.ok).toBe(true);
+    if (admin.ok) {
+      const ids = admin.value.map((t) => t.id);
+      expect(ids).toEqual(expect.arrayContaining(['t-mine-general', 't-mine-visible', 't-mine-hidden']));
+    }
   });
 
   it('semester review — a Full-timer moves a student to another Full-timer', async () => {

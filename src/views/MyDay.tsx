@@ -36,6 +36,7 @@ import { cn } from "../lib/utils";
 import { useAuth } from "../components/AuthProvider";
 import { contactVisibilityConstraints } from "../lib/contactQueries";
 import { visibleToOf } from "../lib/permissions";
+import { subscribeAssignedTasks } from "../../packages/core/src/data/todos";
 import { useLayout } from "../App";
 import { Contact, PrayerRecord, Event, Stage, Interaction } from "../types";
 import { Skeleton } from "../components/ui/Skeleton";
@@ -641,9 +642,11 @@ export default function MyDay() {
   // Tasks assigned to me, my preferences, and my personal prayers — depend on uid.
   useEffect(() => {
     if (!uid) return;
-    const unsubTasks = onSnapshot(
-      query(collection(db, "tasks"), where("assigneeId", "==", uid)),
-      (snap) => setTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })) as MyTask[]),
+    const unsubTasks = subscribeAssignedTasks(
+      db,
+      uid,
+      role,
+      (list) => setTasks(list as MyTask[]),
       (e) => onLoadError(e, "tasks"),
     );
     const unsubPrefs = subscribeUserPreferences(uid, (prefs) => {

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   emptySignUpForm,
+  signUpAgeDecision,
+  SIGNUP_MIN_AGE,
   signUpYearValue,
   signUpYearToForm,
   validateSignUpBasics,
@@ -68,6 +70,28 @@ describe('SIGNUP_YEARS, SIGNUP_GENDERS, and SIGNUP_INTERESTS', () => {
     expect(SIGNUP_INTERESTS).not.toContain('Friday gathering');
     expect(SIGNUP_INTERESTS).not.toContain('Small group');
     expect(SIGNUP_INTERESTS).not.toContain('Worship team');
+  });
+});
+
+describe('signUpAgeDecision (COPPA neutral age gate)', () => {
+  it('lets a 13-year-old and older through', () => {
+    expect(SIGNUP_MIN_AGE).toBe(13);
+    expect(signUpAgeDecision('13')).toBe('ok');
+    expect(signUpAgeDecision(20)).toBe('ok');
+  });
+
+  it('blocks under-13 ages', () => {
+    expect(signUpAgeDecision('12')).toBe('underage');
+    expect(signUpAgeDecision(0)).toBe('underage');
+  });
+
+  it('rejects blank, negative, fractional and non-numeric input', () => {
+    expect(signUpAgeDecision('')).toBe('invalid');
+    expect(signUpAgeDecision('  ')).toBe('invalid');
+    expect(signUpAgeDecision('-1')).toBe('invalid');
+    expect(signUpAgeDecision('12.5')).toBe('invalid');
+    expect(signUpAgeDecision('abc')).toBe('invalid');
+    expect(signUpAgeDecision('200')).toBe('invalid');
   });
 });
 

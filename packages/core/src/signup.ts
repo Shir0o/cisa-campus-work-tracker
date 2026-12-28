@@ -60,6 +60,21 @@ export const emptySignUpForm: SignUpFormState = {
   notes: '',
 };
 
+/** Children's Online Privacy Protection Act (COPPA) neutral age gate: the
+ * public forms must know whether the visitor is 13+ before collecting any
+ * personal information. Ask for age without hinting at the threshold, then
+ * decide. */
+export const SIGNUP_MIN_AGE = 13;
+export type SignUpAgeDecision = 'ok' | 'underage' | 'invalid';
+
+export function signUpAgeDecision(age: string | number): SignUpAgeDecision {
+  const text = typeof age === 'number' ? String(age) : age.trim();
+  if (text === '') return 'invalid';
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 0 || value > 120) return 'invalid';
+  return value < SIGNUP_MIN_AGE ? 'underage' : 'ok';
+}
+
 /** The year that gets saved: "Other" resolves to the typed text, trimmed. */
 export function signUpYearValue(form: Pick<SignUpFormState, 'year' | 'yearOther'>): string {
   return form.year === 'Other' ? (form.yearOther || '').trim() : form.year;

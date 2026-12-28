@@ -20,6 +20,7 @@ import { YEARS } from '../lib/contactYear';
 import { useAuth } from '../components/AuthProvider';
 import { useLanguage } from '../components/LanguageProvider';
 import { visibleToOf } from '../lib/permissions';
+import { signUpAgeDecision } from '../../packages/core/src/signup';
 
 export { YEARS };
 
@@ -93,6 +94,9 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [emailTouched, setEmailTouched] = useState(false);
+  const [ageInput, setAgeInput] = useState('');
+  const [ageStatus, setAgeStatus] = useState<'unconfirmed' | 'ok' | 'underage'>('unconfirmed');
+  const [ageError, setAgeError] = useState<string | null>(null);
 
   const [isMobileViewport, setIsMobileViewport] = useState(
     typeof window !== 'undefined' ? window.innerWidth <= 720 : false,
@@ -130,6 +134,19 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
     setError(null);
     setEmailTouched(false);
     setIsSubmitted(false);
+    setAgeInput('');
+    setAgeStatus('unconfirmed');
+    setAgeError(null);
+  };
+
+  const confirmAge = () => {
+    const decision = signUpAgeDecision(ageInput);
+    if (decision === 'invalid') {
+      setAgeError(t('signup.age_gate_invalid'));
+      return;
+    }
+    setAgeError(null);
+    setAgeStatus(decision);
   };
 
   const validate = () => {
@@ -459,7 +476,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
           className={textareaCls}
           value={form.prayerRequest}
           onChange={(e) => set('prayerRequest', e.target.value)}
-          placeholder="Totally optional. We hold these confidentially."
+          placeholder={t('signup.prayer_placeholder')}
         />
       </div>
 
@@ -532,7 +549,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
         </button>
       </div>
       <div className="su-note mt-4 text-[13px] text-on-surface-variant/80">
-        We'll only ever use this to stay in touch with you.
+        {t('signup.contact_note')}
       </div>
     </div>
   );
@@ -584,6 +601,88 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
       </div>
     </div>
   );
+
+  // ── COPPA neutral age gate (shown before any personal-information fields) ──
+  const ageGate = (
+    <div className="signup-wrap min-h-screen bg-surface flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-md">
+        <div className="su-brand mb-6">
+          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center font-serif text-lg font-semibold text-on-primary shrink-0">
+            C
+          </div>
+          <div>
+            <div className="su-brand-name">{'CISA Campus'}</div>
+            <div className="su-brand-sub">{`Christian Fellowship · ${season.label}`}</div>
+          </div>
+        </div>
+
+        <div className="bg-surface-container rounded-2xl border border-outline-variant p-6">
+          <h1 className="font-serif text-2xl font-medium tracking-tight text-on-surface mb-1">
+            {t('signup.age_gate_title')}
+          </h1>
+          <p className="text-sm text-on-surface-variant leading-relaxed mb-4">
+            {t('signup.age_gate_intro')}
+          </p>
+
+          {ageStatus === 'underage' ? (
+            <div role="alert" className="bg-error/10 text-on-surface rounded-xl px-4 py-3 text-sm space-y-1">
+              <p className="font-medium">{t('signup.age_gate_underage_title')}</p>
+              <p>{t('signup.age_gate_underage_body')}</p>
+            </div>
+          ) : (
+            <>
+              <label
+                htmlFor="signup-age"
+                className="block text-[13px] font-medium text-on-surface-variant mb-1.5"
+              >
+                {t('signup.age_gate_label')}
+              </label>
+              <input
+                id="signup-age"
+                className={inputCls}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={ageInput}
+                onChange={(e) => {
+                  setAgeInput(e.target.value);
+                  if (ageError) setAgeError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') confirmAge();
+                }}
+              />
+              {ageError && (
+                <p role="alert" className="text-xs text-error mt-1.5">
+                  {ageError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={confirmAge}
+                className="mt-4 inline-flex items-center justify-center gap-2 w-full px-5 h-11 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
+              >
+                {t('signup.age_gate_continue')}
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={handleBack}
+            className="mt-3 w-full text-sm text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors px-3 py-2 rounded-lg cursor-pointer"
+          >
+            {t('signup.age_gate_back')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (!isSubmitted && ageStatus !== 'ok') {
+    return ageGate;
+  }
 
   // ═══════════════════ MOBILE — Native Single-Column Flow ═══════════════════
   if (isMobile) {
@@ -661,7 +760,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
               </AnimatePresence>
 
               {formBody}
-              <div className="su-note mt-3">We hold your details with care, and never share them.</div>
+              <div className="su-note mt-3">{t('signup.privacy_note')}</div>
             </div>
 
             {/* In-flow action bar — follows the privacy note, never over a field */}
@@ -776,7 +875,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
           </div>
 
           <div className="su-note mt-auto">
-            We hold your details with care, and never share them. You can ask us to remove them any time.
+            {t('signup.privacy_note_removable')}
           </div>
         </div>
 

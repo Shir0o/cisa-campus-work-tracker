@@ -10,6 +10,7 @@ import {
   queueDates,
   queueWeek,
   splitPrayers,
+  subscribeAssignedTasks,
   traineeMyPeople,
   traineeWaitingItems,
   weighedInContactIds,
@@ -106,9 +107,13 @@ export function useTraineeLandingData(uid: string | null, displayName: string | 
     const unsubThreads = subscribeTiedThreads(uid, setThreads, () => setThreads([]));
     // The focus queue's "due" and "follow-up" cards, and the "you last talked …"
     // line under them.
-    const unsubTasks = onSnapshot(
-      query(collection(db, 'tasks'), where('assigneeId', '==', uid)),
-      (snap) => setTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Task[]),
+    // Task queries for a Trainee must carry a contactId constraint the rules
+    // can prove: the general null queue plus one query per visible contact.
+    const unsubTasks = subscribeAssignedTasks(
+      db,
+      uid,
+      'manager',
+      (list) => setTasks(list as Task[]),
       (e) => onLoadError(e, 'tasks'),
     );
     // Every interaction on the people this trainee can see. The rules deny a
