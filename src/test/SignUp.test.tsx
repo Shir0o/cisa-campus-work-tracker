@@ -107,6 +107,44 @@ describe('SignUp View Constants', () => {
   });
 });
 
+function passAgeGate(age = '20') {
+  fireEvent.change(screen.getByLabelText(/your age/i), { target: { value: age } });
+  fireEvent.click(screen.getByRole('button', { name: /^continue$/i }));
+}
+
+function renderWithAge(props: React.ComponentProps<typeof SignUp> = {}) {
+  const utils = render(<SignUp {...props} />);
+  passAgeGate();
+  return utils;
+}
+
+describe('SignUp neutral age gate (COPPA)', () => {
+  it('asks age first and hides personal fields until passed', () => {
+    render(<SignUp />);
+    expect(screen.getByText('First, how old are you?')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('e.g. Naomi Park')).not.toBeInTheDocument();
+  });
+
+  it('blocks under-13 visitors with a neutral message and collects nothing', () => {
+    render(<SignUp />);
+    fireEvent.change(screen.getByLabelText(/your age/i), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: /^continue$/i }));
+    expect(screen.getByText(/not able to accept sign-ups from anyone under 13/i)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('e.g. Naomi Park')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Send it/i })).not.toBeInTheDocument();
+  });
+
+  it('rejects invalid input and lets 13+ continue to the form', () => {
+    render(<SignUp />);
+    fireEvent.click(screen.getByRole('button', { name: /^continue$/i }));
+    expect(screen.getByText('Please enter your age as a whole number.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/your age/i), { target: { value: '13' } });
+    fireEvent.click(screen.getByRole('button', { name: /^continue$/i }));
+    expect(screen.getByText('Tell us about you.')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('e.g. Naomi Park')).toBeInTheDocument();
+  });
+});
+
 describe('SignUp View', () => {
   const fetchMock = vi.fn(() => Promise.resolve({ ok: true, status: 200 }));
   beforeEach(() => {
@@ -117,7 +155,7 @@ describe('SignUp View', () => {
   });
 
   it('renders single-step form with all primary inputs and chips', () => {
-    render(<SignUp />);
+    renderWithAge();
 
     expect(screen.getByText('Tell us about you.')).toBeInTheDocument();
     expect(screen.getByText('Just the basics. Fields marked with * are required.')).toBeInTheDocument();
@@ -134,7 +172,7 @@ describe('SignUp View', () => {
   });
 
   it('renders staff preview strip when viewed by staff', () => {
-    render(<SignUp />);
+    renderWithAge();
     expect(screen.getByText(/Tagging sign-ups for/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Club rush/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /BFA/i }));
@@ -144,7 +182,7 @@ describe('SignUp View', () => {
   it('hides the staff strip from a signed-out visitor (Sentry CAMPUS-TRACKER-WEB-4)', () => {
     authState.current = { user: null, role: null, isManager: false, isApproved: false };
     try {
-      render(<SignUp />);
+      renderWithAge();
       expect(screen.queryByText(/Tagging sign-ups for/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Club rush/i })).not.toBeInTheDocument();
     } finally {
@@ -155,7 +193,7 @@ describe('SignUp View', () => {
   it('hides the staff strip from an unapproved manager', () => {
     authState.current = { ...STAFF_AUTH, role: 'manager', isManager: true, isApproved: false };
     try {
-      render(<SignUp />);
+      renderWithAge();
       expect(screen.queryByText(/Tagging sign-ups for/i)).not.toBeInTheDocument();
     } finally {
       authState.current = null;
@@ -163,7 +201,7 @@ describe('SignUp View', () => {
   });
 
   it('fills all fields and submits successfully in one step', async () => {
-    render(<SignUp />);
+    renderWithAge();
 
     // Name
     fireEvent.change(screen.getByPlaceholderText('e.g. Naomi Park'), {
@@ -198,7 +236,7 @@ describe('SignUp View', () => {
 
     // Optional textareas
     fireEvent.change(
-      screen.getByPlaceholderText(/Totally optional. We hold these confidentially./i),
+      screen.getByPlaceholderText(/Totally optional. Only approved ministry staff see this./i),
       { target: { value: 'Pray for exams' } },
     );
     fireEvent.change(
@@ -246,7 +284,7 @@ describe('SignUp View', () => {
   });
 
   it('validates required fields on submission attempt if button is clicked', async () => {
-    render(<SignUp />);
+    renderWithAge();
 
     const submitBtn = screen.getByRole('button', { name: /Send it/i });
     expect(submitBtn).toBeDisabled();
@@ -259,7 +297,7 @@ describe('SignUp View', () => {
   });
 
   it('supports reset form via "Add another"', async () => {
-    render(<SignUp />);
+    renderWithAge();
 
     fireEvent.change(screen.getByPlaceholderText('e.g. Naomi Park'), {
       target: { value: 'Alex Smith' },
@@ -281,22 +319,24 @@ describe('SignUp View', () => {
 
     expect(await screen.findByText(/Thank you for signing up, Alex\./i)).toBeInTheDocument();
 
-    // Click "Add another"
+    // Click "Add another" — a fresh sign-up starts at the age gate again.
     fireEvent.click(screen.getByRole('button', { name: /Add another/i }));
+    expect(screen.getByText('First, how old are you?')).toBeInTheDocument();
+    passAgeGate();
     expect(screen.getByText('Tell us about you.')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. Naomi Park')).toHaveValue('');
   });
 
   it('handles cancel button and triggers onBack or navigate', () => {
     const onBack = vi.fn();
-    render(<SignUp onBack={onBack} />);
+    renderWithAge({ onBack });
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onBack).toHaveBeenCalled();
   });
 
   it('silently ignores honeypot submissions without Firestore write', async () => {
-    render(<SignUp />);
+    renderWithAge();
 
     fireEvent.change(screen.getByPlaceholderText('e.g. Naomi Park'), {
       target: { value: 'Bot User' },
@@ -325,7 +365,7 @@ describe('SignUp View', () => {
   });
 
   it('renders mobile layout branch without error', () => {
-    render(<SignUp isMobile={true} />);
+    renderWithAge({ isMobile: true });
     expect(screen.getByText("Hey — we'd love to know you.")).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. Naomi Park')).toBeInTheDocument();
   });
@@ -333,7 +373,7 @@ describe('SignUp View', () => {
   it('switches to the mobile layout when the viewport shrinks', () => {
     const originalWidth = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { value: 600, configurable: true });
-    render(<SignUp />);
+    renderWithAge();
 
     fireEvent(window, new Event('resize'));
     expect(screen.getByText("Hey — we'd love to know you.")).toBeInTheDocument();
@@ -342,13 +382,13 @@ describe('SignUp View', () => {
   });
 
   it('navigates home when back is pressed without an onBack handler', () => {
-    render(<SignUp />);
+    renderWithAge();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockNavigate).toHaveBeenCalledWith('/');
   });
 
   it('deselects chips when clicked twice', async () => {
-    render(<SignUp />);
+    renderWithAge();
 
     // Toggle gender chip on then off
     const maleChip = screen.getByRole('button', { name: 'Male' });
@@ -374,7 +414,7 @@ describe('SignUp View', () => {
   });
 
   it('shows an inline "Other" year input, requires its text, and saves the typed year', async () => {
-    render(<SignUp />);
+    renderWithAge();
 
     expect(screen.queryByPlaceholderText(/gap year, post-grad/i)).not.toBeInTheDocument();
 
@@ -418,7 +458,7 @@ describe('SignUp View', () => {
 
   it('calls onSubmitted for honeypot submissions and keeps them off Firestore', async () => {
     const onSubmitted = vi.fn();
-    render(<SignUp onSubmitted={onSubmitted} />);
+    renderWithAge({ onSubmitted });
 
     fireEvent.change(screen.getByPlaceholderText('e.g. Naomi Park'), {
       target: { value: 'Honey Bot' },
@@ -450,7 +490,7 @@ describe('SignUp View', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const onSubmitted = vi.fn();
-      render(<SignUp onSubmitted={onSubmitted} />);
+      renderWithAge({ onSubmitted });
 
       fireEvent.change(screen.getByPlaceholderText('e.g. Naomi Park'), {
         target: { value: 'Timed Jane' },
@@ -488,7 +528,7 @@ describe('SignUp View', () => {
   it('asks the server to tell the Full-timers, and never writes a notification itself', async () => {
     (addDoc as any).mockResolvedValueOnce({ id: 'contact-xyz' });
 
-    render(<SignUp />);
+    renderWithAge();
     fireEvent.change(screen.getByPlaceholderText('e.g. Naomi Park'), {
       target: { value: 'Server Sam' },
     });
@@ -522,7 +562,7 @@ describe('SignUp View', () => {
     (addDoc as any).mockResolvedValueOnce({ id: 'contact-id' });
     fetchMock.mockImplementationOnce(() => Promise.reject(new Error('notify down')));
 
-    render(<SignUp />);
+    renderWithAge();
     fireEvent.change(screen.getByPlaceholderText('e.g. Naomi Park'), {
       target: { value: 'No Notify' },
     });
@@ -550,7 +590,7 @@ describe('SignUp View', () => {
     const { handleFirestoreError } = await import('../lib/firebase');
     (addDoc as any).mockRejectedValueOnce(new Error('write blocked'));
 
-    render(<SignUp />);
+    renderWithAge();
     fireEvent.change(screen.getByPlaceholderText('e.g. Naomi Park'), {
       target: { value: 'Failing Fred' },
     });
@@ -578,7 +618,7 @@ describe('SignUp View', () => {
   });
 
   it('lets staff override the season, reset it, and toggle club rush', () => {
-    const { container } = render(<SignUp />);
+    const { container } = renderWithAge();
 
     const seasonSelect = container.querySelector('.su-admin-sel')!;
     fireEvent.change(seasonSelect, { target: { value: 'fall' } });
@@ -592,7 +632,7 @@ describe('SignUp View', () => {
     seasonState.isAuto = false;
     seasonState.clubRush = true;
 
-    const { container } = render(<SignUp />);
+    const { container } = renderWithAge();
 
     fireEvent.click(screen.getByRole('button', { name: /reset/i }));
     expect(mockResetSeason).toHaveBeenCalled();
@@ -605,7 +645,7 @@ describe('SignUp View', () => {
   });
 
   it('names the next missing required field and flags an invalid email inline', () => {
-    render(<SignUp />);
+    renderWithAge();
 
     const guidance = () => screen.getByRole('status');
     const sendIt = () => screen.getByRole('button', { name: /Send it/i });
@@ -655,7 +695,7 @@ describe('SignUp View accessibility', () => {
   });
 
   it('reflects toggle state on every chip group with aria-pressed', () => {
-    render(<SignUp />);
+    renderWithAge();
 
     const gender = screen.getByRole('button', { name: 'Male' });
     expect(gender).toHaveAttribute('aria-pressed', 'false');
@@ -687,7 +727,7 @@ describe('SignUp View accessibility', () => {
   });
 
   it('labels every chip group as a named group', () => {
-    render(<SignUp />);
+    renderWithAge();
 
     expect(screen.getByRole('group', { name: /^Gender/ })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: /^Year/ })).toBeInTheDocument();
@@ -698,7 +738,7 @@ describe('SignUp View accessibility', () => {
   });
 
   it('gives the "Other" year input an accessible label', () => {
-    render(<SignUp />);
+    renderWithAge();
 
     expect(screen.queryByLabelText('Specify your year')).not.toBeInTheDocument();
 
@@ -710,10 +750,20 @@ describe('SignUp View accessibility', () => {
   });
 
   it('declares autocomplete hints for name, phone, and email', () => {
-    render(<SignUp />);
+    renderWithAge();
 
     expect(document.getElementById('signup-name')).toHaveAttribute('autocomplete', 'name');
     expect(document.getElementById('signup-phone')).toHaveAttribute('autocomplete', 'tel');
     expect(document.getElementById('signup-email')).toHaveAttribute('autocomplete', 'email');
+  });
+});
+
+describe('SignUp privacy copy', () => {
+  it('replaces absolute promises with policy-aligned sharing language', () => {
+    renderWithAge();
+    expect(screen.queryByText(/never share them/i)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/We hold these confidentially/i)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Only approved ministry staff see this/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/approved ministry staff for care and coordination/i).length).toBeGreaterThan(0);
   });
 });

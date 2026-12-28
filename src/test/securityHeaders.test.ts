@@ -89,17 +89,17 @@ describe('public/_headers', () => {
     expect(blocks['/*']['x-robots-tag']).toContain('noindex');
   });
 
-  describe('Content-Security-Policy-Report-Only', () => {
-    const raw = blocks['/*']['content-security-policy-report-only'] ?? '';
+  describe('Content-Security-Policy', () => {
+    const raw = blocks['/*']['content-security-policy'] ?? '';
     const csp: Record<string, string[]> = {};
     for (const part of raw.split(';')) {
       const [name, ...sources] = part.trim().split(/\s+/);
       if (name) csp[name] = sources;
     }
 
-    it('is present, and no enforcing Content-Security-Policy is set yet', () => {
+    it('is present and enforcing, with no report-only duplicate', () => {
       expect(raw).not.toBe('');
-      expect(blocks['/*']['content-security-policy']).toBeUndefined();
+      expect(blocks['/*']['content-security-policy-report-only']).toBeUndefined();
     });
 
     it('fits Cloudflare\'s 2000-character header line limit', () => {

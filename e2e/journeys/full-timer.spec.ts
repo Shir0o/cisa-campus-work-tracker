@@ -51,6 +51,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { signInAs } from '../helpers/auth';
+import { passAgeGate } from '../helpers/signup';
 import { legacyVisitMirror } from '../../src/test/fixtures/visits';
 import { initializeApp, getApps } from 'firebase-admin';
 import { getAuth } from 'firebase-admin/auth';
@@ -424,6 +425,7 @@ test.describe('Full-timer journey (#1477)', () => {
     await signInAs(page, 'fulltimer');
     // /signup is a public route (no app shell), so wait on the strip's control.
     await page.goto('/signup');
+    await passAgeGate(page);
 
     // Row 18: the staff strip's BFA toggle writes `bfa` to `settings/season`,
     // which the rules' `hasOnly` once rejected. Turning it on must commit.

@@ -18,6 +18,7 @@ describe("PrivacyPolicy", () => {
     expect(screen.getByText("1. Overview & Purpose")).toBeInTheDocument();
     expect(screen.getByText("2. Data We Collect")).toBeInTheDocument();
     expect(screen.getByText("Widget Snapshots (On-Device):")).toBeInTheDocument();
+    expect(screen.getByText("Full-timer Credential Vault:")).toBeInTheDocument();
     expect(screen.getByText("3. How Data Is Used")).toBeInTheDocument();
     expect(screen.getByText("4. Role-Based Access Control")).toBeInTheDocument();
     expect(screen.getByText("5. Account Provisioning & Deletion")).toBeInTheDocument();

@@ -26,6 +26,7 @@ import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { signInAs } from '../helpers/auth';
+import { passAgeGate } from '../helpers/signup';
 import { DEFAULT_CREDENTIALS, type Role } from '../helpers/auth-defaults';
 
 const LILA = 'e2e-contact-lila';
@@ -277,7 +278,7 @@ test.describe('Notification journey — pushes reach every device (#1479)', () =
 
   test('a public sign-up reaches every full-timer device and no trainee', async ({ page, browser }) => {
     await page.goto('/signup');
-    await expect(page.getByRole('heading', { name: 'Tell us about you.' })).toBeVisible({ timeout: 15_000 });
+    await passAgeGate(page);
     await page.getByLabel('Full name').fill('Sam Signup');
     await page.getByRole('button', { name: 'Male', exact: true }).click();
     await page.getByRole('button', { name: 'Freshman', exact: true }).click();

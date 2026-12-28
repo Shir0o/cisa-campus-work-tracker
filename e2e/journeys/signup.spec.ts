@@ -28,6 +28,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { signInAs } from '../helpers/auth';
+import { passAgeGate } from '../helpers/signup';
 
 const SIGNUP_TITLE = 'Sign-up form';
 const BASE_URL = 'http://localhost:3000';
@@ -51,7 +52,7 @@ async function fillIntake(
   opts: { name: string; phone: string; interest: string },
 ) {
   await page.goto('/signup');
-  await expect(page.getByRole('heading', { name: 'Tell us about you.' })).toBeVisible({ timeout: 15_000 });
+  await passAgeGate(page);
 
   await page.getByLabel('Full name').fill(opts.name);
   await page.getByRole('button', { name: 'Female', exact: true }).click();
@@ -141,7 +142,7 @@ test.describe('Sign-up journey (#1478)', () => {
     await expect(link).toBeVisible({ timeout: 10_000 });
     await link.click();
     await expect(page).toHaveURL(/\/signup$/, { timeout: 10_000 });
-    await expect(page.getByRole('heading', { name: 'Tell us about you.' })).toBeVisible({ timeout: 15_000 });
+    await passAgeGate(page);
   });
 });
 
