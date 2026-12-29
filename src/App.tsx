@@ -118,6 +118,7 @@ function EmailPasswordForm() {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const passwordRef = React.useRef<HTMLInputElement>(null);
+  const errorId = React.useId();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,8 +153,16 @@ function EmailPasswordForm() {
           autoComplete="username"
           placeholder={t("auth.email_placeholder")}
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="w-full h-11 px-3.5 rounded-sm bg-background border border-outline focus:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/10 outline-none text-[14.5px] text-on-surface placeholder:text-on-surface-variant/85 transition-colors"
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (error) setError(null);
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className={cn(
+            "w-full h-11 px-3.5 rounded-sm bg-background border border-outline focus:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/10 outline-none text-[14.5px] text-on-surface placeholder:text-on-surface-variant/85 transition-colors",
+            error && "border-error",
+          )}
           required
         />
       </div>
@@ -172,8 +181,16 @@ function EmailPasswordForm() {
             autoComplete="current-password"
             placeholder={t("auth.password_placeholder")}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full h-11 pl-3.5 pr-12 rounded-sm bg-background border border-outline focus:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/10 outline-none text-[14.5px] text-on-surface placeholder:text-on-surface-variant/85 transition-colors"
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (error) setError(null);
+            }}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            className={cn(
+              "w-full h-11 pl-3.5 pr-12 rounded-sm bg-background border border-outline focus:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/10 outline-none text-[14.5px] text-on-surface placeholder:text-on-surface-variant/85 transition-colors",
+              error && "border-error",
+            )}
             required
           />
           <button
@@ -183,28 +200,35 @@ function EmailPasswordForm() {
               passwordRef.current?.focus();
             }}
             aria-label={showPassword ? t("auth.hide_password") : t("auth.show_password")}
+            aria-pressed={showPassword}
             className="absolute inset-y-0 right-0 w-11 h-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[8px] text-on-surface-variant hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
           >
-            {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+            {showPassword ? <EyeOff className="w-5 h-5" aria-hidden="true" /> : <Eye className="w-5 h-5" aria-hidden="true" />}
           </button>
         </div>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-error px-1">
+        <div
+          id={errorId}
+          role="alert"
+          className="rounded-sm border border-error/30 bg-error/10 px-3 py-2.5 text-sm text-error"
+        >
           {error}
-        </p>
+        </div>
       )}
       <button
         type="submit"
         disabled={busy}
-        className="w-full h-11 min-h-[44px] bg-background text-on-surface border border-outline rounded-[14px] font-semibold hover:bg-surface-container-high active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface transition-all disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
+        aria-busy={busy}
+        className="w-full h-11 min-h-[44px] bg-background text-on-surface border border-outline rounded-[14px] font-semibold flex items-center justify-center gap-2 hover:bg-surface-container-high active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface transition-all disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
       >
+        {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
         {busy ? t("auth.signing_in") : t("auth.sign_in_email")}
       </button>
       <div className="pt-2 text-center flex flex-wrap items-center justify-center gap-x-1 text-xs text-on-surface-variant">
         <Link
           to="/privacy"
-          className="inline-flex items-center min-h-[44px] px-2 rounded-md underline underline-offset-2 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+          className="inline-flex items-center min-h-[44px] px-2 rounded-md underline underline-offset-2 hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
         >
           {t("auth.privacy_policy")}
         </Link>
@@ -213,7 +237,7 @@ function EmailPasswordForm() {
         </span>
         <Link
           to="/support"
-          className="inline-flex items-center min-h-[44px] px-2 rounded-md underline underline-offset-2 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+          className="inline-flex items-center min-h-[44px] px-2 rounded-md underline underline-offset-2 hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
         >
           {t("auth.support")}
         </Link>
@@ -240,7 +264,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     try {
       await signIn();
     } catch (e: any) {
-      setSignInError(e?.message || 'Google sign-in failed. Please try again.');
+      setSignInError(e?.message || t("auth.google_error_fallback"));
     } finally {
       googleBusyRef.current = false;
       setGoogleBusy(false);
@@ -346,7 +370,13 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
         className="min-h-screen flex flex-col items-center justify-center bg-background px-6 pt-[max(env(safe-area-inset-top),1.5rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]"
       >
         <div className="max-w-md w-full bg-surface rounded-xl p-6 sm:p-8 text-center">
-          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-on-surface text-balance mb-3">
+          <img
+            src="/logo.svg"
+            alt=""
+            aria-hidden="true"
+            className="w-14 h-14 mx-auto mb-4 rounded-[14px]"
+          />
+          <h1 className="text-2xl sm:text-3xl font-serif font-extrabold tracking-tight text-on-surface text-balance mb-3">
             {t("auth.welcome_title")}
           </h1>
           <p className="text-on-surface-variant text-balance mb-8">
