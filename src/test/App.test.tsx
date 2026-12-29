@@ -241,7 +241,7 @@ describe('App Component', () => {
     expect(divider.children[0]).not.toHaveClass('bg-outline-variant');
     expect(divider.children[2]).toHaveClass('bg-outline');
     expect(
-      screen.getByText('Please sign in with your Google account to continue.'),
+      screen.getByText('Sign in with your Google account or team email to continue.'),
     ).toHaveClass('text-balance');
   });
 
@@ -337,8 +337,8 @@ describe('App Component', () => {
 
   it('handles email/password sign-in correctly', async () => {
     render(<App />);
-    const emailInput = screen.getByPlaceholderText('Email');
-    const passwordInput = screen.getByPlaceholderText('Password');
+    const emailInput = screen.getByPlaceholderText('you@example.com');
+    const passwordInput = screen.getByPlaceholderText('Enter your password');
     const submitBtn = screen.getByRole('button', { name: /Sign in with email/i });
 
     fireEvent.change(emailInput, { target: { value: 'test@example.com' } });
@@ -352,8 +352,8 @@ describe('App Component', () => {
     mockSignInWithEmail.mockRejectedValue({ code: 'auth/invalid-credential' });
     render(<App />);
     
-    const emailInput = screen.getByPlaceholderText('Email');
-    const passwordInput = screen.getByPlaceholderText('Password');
+    const emailInput = screen.getByPlaceholderText('you@example.com');
+    const passwordInput = screen.getByPlaceholderText('Enter your password');
     const submitBtn = screen.getByRole('button', { name: /Sign in with email/i });
 
     fireEvent.change(emailInput, { target: { value: 'test@example.com' } });
@@ -365,9 +365,58 @@ describe('App Component', () => {
     });
   });
 
+  it('marks both inputs invalid and described by the alert on error, clearing on edit', async () => {
+    mockSignInWithEmail.mockRejectedValue({ code: 'auth/invalid-credential' });
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'test@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with email/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Incorrect email or password.');
+    expect(alert.id).toBeTruthy();
+
+    for (const field of [screen.getByLabelText('Email'), screen.getByLabelText('Password')]) {
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAttribute('aria-describedby', alert.id);
+    }
+
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'other@example.com' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    for (const field of [screen.getByLabelText('Email'), screen.getByLabelText('Password')]) {
+      expect(field).not.toHaveAttribute('aria-invalid');
+      expect(field).not.toHaveAttribute('aria-describedby');
+    }
+  });
+
+  it('exposes aria-pressed on the password visibility toggle', () => {
+    render(<App />);
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(toggle);
+    const hideToggle = screen.getByRole('button', { name: 'Hide password' });
+    expect(hideToggle).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(hideToggle);
+    expect(screen.getByRole('button', { name: 'Show password' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('marks the email submit button busy while signing in', () => {
+    mockSignInWithEmail.mockReturnValue(new Promise<void>(() => {}));
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'test@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with email/i }));
+
+    const pendingBtn = screen.getByRole('button', { name: /Signing in/i });
+    expect(pendingBtn).toBeDisabled();
+    expect(pendingBtn).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('starts with the password obscured and a "Show password" toggle', () => {
     render(<App />);
-    const passwordInput = screen.getByPlaceholderText('Password');
+    const passwordInput = screen.getByPlaceholderText('Enter your password');
     expect(passwordInput).toHaveAttribute('type', 'password');
     const toggle = screen.getByRole('button', { name: 'Show password' });
     expect(toggle).toBeInTheDocument();
@@ -376,7 +425,7 @@ describe('App Component', () => {
 
   it('toggles password visibility to plaintext and back, keeping focus on the field', () => {
     render(<App />);
-    const passwordInput = screen.getByPlaceholderText('Password');
+    const passwordInput = screen.getByPlaceholderText('Enter your password');
 
     fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
     expect(passwordInput).toHaveAttribute('type', 'text');
@@ -390,8 +439,8 @@ describe('App Component', () => {
 
   it('resets the password back to obscured when the form is submitted', () => {
     render(<App />);
-    const emailInput = screen.getByPlaceholderText('Email');
-    const passwordInput = screen.getByPlaceholderText('Password');
+    const emailInput = screen.getByPlaceholderText('you@example.com');
+    const passwordInput = screen.getByPlaceholderText('Enter your password');
 
     fireEvent.change(emailInput, { target: { value: 'test@example.com' } });
     fireEvent.change(passwordInput, { target: { value: 'password123' } });
@@ -695,8 +744,8 @@ describe('App Component', () => {
     mockSignInWithEmail.mockRejectedValue({ code: 'auth/network-request-failed' });
     render(<App />);
     
-    const emailInput = screen.getByPlaceholderText('Email');
-    const passwordInput = screen.getByPlaceholderText('Password');
+    const emailInput = screen.getByPlaceholderText('you@example.com');
+    const passwordInput = screen.getByPlaceholderText('Enter your password');
     const submitBtn = screen.getByRole('button', { name: /Sign in with email/i });
 
     fireEvent.change(emailInput, { target: { value: 'test@example.com' } });
