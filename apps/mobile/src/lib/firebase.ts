@@ -56,7 +56,7 @@ const firebaseConfig = {
     process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || staticConfig.messagingSenderId,
 };
 
-const firestoreDatabaseId =
+const defaultFirestoreDatabaseId =
   process.env.EXPO_PUBLIC_FIREBASE_FIRESTORE_DB_ID || staticConfig.firestoreDatabaseId;
 const databaseURL = process.env.EXPO_PUBLIC_FIREBASE_DATABASE_URL || undefined;
 
@@ -87,7 +87,20 @@ function getFirebaseAuth(): Auth {
 
 export const auth: Auth = getFirebaseAuth();
 
-export const db: Firestore = getFirestore(app, firestoreDatabaseId);
+export const defaultDatabaseId: string = defaultFirestoreDatabaseId;
+export let activeFirestoreDatabaseId: string = defaultFirestoreDatabaseId;
+export let db: Firestore = getFirestore(app, defaultFirestoreDatabaseId);
+
+/**
+ * Switches the active Firestore database (e.g. isolating reviewer/test accounts
+ * to `qa-db` even in production store builds).
+ */
+export function setActiveFirestore(databaseId: string): void {
+  const target = databaseId || defaultFirestoreDatabaseId;
+  if (target === activeFirestoreDatabaseId) return;
+  db = getFirestore(app, target);
+  activeFirestoreDatabaseId = target;
+}
 
 // Realtime Database — the live transport for The Board's collaborative editor.
 // Opt-in: only initialized when a URL is configured, so the app runs before RTDB

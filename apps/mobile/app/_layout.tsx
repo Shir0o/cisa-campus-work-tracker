@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import { useQuickActionRouting } from 'expo-quick-actions/router';
@@ -15,6 +15,7 @@ import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { AuthProvider, useAuth } from '../src/lib/AuthProvider';
+import { describeRoute, logPageView } from '../src/lib/accessLog';
 import { LanguageProvider } from '../src/lib/LanguageProvider';
 import { useRoomTint } from '../src/lib/roomTint';
 import { V2RoomTintContext } from '../src/theme/v2';
@@ -44,7 +45,23 @@ function RootNavigator() {
   const { user, uid, role, isApproved, loading } = useAuth();
   const [tint] = useRoomTint(uid);
   const pathname = usePathname();
+  const lastLoggedPath = useRef<string | null>(null);
   usePushRegistration();
+
+  useEffect(() => {
+    if (!user || !role || !isApproved || loading) return;
+    if (!pathname || lastLoggedPath.current === pathname) return;
+    lastLoggedPath.current = pathname;
+    const desc = describeRoute(pathname);
+    void logPageView({
+      user,
+      role,
+      path: pathname,
+      pageLabel: desc.pageLabel,
+      resourceType: desc.resourceType,
+      resourceId: desc.resourceId,
+    });
+  }, [user, role, isApproved, loading, pathname]);
   useWidgetSnapshot();
   const [fontsLoaded, fontError] = useFonts({
     // Bento — Lexend only: 400 body / 500 label / 600 structural.

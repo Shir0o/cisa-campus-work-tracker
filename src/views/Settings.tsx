@@ -58,6 +58,7 @@ import { useNavShell, type NavShellPreference } from '../components/NavShellProv
 import { useLanguage } from '../components/LanguageProvider';
 import { compareUsersByEmail } from '../../packages/core/src/data/users';
 import UsageStatsPanel from '../components/settings/UsageStatsPanel';
+import AccessLogsSection from '../components/settings/AccessLogsSection';
 import TestAccountPurgeModal from '../components/settings/TestAccountPurgeModal';
 import StandardTagsSection from '../components/settings/StandardTagsSection';
 import { Select } from '../components/ui/Select';
@@ -3497,6 +3498,12 @@ export default function Settings() {
       label: t('settings.shared_calendar', 'The shared calendar'),
       visible: isAdmin || isManager,
       node: <CalendarSyncPanel />,
+    },
+    {
+      id: 'settings-access-logs',
+      label: 'Access audit log',
+      visible: isAdmin,
+      node: <AccessLogsSection />,
     },
     {
       id: 'settings-danger-zone',

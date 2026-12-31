@@ -5704,5 +5704,61 @@ describeRules('Firestore Security Rules', () => {
     });
   });
 
+  describe('accessLogs', () => {
+    const seedUsers = async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await setDoc(doc(db, 'users', 'admin1'), {
+          email: 'admin@example.com',
+          displayName: 'Admin One',
+          photoURL: null,
+          role: 'admin',
+          approved: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+        await setDoc(doc(db, 'users', 'manager1'), {
+          email: 'manager@example.com',
+          displayName: 'Manager One',
+          photoURL: null,
+          role: 'manager',
+          approved: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+      });
+    };
+
+    it('lets approved users append their own access log, blocks spoofing/updates/deletes, and restricts reads to admins', async () => {
+      await seedUsers();
+      const adminDb = getFirestore({ uid: 'admin1', email: 'admin@example.com' });
+      const mgrDb = getFirestore({ uid: 'manager1', email: 'manager@example.com' });
+
+      const validEntry = {
+        uid: 'manager1',
+        email: 'manager@example.com',
+        displayName: 'Manager One',
+        role: 'manager',
+        platform: 'web',
+        path: '/directory',
+        pageLabel: 'Contacts Directory',
+        resourceType: null,
+        resourceId: null,
+        resourceName: null,
+        databaseId: 'prod',
+        createdAt: serverTimestamp(),
+      };
+
+      await assertSucceeds(setDoc(doc(mgrDb, 'accessLogs', 'log1'), validEntry));
+      await assertFails(setDoc(doc(mgrDb, 'accessLogs', 'log2'), { ...validEntry, uid: 'admin1' }));
+      await assertFails(setDoc(doc(mgrDb, 'accessLogs', 'log3'), { ...validEntry, platform: 'cli' }));
+
+      await assertFails(getDoc(doc(mgrDb, 'accessLogs', 'log1')));
+      await assertSucceeds(getDoc(doc(adminDb, 'accessLogs', 'log1')));
+
+      await assertFails(updateDoc(doc(adminDb, 'accessLogs', 'log1'), { pageLabel: 'Tampered' }));
+      await assertFails(deleteDoc(doc(adminDb, 'accessLogs', 'log1')));
+    });
+  });
 
 });
