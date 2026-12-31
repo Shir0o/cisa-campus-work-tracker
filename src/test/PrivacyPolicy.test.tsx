@@ -2,6 +2,8 @@ import React from "react";
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import PrivacyPolicy from "../views/PrivacyPolicy";
 
 describe("PrivacyPolicy", () => {
@@ -25,6 +27,28 @@ describe("PrivacyPolicy", () => {
     expect(screen.getByText("6. Security & Data Retention")).toBeInTheDocument();
     expect(screen.getByText("7. Contact Information")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /help & support/i })).toHaveAttribute("href", "/support");
+  });
+
+  it("does not promise a vault audit log the app never writes", () => {
+    render(
+      <MemoryRouter>
+        <PrivacyPolicy />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/append-only audit log/i)).toBeNull();
+    expect(screen.getByText(/Entries are retained until deleted or rotated/)).toBeInTheDocument();
+
+    const docsHtml = readFileSync(join(process.cwd(), "docs", "privacy.html"), "utf8");
+    const mobileLocale = readFileSync(
+      join(process.cwd(), "apps", "mobile", "src", "locales", "en.json"),
+      "utf8"
+    );
+
+    expect(docsHtml).not.toMatch(/append-only audit log/i);
+    expect(mobileLocale).not.toMatch(/append-only audit log/i);
+    expect(docsHtml).toMatch(/Entries are retained until a Full-timer deletes or rotates them/);
+    expect(mobileLocale).toMatch(/Entries are retained until deleted or rotated/);
   });
 
   it("navigates back to home when Back to Application button is clicked", () => {
