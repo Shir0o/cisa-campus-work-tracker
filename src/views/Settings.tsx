@@ -3501,7 +3501,7 @@ export default function Settings() {
     },
     {
       id: 'settings-access-logs',
-      label: 'Access audit log',
+      label: t('settings.access_logs_title', 'Access audit log'),
       visible: isAdmin,
       node: <AccessLogsSection />,
     },

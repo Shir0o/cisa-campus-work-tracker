@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { ShieldCheck, RefreshCw } from 'lucide-react';
 import { db } from '../../lib/firebase';
+import { useLanguage } from '../LanguageProvider';
 
 export interface AccessLogEntry {
   id: string;
@@ -32,6 +33,7 @@ function formatTimestamp(ts: AccessLogEntry['createdAt']): string {
 }
 
 export default function AccessLogsSection() {
+  const { t } = useLanguage();
   const [logs, setLogs] = useState<AccessLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUid, setSelectedUid] = useState<string>('all');
@@ -87,21 +89,21 @@ export default function AccessLogsSection() {
       <div className="flex items-center gap-2 mb-1">
         <ShieldCheck className="w-4 h-4 text-primary" />
         <h2 id="access-logs-heading" className="text-lg font-medium text-on-surface">
-          Access audit log
+          {t('settings.access_logs_title', 'Access audit log')}
         </h2>
       </div>
       <p className="text-sm text-on-surface-variant mb-4">
-        Recent pages and contacts viewed by signed-in accounts (newest 150 events).
+        {t('settings.access_logs_sub', 'Recent pages and contacts viewed by signed-in accounts (newest 150 events).')}
       </p>
 
       <div className="flex flex-wrap gap-2 mb-3">
         <select
-          aria-label="Filter by account"
+          aria-label={t('settings.access_logs_filter_account', 'Filter by account')}
           value={selectedUid}
           onChange={(e) => setSelectedUid(e.target.value)}
           className="px-3 py-1.5 text-sm rounded-lg border border-outline-variant bg-surface text-on-surface"
         >
-          <option value="all">All accounts ({accountOptions.length})</option>
+          <option value="all">{t('settings.access_logs_all_accounts', { count: accountOptions.length })}</option>
           {accountOptions.map(([uid, label]) => (
             <option key={uid} value={uid}>
               {label}
@@ -111,8 +113,8 @@ export default function AccessLogsSection() {
 
         <input
           type="search"
-          aria-label="Filter by page or contact"
-          placeholder="Filter page, path, or contact..."
+          aria-label={t('settings.access_logs_filter_search', 'Filter by page or contact')}
+          placeholder={t('settings.access_logs_search_placeholder', 'Filter page, path, or contact...')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="flex-1 min-w-[180px] px-3 py-1.5 text-sm rounded-lg border border-outline-variant bg-surface text-on-surface"
@@ -123,10 +125,12 @@ export default function AccessLogsSection() {
         {loading ? (
           <div className="p-4 text-sm text-on-surface-variant flex items-center gap-2">
             <RefreshCw className="w-4 h-4 animate-spin" />
-            Loading access logs…
+            {t('settings.access_logs_loading', 'Loading access logs…')}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-4 text-sm text-on-surface-variant">No matching access events recorded yet.</div>
+          <div className="p-4 text-sm text-on-surface-variant">
+            {t('settings.access_logs_empty', 'No matching access events recorded yet.')}
+          </div>
         ) : (
           <div className="max-h-80 overflow-y-auto divide-y divide-outline-variant/40">
             {filtered.map((entry) => (
