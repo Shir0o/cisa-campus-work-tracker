@@ -57,6 +57,8 @@ vi.mock('firebase/firestore', () => ({
 vi.mock('../lib/firebase', () => ({
   auth: {},
   db: {},
+  defaultFirestoreDatabaseId: 'prod',
+  setActiveFirestore: vi.fn(),
 }));
 
 vi.mock('../lib/webPush', () => ({

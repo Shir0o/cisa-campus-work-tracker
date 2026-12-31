@@ -8,7 +8,8 @@ import {
   signInWithEmailAndPassword
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import { auth, db, defaultFirestoreDatabaseId, setActiveFirestore } from '../lib/firebase';
+import { isTestOrReviewerAccount } from '../lib/reviewerAccount';
 import { registerWebPush, unregisterWebPush } from '../lib/webPush';
 import { sleep } from '../lib/utils';
 
@@ -158,6 +159,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let userDocUnsubscribe: (() => void) | null = null;
 
     const unsubscribe = onAuthStateChanged(auth, async (authUser) => {
+      if (authUser && isTestOrReviewerAccount(authUser)) {
+        setActiveFirestore?.('qa-db');
+      } else {
+        setActiveFirestore?.(defaultFirestoreDatabaseId ?? 'prod');
+      }
       setLoading(true);
       setUser(authUser);
       setSentryUser(authUser ? authUser.uid : null);

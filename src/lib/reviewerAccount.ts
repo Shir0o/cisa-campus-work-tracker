@@ -5,3 +5,8 @@ export {
   REVIEWER_ACCOUNT_UID,
   isReviewerAccount,
 } from '../../packages/core/src/testAccounts';
+
+export {
+  isTestOrReviewerAccount,
+  type AccountIdentity,
+} from '../../packages/core/src/reviewerAccount';

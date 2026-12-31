@@ -77,6 +77,7 @@ vi.mock('firebase/firestore', () => ({
   }),
   query: vi.fn((ref: any) => ref),
   orderBy: vi.fn(),
+  limit: vi.fn(),
   doc: vi.fn((_db: any, coll: string, id: string) => ({ path: `${coll}/${id}`, id })),
   setDoc: vi.fn(() => Promise.resolve()),
   updateDoc: vi.fn(() => Promise.resolve()),

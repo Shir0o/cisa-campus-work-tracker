@@ -20,12 +20,13 @@ import {
   getEffectiveRole,
   effectiveRole as appRoleOf,
   resolveImpersonateTarget,
+  isTestOrReviewerAccount,
   meIdFor,
   identityKey,
   type AppRole,
   type ImpersonateTarget,
 } from '@cisa/core';
-import { auth, db, signIn } from './firebase';
+import { auth, db, defaultDatabaseId, setActiveFirestore, signIn } from './firebase';
 import { setSentryUser } from './sentry';
 import { subscribeUsers } from './data/users';
 import { subscribePartners } from './data/partners';
@@ -166,6 +167,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let unsubUserDoc: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, (authUser) => {
+      if (authUser && isTestOrReviewerAccount(authUser)) {
+        setActiveFirestore('qa-db');
+      } else {
+        setActiveFirestore(defaultDatabaseId);
+      }
       setSentryUser(authUser ? authUser.uid : null);
 
       if (!authUser) {
@@ -224,19 +230,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!user || !isApproved) return;
     // Feed the full-timer/trainee roster from the users collection so the pure
     // lib functions know who is a full-timer (issue #549).
     return subscribeUsers((users) => {
       applyRoster(users.map((u) => ({ uid: u.uid, role: u.role, approved: u.approved })));
       applyTestAccounts(users);
     });
-  }, []);
+  }, [user?.uid, isApproved]);
 
   useEffect(() => {
+    if (!user || !isApproved) return;
     // Feed the gospel-partners arrangement so the mobile quick-add can stamp
     // the adder's partner as a co-creator without an extra read.
     return subscribePartners(applyPartners);
-  }, []);
+  }, [user?.uid, isApproved]);
 
   const isImpersonating = isOwner && (ownerViewRole !== null || impersonateTarget !== null);
 

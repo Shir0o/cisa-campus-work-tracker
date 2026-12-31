@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   isReviewerAccount,
+  isTestOrReviewerAccount,
   REVIEWER_ACCOUNT_EMAIL,
   REVIEWER_ACCOUNT_UID,
 } from '../lib/reviewerAccount';
@@ -21,5 +22,20 @@ describe('isReviewerAccount', () => {
     expect(isReviewerAccount({ email: 'person@example.com', uid: 'someone-else' })).toBe(false);
     expect(isReviewerAccount(null)).toBe(false);
     expect(isReviewerAccount(undefined)).toBe(false);
+  });
+});
+
+describe('isTestOrReviewerAccount', () => {
+  it('matches reviewer, cisa-, and e2e test accounts', () => {
+    expect(isTestOrReviewerAccount({ email: REVIEWER_ACCOUNT_EMAIL })).toBe(true);
+    expect(isTestOrReviewerAccount({ uid: REVIEWER_ACCOUNT_UID })).toBe(true);
+    expect(isTestOrReviewerAccount({ email: 'reviewer-play@example.com' })).toBe(true);
+    expect(isTestOrReviewerAccount({ email: 'cisa-qa@example.com' })).toBe(true);
+    expect(isTestOrReviewerAccount({ email: 'fulltimer.e2e@example.com' })).toBe(true);
+  });
+
+  it('does not match real teammate accounts', () => {
+    expect(isTestOrReviewerAccount({ email: 'teammate@gmail.com', uid: 'real-uid' })).toBe(false);
+    expect(isTestOrReviewerAccount(null)).toBe(false);
   });
 });

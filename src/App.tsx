@@ -24,6 +24,7 @@ import { NavShellProvider } from "./components/NavShellProvider";
 import NewContactModal from "./components/modals/NewContactModal";
 import Landing from "./views/landings/Landing";
 import { AuthProvider, useAuth } from "./components/AuthProvider";
+import { describeRoute, logPageView } from "./lib/accessLog";
 import { ThemeProvider } from "./components/ThemeProvider";
 import { LanguageProvider, useLanguage } from "./components/LanguageProvider";
 import { Plus, Eye, EyeOff, Loader2, ChevronLeft } from "lucide-react";
@@ -504,6 +505,39 @@ function DashboardLayout({ children }: { children: React.ReactNode }) {
   // rendering a blank page (#1761). Keyed by id, so moving to another person
   // never shows the previous person's answer.
   const [unavailableContactId, setUnavailableContactId] = React.useState<string | null>(null);
+  const lastLoggedPathRef = React.useRef<string | null>(null);
+  const lastLoggedResourceRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    if (!user) return;
+    if (lastLoggedPathRef.current === location.pathname) return;
+    lastLoggedPathRef.current = location.pathname;
+    const desc = describeRoute(location.pathname);
+    void logPageView({
+      user,
+      role,
+      path: location.pathname,
+      pageLabel: desc.pageLabel,
+      resourceType: desc.resourceType,
+      resourceId: desc.resourceId,
+    });
+  }, [user, role, location.pathname]);
+
+  React.useEffect(() => {
+    if (!user || !selectedContact) return;
+    const key = `${selectedContact.id}:${selectedContact.name}`;
+    if (lastLoggedResourceRef.current === key) return;
+    lastLoggedResourceRef.current = key;
+    void logPageView({
+      user,
+      role,
+      path: location.pathname,
+      pageLabel: "Contact Detail",
+      resourceType: "contact",
+      resourceId: selectedContact.id,
+      resourceName: selectedContact.name,
+    });
+  }, [user, role, selectedContact?.id, selectedContact?.name, location.pathname]);
   React.useEffect(() => {
     if (!contactId) {
       setSelectedContact(null);

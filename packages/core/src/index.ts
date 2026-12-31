@@ -1,6 +1,7 @@
 // @cisa/core — platform-agnostic shared logic for web + React Native.
 export * from './types';
 export * from './permissions';
+export * from './reviewerAccount';
 export * from './roleClaim';
 export * from './pushDeviceId';
 export * from './impersonate';

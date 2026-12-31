@@ -92,10 +92,27 @@ function initAppCheck(): AppCheck | null {
 
 export const appCheck: AppCheck | null = initAppCheck();
 
-export const db =
+export const defaultFirestoreDatabaseId: string =
+  (finalConfig as any).firestoreDatabaseId || 'prod';
+
+export let activeFirestoreDatabaseId: string = defaultFirestoreDatabaseId;
+
+export let db =
   import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true'
     ? getFirestore(app)
-    : getFirestore(app, (finalConfig as any).firestoreDatabaseId);
+    : getFirestore(app, defaultFirestoreDatabaseId);
+
+/**
+ * Switches the active Firestore database (e.g. isolating reviewer/test accounts
+ * to `qa-db` even in production builds). No-op when running against the local emulator.
+ */
+export function setActiveFirestore(databaseId: string): void {
+  if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') return;
+  const target = databaseId || defaultFirestoreDatabaseId;
+  if (target === activeFirestoreDatabaseId) return;
+  db = getFirestore(app, target);
+  activeFirestoreDatabaseId = target;
+}
 export const auth = getAuth(app);
 
 if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
