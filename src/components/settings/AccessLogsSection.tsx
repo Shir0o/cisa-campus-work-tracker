@@ -104,7 +104,7 @@ export default function AccessLogsSection() {
           className="px-3 py-1.5 text-sm rounded-lg border border-outline-variant bg-surface text-on-surface"
         >
           <option value="all">
-            {t('settings.access_logs_all_accounts', 'All accounts ({count})', { count: accountOptions.length })}
+            {t('settings.access_logs_all_accounts', 'All accounts ({count})').replace('{count}', String(accountOptions.length))}
           </option>
           {accountOptions.map(([uid, label]) => (
             <option key={uid} value={uid}>
