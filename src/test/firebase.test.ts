@@ -126,6 +126,21 @@ describe('Firebase Service Helpers', () => {
         handleFirestoreError(new Error('Auth Error'), OperationType.GET, null);
       }).toThrow();
     });
+
+    it('scrubs email addresses from error messages and paths', () => {
+      let thrown: Error | undefined;
+      try {
+        handleFirestoreError(
+          new Error('Permission denied for jane@example.com'),
+          OperationType.CREATE,
+          'invitations/jane@example.com'
+        );
+      } catch (error) {
+        thrown = error as Error;
+      }
+      expect(thrown?.message).toContain('[email]');
+      expect(thrown?.message).not.toContain('jane@example.com');
+    });
   });
 
   describe('logActivity', () => {

@@ -900,6 +900,8 @@ describe('widgets plugin', () => {
       'android/res/xml/widget_backup_rules.xml',
     );
     expect(backupRules).toContain('domain="sharedpref" path="widget_snapshot.xml"');
+    expect(backupRules).toContain('domain="database" path="RKStorage"');
+    expect(backupRules).toContain('domain="database" path="AsyncStorage"');
     const extractionRules = read(
       WIDGETS_DIR,
       'android/res/xml/widget_data_extraction_rules.xml',
@@ -907,6 +909,8 @@ describe('widgets plugin', () => {
     expect(extractionRules).toContain('<cloud-backup>');
     expect(extractionRules).toContain('<device-transfer>');
     expect(extractionRules.match(/path="widget_snapshot\.xml"/g)).toHaveLength(2);
+    expect(extractionRules.match(/domain="database" path="RKStorage"/g)).toHaveLength(2);
+    expect(extractionRules.match(/domain="database" path="AsyncStorage"/g)).toHaveLength(2);
   });
 
   it('lets the day-based Android widgets hear clock, time zone and reboot changes', () => {

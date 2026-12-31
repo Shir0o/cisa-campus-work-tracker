@@ -25,6 +25,19 @@ export function shouldInitSentry(dsn: string | undefined, isProd: boolean): bool
 // spans that tell us nothing about the app.
 const NOISY_HOSTS = /(^|\.)google\.com$|(^|\.)googleapis\.com$/;
 
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+
+const scrubEmails = (value: string): string => value.replace(EMAIL_PATTERN, '[email]');
+
+// Sentry UI breadcrumbs carry the element selector in `message`, which can
+// include values from aria-label/title/alt (often a person's name or email).
+const scrubUiBreadcrumbMessage = (message: string): string =>
+  scrubEmails(
+    message
+      .replace(/\b(?:aria-label|title|alt)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s\]]+)/gi, '')
+      .replace(/\[[^\]]*\]/g, '')
+  );
+
 export function isNoisyRequest(url: string): boolean {
   try {
     return NOISY_HOSTS.test(new URL(url, 'http://localhost').hostname);
@@ -66,12 +79,20 @@ export function buildSentryOptions(
 
     // PII Scrubbing Hooks
     beforeBreadcrumb(breadcrumb) {
-      // Strip sensitive user input values from UI click/input breadcrumbs
-      if (breadcrumb.category === 'ui.click' || breadcrumb.category === 'ui.input') {
+      const isUiBreadcrumb =
+        typeof breadcrumb.category === 'string' && breadcrumb.category.startsWith('ui.');
+      if (isUiBreadcrumb) {
+        // Strip sensitive user input values from UI click/input breadcrumbs
         if (breadcrumb.data) {
           delete breadcrumb.data.value;
           delete breadcrumb.data.text;
         }
+        // UI breadcrumb selectors can leak aria-label/title/alt PII.
+        if (typeof breadcrumb.message === 'string') {
+          breadcrumb.message = scrubUiBreadcrumbMessage(breadcrumb.message);
+        }
+      } else if (typeof breadcrumb.message === 'string') {
+        breadcrumb.message = scrubEmails(breadcrumb.message);
       }
       return breadcrumb;
     },
@@ -82,6 +103,24 @@ export function buildSentryOptions(
         delete event.user.email;
         delete event.user.username;
         delete event.user.ip_address;
+      }
+      if (typeof event.message === 'string') {
+        event.message = scrubEmails(event.message);
+      }
+      if (Array.isArray(event.breadcrumbs)) {
+        for (const breadcrumb of event.breadcrumbs) {
+          if (typeof breadcrumb.message === 'string') {
+            breadcrumb.message = scrubEmails(breadcrumb.message);
+          }
+          if (breadcrumb.data) {
+            for (const key of Object.keys(breadcrumb.data)) {
+              const value = breadcrumb.data[key];
+              if (typeof value === 'string') {
+                breadcrumb.data[key] = scrubEmails(value);
+              }
+            }
+          }
+        }
       }
       return event;
     },

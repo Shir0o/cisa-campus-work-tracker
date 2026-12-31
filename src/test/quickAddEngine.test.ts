@@ -35,14 +35,14 @@ const canned = {
 };
 
 describe('quick add parse (server module)', () => {
-  it('includes the note and the existing names in the prompt', () => {
+  it('includes the note but omits existing contacts from the prompt', () => {
     const prompt = buildQuickAddPrompt(
       'Met Jordan at the club table, sophomore, wants Bible study, pray for his exams',
-      existing,
     );
     expect(prompt).toContain('Met Jordan at the club table, sophomore, wants Bible study, pray for his exams');
-    expect(prompt).toContain('Jordan Lee');
-    expect(prompt).toContain('"c1"');
+    expect(prompt).not.toContain('Jordan Lee');
+    expect(prompt).not.toContain('"c1"');
+    expect(prompt).not.toContain('Existing contacts');
   });
 
   it('maps every field from the model response', async () => {

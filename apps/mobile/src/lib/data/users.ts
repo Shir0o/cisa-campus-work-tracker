@@ -62,7 +62,7 @@ export async function sendInvitation(input: { email: string; role: AppRole; invi
   try {
     await core.sendInvitation(db, { ...input, email });
   } catch (e) {
-    handleFirestoreError(e, OperationType.CREATE, `invitations/${email}`);
+    handleFirestoreError(e, OperationType.CREATE, 'invitations/[email]');
   }
 }
 
@@ -70,6 +70,6 @@ export async function revokeInvitation(email: string): Promise<void> {
   try {
     await core.revokeInvitation(db, email);
   } catch (e) {
-    handleFirestoreError(e, OperationType.DELETE, `invitations/${email.toLowerCase()}`);
+    handleFirestoreError(e, OperationType.DELETE, 'invitations/[email]');
   }
 }

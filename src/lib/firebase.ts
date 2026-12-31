@@ -153,9 +153,13 @@ export interface FirestoreErrorInfo {
   }
 }
 
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const scrubEmails = (value: string): string => value.replace(EMAIL_PATTERN, '[email]');
+
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const rawError = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: scrubEmails(rawError),
     // No email addresses: this message reaches the console, Sentry
     // breadcrumbs and Sentry error titles. The uid is enough to look someone up.
     authInfo: {
@@ -168,7 +172,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
       })) || []
     },
     operationType,
-    path
+    path: path === null ? null : scrubEmails(path)
   }
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));

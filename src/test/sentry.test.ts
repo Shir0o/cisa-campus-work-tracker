@@ -73,12 +73,24 @@ describe('sentry (web & pwa telemetry)', () => {
       if (options.beforeBreadcrumb) {
         const clickBreadcrumb = {
           category: 'ui.click',
+          message: 'click on button[aria-label="jane@example.com"][title="Jane Doe"][alt="Jane"]',
           data: { value: 'secret-input', text: 'secret-name', other: 'kept' },
         };
         const scrubbed = options.beforeBreadcrumb(clickBreadcrumb, {});
         expect(scrubbed?.data?.value).toBeUndefined();
         expect(scrubbed?.data?.text).toBeUndefined();
         expect(scrubbed?.data?.other).toBe('kept');
+        expect(scrubbed?.message).toBe('click on button');
+        expect(scrubbed?.message).not.toContain('jane@example.com');
+        expect(scrubbed?.message).not.toContain('Jane Doe');
+
+        const keypressBreadcrumb = {
+          category: 'ui.keypress',
+          message: "keypress on input[title='Jane Doe']",
+        };
+        expect(options.beforeBreadcrumb(keypressBreadcrumb, {})?.message).toBe(
+          'keypress on input'
+        );
       }
 
       // Test beforeSend user PII stripping
@@ -90,12 +102,25 @@ describe('sentry (web & pwa telemetry)', () => {
             username: 'alice',
             ip_address: '1.2.3.4',
           },
+          message: 'Could not save jane@example.com',
+          breadcrumbs: [
+            {
+              category: 'http',
+              message: 'POST /invitations/jane@example.com',
+              data: { url: 'https://example.com/?email=jane@example.com' },
+            },
+          ],
         };
         const scrubbedEvent = options.beforeSend(eventWithPii as any, {}) as any;
         expect(scrubbedEvent?.user?.id).toBe('opaque-uid-123');
         expect(scrubbedEvent?.user?.email).toBeUndefined();
         expect(scrubbedEvent?.user?.username).toBeUndefined();
         expect(scrubbedEvent?.user?.ip_address).toBeUndefined();
+        expect(scrubbedEvent?.message).toBe('Could not save [email]');
+        expect(scrubbedEvent?.breadcrumbs?.[0]?.message).toBe('POST /invitations/[email]');
+        expect(scrubbedEvent?.breadcrumbs?.[0]?.data?.url).toBe(
+          'https://example.com/?email=[email]'
+        );
       }
     });
 

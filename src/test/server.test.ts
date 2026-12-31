@@ -1102,7 +1102,7 @@ describe("POST /api/webhook/github — payload edge cases", () => {
 });
 
 describe("POST /api/smart-import/parse — prompt composition", () => {
-  it("omits contact emails and phones from the parse prompt and skips unnamed contacts", async () => {
+  it("omits existing contacts and their names, emails, phones and ids from the parse prompt", async () => {
     seedDoc("contacts", "c-x", { name: "Wren Hall", email: "wren@example.com", phone: "555-0101" });
     seedDoc("contacts", "c-y", { email: "no@name.example" });
     mockGenerateContent.mockResolvedValue({ text: JSON.stringify({ contacts: [], interactions: [], discussions: [] }) });
@@ -1110,27 +1110,31 @@ describe("POST /api/smart-import/parse — prompt composition", () => {
     const res = await request(app).post("/api/smart-import/parse").send({ text: "Met Wren" });
     expect(res.status).toBe(200);
     const contents = mockGenerateContent.mock.calls[0][0].contents as string;
-    expect(contents).toContain("Wren Hall");
-    expect(contents).toContain("c-x");
+    expect(contents).toContain("Met Wren");
+    expect(contents).not.toContain("Wren Hall");
+    expect(contents).not.toContain("c-x");
     expect(contents).not.toContain("wren@example.com");
     expect(contents).not.toContain("555-0101");
     expect(contents).not.toContain("no@name.example");
+    expect(contents).not.toContain("Existing Contacts");
   });
 
-  it("matches parsed contacts to existing contacts by email and phone locally", async () => {
+  it("matches parsed contacts to existing contacts by email, phone and name locally", async () => {
     seedDoc("contacts", "c-email", { name: "Wren Hall", email: "wren@example.com", phone: "555-0101" });
     seedDoc("contacts", "c-phone", { name: "Theo Park", phone: "(555) 0202" });
+    seedDoc("contacts", "c-name", { name: "Ama Osei" });
     mockGenerateContent.mockResolvedValue({
       text: JSON.stringify({
         contacts: [
           { tempId: "c1", name: "Wren", email: "WREN@example.com", matchedContactId: null, matchedContactName: null },
           { tempId: "c2", name: "Theo", phone: "555-0202", matchedContactId: null, matchedContactName: null },
           { tempId: "c3", name: "New Person", email: "new@example.com" },
+          { tempId: "c4", name: "Ama Osei", matchedContactId: "model-invented", matchedContactName: "Model Match" },
         ],
       }),
     });
 
-    const res = await request(app).post("/api/smart-import/parse").send({ text: "Met Wren, Theo, and New Person" });
+    const res = await request(app).post("/api/smart-import/parse").send({ text: "Met Wren, Theo, Ama, and New Person" });
     expect(res.status).toBe(200);
     const contacts = res.body.data.contacts;
     expect(contacts[0].matchedContactId).toBe("c-email");
@@ -1138,6 +1142,8 @@ describe("POST /api/smart-import/parse — prompt composition", () => {
     expect(contacts[1].matchedContactId).toBe("c-phone");
     expect(contacts[1].matchedContactName).toBe("Theo Park");
     expect(contacts[2].matchedContactId).toBeUndefined();
+    expect(contacts[3].matchedContactId).toBe("c-name");
+    expect(contacts[3].matchedContactName).toBe("Ama Osei");
   });
 });
 
@@ -2475,7 +2481,10 @@ describe("POST /api/quick-add/parse (§26)", () => {
     expect(res.body.match.map((m: { id: string }) => m.id)).toEqual(["c1", "c2"]);
     expect(res.body.interaction.notes).toBe("Met at the club table");
     expect(res.body.prayer).toBe("pray for his exams");
-    expect(mockGenerateContent.mock.calls[0][0].contents).toContain("Met Jordan at the club table");
+    const prompt = mockGenerateContent.mock.calls[0][0].contents as string;
+    expect(prompt).toContain("Met Jordan at the club table");
+    expect(prompt).not.toContain("Jordan Lee");
+    expect(prompt).not.toContain("c1");
   });
 
   it("returns 500 when Gemini returns no text", async () => {

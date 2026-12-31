@@ -3191,7 +3191,7 @@ export default function Settings() {
         return;
       }
 
-      const invitationPath = `invitations/${emailLower}`;
+      const invitationPath = 'invitations/[email]';
       try {
         await setDoc(doc(db, 'invitations', emailLower), {
           email: emailLower,
