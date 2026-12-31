@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.7](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.6...v1.20.7) (2026-12-31)
+
+
+### Bug Fixes
+
+* **privacy:** scrub Sentry/email logs, drop Gemini roster, block backups ([#2337](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2337)) ([00c2742](https://github.com/Shir0o/cisa-campus-work-tracker/commit/00c2742c6e285ea74bef81854de43e9c960536d5))
+
 ## [1.20.6](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.5...v1.20.6) (2026-12-31)
 
 
