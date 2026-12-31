@@ -1,11 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12+ backup and device-transfer rules: the widget snapshot is a
-     device-local cache and stays off backups (plugins/widgets/README.md). -->
+     device-local cache, and AsyncStorage holds device-local prefs plus the
+     Firebase Auth session, so both stay off backups and transfer
+     (plugins/widgets/README.md).
+
+     Verified in @react-native-async-storage/async-storage 2.2.0: Android uses
+     the SQLite databases RKStorage (default) and AsyncStorage (next/migration),
+     plus SQLite sidecar files; it does not use shared prefs. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="widget_snapshot.xml" />
+        <exclude domain="database" path="RKStorage" />
+        <exclude domain="database" path="RKStorage-wal" />
+        <exclude domain="database" path="RKStorage-shm" />
+        <exclude domain="database" path="RKStorage-journal" />
+        <exclude domain="database" path="AsyncStorage" />
+        <exclude domain="database" path="AsyncStorage-wal" />
+        <exclude domain="database" path="AsyncStorage-shm" />
+        <exclude domain="database" path="AsyncStorage-journal" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="widget_snapshot.xml" />
+        <exclude domain="database" path="RKStorage" />
+        <exclude domain="database" path="RKStorage-wal" />
+        <exclude domain="database" path="RKStorage-shm" />
+        <exclude domain="database" path="RKStorage-journal" />
+        <exclude domain="database" path="AsyncStorage" />
+        <exclude domain="database" path="AsyncStorage-wal" />
+        <exclude domain="database" path="AsyncStorage-shm" />
+        <exclude domain="database" path="AsyncStorage-journal" />
     </device-transfer>
 </data-extraction-rules>

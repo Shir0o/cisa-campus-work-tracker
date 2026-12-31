@@ -21,6 +21,7 @@ import { TestAccountPurgeEngine, purgePlanFingerprint } from "./src/server/testA
 import { failsClosed, rateLimitKey } from "./src/server/requestGuards";
 import {
   QUICK_ADD_SYSTEM_INSTRUCTION,
+  matchQuickAddContacts,
   resolveQuickAddAccess,
   runQuickAddParse,
   selectQuickAddContacts,
@@ -411,8 +412,8 @@ export async function createApp() {
   // AI Smart Import endpoint: parses raw text into contacts, interactions, and discussions
   app.post("/api/smart-import/parse", standardRateLimiter, async (req, res) => {
     try {
-      // Full-timers only, like the Smart Import button: the prompt carries every
-      // contact's name, email and phone, and the model's answer comes back here.
+      // Full-timers only, like the Smart Import button: the model's answer comes
+      // back here and is matched against contacts locally, never in the prompt.
       if (process.env.NODE_ENV !== "test") {
         try {
           await authorizeAdmin(req);
@@ -431,27 +432,25 @@ export async function createApp() {
 
       const db = getAdminDb();
       const contactsSnapshot = await db.collection("contacts").get();
+      // Kept server-side only for local matching; never sent to Gemini.
       const contactsList = contactsSnapshot.docs
         .map((d) => ({
           id: d.id,
-          name: d.data().name || "Unknown",
+          name: String(d.data().name || "Unknown"),
         }))
         .filter((c) => c.name !== "Unknown");
 
       const prompt = `Please parse the following unstructured text into structured contacts.
 
 Input Text:
-${text}
-
-Existing Contacts Database:
-${JSON.stringify(contactsList)}`;
+${text}`;
 
       const response = await getAiClient().models.generateContent({
         model: "gemini-3.5-flash",
         contents: prompt,
         config: {
           systemInstruction: `You are an expert assistant for a campus ministry work tracker. Parse the provided unstructured text into contacts:
-1. contacts: Individuals mentioned in the text. For each contact, infer their name, email, phone, stage ('lead', 'contact', 'follow-up', 'connected', or 'active'), spiritual background, notes/summary, and relevant tags. If a contact matches an existing contact from the provided Existing Contacts Database (by exact or close name), set matchedContactId to their existing ID and matchedContactName to their existing name; otherwise set matchedContactId and matchedContactName to null. Assign a temporary ID 'c1', 'c2', etc.`,
+1. contacts: Individuals mentioned in the text. For each contact, infer their name, email, phone, stage ('lead', 'contact', 'follow-up', 'connected', or 'active'), spiritual background, notes/summary, and relevant tags. Assign a temporary ID 'c1', 'c2', etc.`,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -470,8 +469,6 @@ ${JSON.stringify(contactsList)}`;
                     notes: { type: Type.STRING },
                     tags: { type: Type.ARRAY, items: { type: Type.STRING } },
                     spiritualBackground: { type: Type.STRING },
-                    matchedContactId: { type: Type.STRING, nullable: true },
-                    matchedContactName: { type: Type.STRING, nullable: true },
                   },
                   required: ["tempId", "name"],
                 },
@@ -493,8 +490,8 @@ ${JSON.stringify(contactsList)}`;
         throw new Error(`Failed to parse AI response: ${parseErr.message || String(parseErr)}`);
       }
 
-      // Match email/phone locally against the in-memory snapshot so PII never
-      // enters the Gemini prompt.
+      // Match email/phone/name locally against the in-memory snapshot so PII
+      // never enters the Gemini prompt, and ignore any model-supplied match.
       const byEmail = new Map<string, { id: string; name: string }>();
       const byPhone = new Map<string, { id: string; name: string }>();
       for (const d of contactsSnapshot.docs) {
@@ -508,7 +505,8 @@ ${JSON.stringify(contactsList)}`;
         if (digits) byPhone.set(digits, { id: d.id, name });
       }
       for (const contact of parsed.contacts || []) {
-        if (contact.matchedContactId) continue;
+        delete contact.matchedContactId;
+        delete contact.matchedContactName;
         const emailMatch =
           typeof contact.email === "string"
             ? byEmail.get(contact.email.trim().toLowerCase())
@@ -523,6 +521,17 @@ ${JSON.stringify(contactsList)}`;
         if (phoneMatch) {
           contact.matchedContactId = phoneMatch.id;
           contact.matchedContactName = phoneMatch.name;
+          continue;
+        }
+        const contactName = typeof contact.name === "string" ? contact.name.trim() : "";
+        const nameMatches = matchQuickAddContacts(contactName, contactsList);
+        const nameMatch =
+          nameMatches.find(
+            (match) => match.name.trim().toLowerCase() === contactName.toLowerCase(),
+          ) ?? nameMatches[0];
+        if (nameMatch) {
+          contact.matchedContactId = nameMatch.id;
+          contact.matchedContactName = nameMatch.name;
         }
       }
 
@@ -537,8 +546,8 @@ ${JSON.stringify(contactsList)}`;
 
   // Quick add (cut-or-keep §26): the same model as Smart Import, but open to
   // any approved teammate and scoped to one person's next step. The parse/merge
-  // is pure (src/server/quickAddEngine); this route only supplies Gemini, the
-  // contacts the caller may match, and the response.
+  // is pure (src/server/quickAddEngine); this route supplies Gemini the note
+  // only, and keeps the caller's contacts server-side for local matching.
   app.post("/api/quick-add/parse", standardRateLimiter, async (req, res) => {
     try {
       // Any approved teammate — Full-timer or Trainee — may parse a note. The
@@ -577,6 +586,7 @@ ${JSON.stringify(contactsList)}`;
         ? db.collection("contacts")
         : db.collection("contacts").where("visibleTo", "array-contains", access.uid);
       const contactsSnapshot = await contactsQuery.get();
+      // Used only for local name matching; never included in the Gemini prompt.
       const contacts = selectQuickAddContacts(
         contactsSnapshot.docs.map((d) => ({
           id: d.id,

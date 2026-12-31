@@ -123,16 +123,20 @@ export function handleFirestoreError(
   path: string | null,
   options?: { rethrow?: boolean },
 ): never;
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const scrubEmails = (value: string): string => value.replace(EMAIL_PATTERN, '[email]');
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null,
   options?: { rethrow?: boolean },
 ) {
+  const rawError = error instanceof Error ? error.message : String(error);
   const info = {
-    error: error instanceof Error ? error.message : String(error),
+    error: scrubEmails(rawError),
     operationType,
-    path,
+    path: path === null ? null : scrubEmails(path),
     authInfo: {
       userId: auth.currentUser?.uid,
     },
@@ -140,7 +144,7 @@ export function handleFirestoreError(
   captureFirestoreError({
     error: info.error,
     operationType,
-    path,
+    path: info.path,
     userId: auth.currentUser?.uid,
   });
   console.error('Firestore Error: ', JSON.stringify(info));

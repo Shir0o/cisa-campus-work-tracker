@@ -46,8 +46,8 @@ export function resolveQuickAddAccess(
     return { allowed: false, reason: "User is not approved", uid, seesAll: false };
   }
   if (caller.role === "admin") {
-    // The whole directory goes to the model, so the admin path keeps the MFA
-    // bar every other admin route holds.
+    // The whole directory is available for local matching, so the admin path
+    // keeps the MFA bar every other admin route holds.
     if (caller.secondFactor !== true) {
       return { allowed: false, reason: "Multi-factor authentication required", uid, seesAll: false };
     }
@@ -109,16 +109,13 @@ export const QUICK_ADD_SYSTEM_INSTRUCTION = `You are an assistant for a campus m
 - reminder: a follow-up to come back to — when (yyyy-MM-dd) and text (what to do).
 Never invent a person, a prayer, or a reminder the note does not mention. Omit parts the note does not have.`;
 
-/** The prompt handed to Gemini: the note, plus the names already in the
- *  directory so the model does not duplicate a person it can see. */
-export function buildQuickAddPrompt(text: string, contacts: QuickAddExistingContact[]): string {
+/** The prompt handed to Gemini: only the note. Contacts stay server-side and
+ *  are matched locally after parsing, so names and IDs never leave the server. */
+export function buildQuickAddPrompt(text: string, _contacts?: QuickAddExistingContact[]): string {
   return `Parse this quick note about one person.
 
 Note:
-${text}
-
-Existing contacts (for context only; a separate match step decides who this is):
-${JSON.stringify(contacts.map(({ id, name }) => ({ id, name })))}`;
+${text}`;
 }
 
 /** First + last name, lower-cased — the key matching uses on both sides. */
@@ -250,7 +247,7 @@ export async function runQuickAddParse(
   input: { text: string; contacts: QuickAddExistingContact[] },
   generate: QuickAddGenerate,
 ): Promise<QuickAddParseResponse> {
-  const prompt = buildQuickAddPrompt(input.text, input.contacts);
+  const prompt = buildQuickAddPrompt(input.text);
   const raw = await generate(prompt);
   return buildQuickAddResult(parseQuickAddModelResponse(raw), input.contacts);
 }
