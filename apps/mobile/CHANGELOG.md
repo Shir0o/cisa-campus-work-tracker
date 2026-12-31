@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.6](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.5...v1.20.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* **mobile:** update minimatch override to &gt;=11.0.25 (alert [#303](https://github.com/Shir0o/cisa-campus-work-tracker/issues/303)) ([#2331](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2331)) ([f51384b](https://github.com/Shir0o/cisa-campus-work-tracker/commit/f51384bedfa9895db3c8b5664509faca70b4109c))
+
 ## [1.20.5](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.4...v1.20.5) (2026-12-28)
 
 
