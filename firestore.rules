@@ -100,6 +100,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // A test account (ADR 0056): the store reviewer's login, or one a
+    // Full-timer marked. The owner's account can never be one. Only ever read
+    // after a role check, so the users document is known to exist.
+    function isTestAccount() {
+      return !isSuperAdmin() && (
+        isOwner('3nXoV00ITOTPcg2Zxam85OmCD3Z2') ||
+        getStoredUser().get('testAccountSince', null) != null
+      );
+    }
+
     // --- COLLECTION RULES ---
 
     // 2. Users Collection
@@ -108,7 +118,7 @@ service cloud.firestore {
         return data.keys().hasAll(['email', 'displayName', 'role', 'approved']) &&
                data.keys().hasOnly(['email', 'displayName', 'photoURL', 'role', 'approved',
                                     'team', 'weeklyRemindersOff', 'weeklyReminderAt',
-                                    'reporterLabel', 'createdAt', 'updatedAt']) &&
+                                    'reporterLabel', 'testAccountSince', 'createdAt', 'updatedAt']) &&
                data.email is string && data.email.size() <= 128 &&
                data.displayName is string && data.displayName.size() <= 128 &&
                (data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 512)) &&
@@ -148,6 +158,18 @@ service cloud.firestore {
         return existing().get('weeklyRemindersOff', null) == incoming().get('weeklyRemindersOff', null);
       }
 
+      // Marking a test account silences it and lets the nightly job clear what
+      // it makes from then on, so only a real Full-timer sets or lifts the mark,
+      // never on themselves or the owner, and only with the server's time.
+      function testMarkUnchanged() {
+        return existing().get('testAccountSince', null) == incoming().get('testAccountSince', null);
+      }
+      function mayChangeTestMark(userId) {
+        return isAdmin() && !isTestAccount() && !isOwner(userId) &&
+               existing().get('email', '').lower() != 'yilongwang05@gmail.com' &&
+               incoming().get('testAccountSince', null) in [null, request.time];
+      }
+
       // The store-review account is a submission fixture in production: no
       // client may unapprove, demote, rename its email, or delete its profile.
       function isProtectedReviewer() {
@@ -170,6 +192,8 @@ service cloud.firestore {
                       isValidUser(incoming()) &&
                       // Nobody signs themselves onto a team on the way in.
                       (isAdmin() || incoming().get('team', null) == null) &&
+                      // Nor does anyone arrive already marked a test account.
+                      incoming().get('testAccountSince', null) == null &&
                       // Self-registration defaults: unapproved Trainee OR check invitation
                       (
                         (incoming().approved == false && incoming().role == 'manager') || 
@@ -186,7 +210,7 @@ service cloud.firestore {
                       );
 
       allow update: if isValidId(userId) && (
-                      (isManager() && (isAdmin() || (teamUnchanged() && managerRoleChangeAllowed(userId))) && weeklyRemindersOffUnchanged() && isValidUser(incoming())) ||
+                      (isManager() && (isAdmin() || (teamUnchanged() && managerRoleChangeAllowed(userId))) && weeklyRemindersOffUnchanged() && (testMarkUnchanged() || mayChangeTestMark(userId)) && isValidUser(incoming())) ||
                       (isOwner(userId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt', 'weeklyRemindersOff']) &&
                        incoming().email == existing().email &&
@@ -1047,7 +1071,11 @@ service cloud.firestore {
                         incoming().userId != 'ALL_ADMINS' &&
                         exists(/databases/$(database)/documents/users/$(incoming().userId)) &&
                         get(/databases/$(database)/documents/users/$(incoming().userId)).data.approved == true
-                      ));
+                      )) &&
+                      // A test account alerts nobody but itself (ADR 0056). The
+                      // rule holds for every app version already installed: a
+                      // refused bell entry is dropped quietly by the client.
+                      (incoming().userId == request.auth.uid || !isTestAccount());
       
       // Full-timers' blanket access covers marking read / dismissing ALL_ADMINS broadcasts.
       allow update: if isValidId(notificationId) && isSignedIn() && (

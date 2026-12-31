@@ -14,6 +14,7 @@ import dotenv from "dotenv";
 import { FeedbackPipeline } from "./src/server/feedbackPipeline";
 import { OWNER_EMAIL } from "./src/lib/permissions";
 import { roleClaimFor, mergeRoleClaim } from "./packages/core/src/roleClaim";
+import { isMarkedTestAccount } from "./packages/core/src/testAccounts";
 import { buildAttendancePreview } from "./src/lib/sync/attdCorrelator";
 import { visibleToOf, type ContactTies } from "./src/lib/contactTies";
 import { ContactCombineEngine, ContactEngineError } from "./src/server/contactEngine";
@@ -1045,6 +1046,16 @@ ${text}`;
       const recent = Number.isFinite(createdMs) && age >= -60_000 && age <= SIGNUP_NOTIFY_WINDOW_MS;
       if (!data || !tags.includes("New Sign Up") || !recent) {
         return res.status(404).json({ error: "No recent sign-up with that id." });
+      }
+
+      // Someone the store reviewer or a marked test account added is not news
+      // to the team (ADR 0056).
+      const addedBy = typeof data.createdBy === "string" ? data.createdBy : "";
+      if (addedBy) {
+        const adder = await db.collection("users").doc(addedBy).get();
+        if (isMarkedTestAccount({ uid: addedBy, ...(adder.exists ? adder.data() : {}) })) {
+          return res.status(200).json({ success: true, testAccount: true });
+        }
       }
 
       const notifRef = db.collection("notifications").doc(`signup-${contactId}`);

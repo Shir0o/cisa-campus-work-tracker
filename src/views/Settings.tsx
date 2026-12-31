@@ -48,6 +48,7 @@ import {
   RefreshCw,
   BookOpen,
   ChevronUp,
+  FlaskConical,
 } from 'lucide-react';
 import { cn, getUserInitials } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -88,6 +89,7 @@ import {
 } from '../lib/weeklyReminders';
 import { effectiveRole, isRealPerson } from '../lib/permissions';
 import { isReviewerAccount } from '../lib/reviewerAccount';
+import { isMarkedTestAccount } from '../../packages/core/src/testAccounts';
 import {
   addStage,
   applyStageReorder,
@@ -1629,6 +1631,7 @@ function MemberCard({
   canRemove,
   onEdit,
   onRemove,
+  onToggleTestAccount,
 }: {
   user: AppUser;
   isYou: boolean;
@@ -1636,6 +1639,7 @@ function MemberCard({
   canRemove: boolean;
   onEdit: () => void;
   onRemove: () => void;
+  onToggleTestAccount: () => void;
 }) {
   const { t } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1668,6 +1672,11 @@ function MemberCard({
               {t('common.you', 'You')}
             </span>
           )}
+          {isMarkedTestAccount(user) && (
+            <span className="text-[10px] text-on-surface-variant border border-outline-variant bg-surface rounded-full px-1.5 py-0.5 leading-none shrink-0">
+              {t('settings.test_account', 'Test account')}
+            </span>
+          )}
         </div>
         <div className="text-[13px] text-on-surface-variant truncate">
           {roleLabel(t, user.role)} · {user.email}
@@ -1695,6 +1704,20 @@ function MemberCard({
                   className="w-full flex items-center gap-2 px-3 py-2 text-sm text-on-surface hover:bg-surface-container-high text-left pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center"
                 >
                   <Pencil className="w-3.5 h-3.5" /> {t('settings.edit_member', 'Edit member')}
+                </button>
+              )}
+              {canEdit && user.email?.toLowerCase() !== OWNER_EMAIL && (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onToggleTestAccount();
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-sm text-on-surface hover:bg-surface-container-high text-left pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center"
+                >
+                  <FlaskConical className="w-3.5 h-3.5" />{' '}
+                  {user.testAccountSince != null
+                    ? t('settings.unmark_test_account', 'Not a test account')
+                    : t('settings.mark_test_account', 'Mark as test account')}
                 </button>
               )}
               {canRemove && (
@@ -3255,6 +3278,27 @@ export default function Settings() {
     }
   };
 
+  // The mark silences the account and lets the nightly job clear what it makes
+  // from then on (ADR 0056), so putting it on always asks first.
+  const toggleTestAccount = async (u: AppUser) => {
+    if (isReviewerAccount(u)) return;
+    const marked = u.testAccountSince != null;
+    const question = t(
+      'settings.mark_test_account_confirm',
+      'Mark {name} as a test account? Nobody will hear about what it does, and whatever it adds from now on is cleared every night. Only do this for an account that is not a real person.',
+    ).replace('{name}', () => u.displayName || u.email);
+    if (!marked && !confirm(question)) return;
+    const userPath = `users/${u.uid}`;
+    try {
+      await updateDoc(doc(db, 'users', u.uid), {
+        testAccountSince: marked ? deleteField() : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, userPath);
+    }
+  };
+
   const matchesSearch = (u: { email: string; displayName?: string }) =>
     u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
     (u.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ?? false);
@@ -3400,6 +3444,7 @@ export default function Settings() {
                 canRemove={isManager && !isYou && !isReviewerAccount(u)}
                 onEdit={() => setEditTarget(u)}
                 onRemove={() => setRemoveTarget(u)}
+                onToggleTestAccount={() => toggleTestAccount(u)}
               />
             );
           })}

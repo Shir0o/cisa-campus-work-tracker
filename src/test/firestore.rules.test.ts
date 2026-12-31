@@ -4492,6 +4492,26 @@ describeRules('Firestore Security Rules', () => {
       await assertFails(setDoc(doc(db, 'notifications', 'bad-pending'), notif('pending1')));
     });
 
+    it('N0e: a test account alerts nobody but itself — the reviewer, or a marked Full-timer or Trainee (ADR 0056)', async () => {
+      await seedUsers();
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const users = collection(context.firestore(), 'users');
+        await setDoc(doc(users, REVIEWER_ACCOUNT_UID), { role: 'admin', approved: true });
+        await setDoc(doc(users, 'markedft'), { role: 'admin', approved: true, testAccountSince: new Date() });
+        await setDoc(doc(users, 'markedtr'), { role: 'manager', approved: true, testAccountSince: new Date() });
+      });
+      const notif = (userId: string) => ({
+        userId, title: 'Hi', message: 'msg', type: 'info', read: false, createdAt: serverTimestamp(),
+      });
+      for (const uid of [REVIEWER_ACCOUNT_UID, 'markedft', 'markedtr']) {
+        const db = getFirestore({ uid });
+        await assertFails(setDoc(doc(db, 'notifications', `${uid}-one`), notif('trainee2')));
+        await assertFails(setDoc(doc(db, 'notifications', `${uid}-all`), notif('ALL_ADMINS')));
+        // The "send me a test" button in Settings still works.
+        await assertSucceeds(setDoc(doc(db, 'notifications', `${uid}-self`), notif(uid)));
+      }
+    });
+
     it('N1: the recipient can mark their own personal notification read', async () => {
       await seedUsers();
       await seedPersonalNotif('trainee2');
@@ -5701,6 +5721,50 @@ describeRules('Firestore Security Rules', () => {
 
       // Other edits that preserve its approved admin identity remain allowed.
       await assertSucceeds(updateDoc(reviewer, { displayName: 'App Store Reviewer', updatedAt: serverTimestamp() }));
+    });
+
+    it('only a real Full-timer marks a test account, never on themselves, with the server time (ADR 0056)', async () => {
+      await seedReviewer();
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        for (const uid of ['trainee1', 'trainee2']) {
+          await setDoc(doc(context.firestore(), 'users', uid), {
+            email: `${uid}@example.com`, displayName: uid, photoURL: null, role: 'manager', approved: true,
+          });
+        }
+      });
+      const target = (uid: string, id: string) => doc(getFirestore({ uid }), 'users', id);
+
+      await assertFails(updateDoc(target('trainee2', 'trainee1'), { testAccountSince: serverTimestamp() }));
+      await assertFails(updateDoc(target('trainee1', 'trainee1'), { testAccountSince: serverTimestamp() }));
+      await assertFails(updateDoc(target(REVIEWER_ACCOUNT_UID, 'trainee1'), { testAccountSince: serverTimestamp() }));
+      await assertFails(updateDoc(target('admin1', 'admin1'), { testAccountSince: serverTimestamp() }));
+      await assertFails(updateDoc(target('admin1', 'trainee1'), { testAccountSince: new Date('2020-01-01T00:00:00Z') }));
+
+      await assertSucceeds(updateDoc(target('admin1', 'trainee1'), { testAccountSince: serverTimestamp() }));
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), 'users', 'owner1'), {
+          email: 'yilongwang05@gmail.com', displayName: 'Owner', photoURL: null, role: 'admin', approved: true,
+        });
+      });
+      await assertFails(updateDoc(target('admin1', 'owner1'), { testAccountSince: serverTimestamp() }));
+      // A marked account cannot lift its own mark; a Trainee's other edits keep it.
+      await assertFails(updateDoc(target('trainee1', 'trainee1'), { testAccountSince: deleteField() }));
+      await assertSucceeds(updateDoc(target('trainee2', 'trainee1'), { displayName: 'Renamed' }));
+      await assertSucceeds(updateDoc(target('admin1', 'trainee1'), { testAccountSince: deleteField() }));
+    });
+
+    it('nobody signs up already marked', async () => {
+      const profile = { email: 'new@example.com', displayName: 'New', photoURL: null, role: 'manager', approved: false };
+      const ref = doc(getFirestore({ uid: 'new1', email: 'new@example.com' }), 'users', 'new1');
+      await assertFails(setDoc(ref, { ...profile, testAccountSince: serverTimestamp() }));
+      await assertSucceeds(setDoc(ref, profile));
+    });
+
+    it('keeps the clean-up copies from every client', async () => {
+      await seedReviewer();
+      const db = getFirestore({ uid: 'admin1', email: 'admin@example.com' });
+      await assertFails(getDocs(collection(db, 'testCleanup')));
+      await assertFails(setDoc(doc(db, 'testCleanup', 'x'), { path: 'tasks/t' }));
     });
   });
 

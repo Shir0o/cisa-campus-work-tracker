@@ -143,6 +143,17 @@ describe("firestoreWeeklyDeps — the Full-timer's count (#1336)", () => {
     );
   });
 
+  it("leaves out what a test account added (ADR 0056)", async () => {
+    const db = fakeDb([
+      ...users,
+      { path: "users/marked", data: { role: "manager", testAccountSince: RECENT } },
+      ...contacts,
+      { path: "contacts/junk", data: { createdBy: "marked", createdAt: RECENT } },
+    ]);
+    const staff = await firestoreWeeklyDeps(db as never).staff();
+    expect(staff.find((s) => s.uid === "ft1")?.toWorkThrough).toBe(3);
+  });
+
   it("leaves out the people the Full-timer keeps on their own My Day", async () => {
     const db = fakeDb([
       ...users,

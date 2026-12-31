@@ -1,5 +1,6 @@
 import { isTrainee, fullTimerIds } from "./walking";
 import { isOpenMentionFor } from "../../packages/core/src/mentions";
+import { withoutTestAuthors } from "../../packages/core/src/testAccounts";
 import type { ThreadKind, ThreadMessageWithContact } from "./threads";
 
 export type { ThreadMessageWithContact };
@@ -37,12 +38,13 @@ const ms = (iso: string) => {
 // mirroring inboxItemsFor so the trainee cockpit stays trivially testable.
 export function traineeWaitingItems(
   uid: string,
-  threads: ThreadMessageWithContact[],
+  allThreads: ThreadMessageWithContact[],
   allowedContactIds?: Set<string>,
 ): InboxItem[] {
   // A trainee's "what's waiting on you": nudges + questions from ANY full-timer
   // (no pairing — every full-timer stands over every trainee). Newest-first.
   if (!isTrainee(uid)) return [];
+  const threads = withoutTestAuthors(allThreads, (m) => m.from, uid);
   const fts = fullTimerIds();
 
   const items: InboxItem[] = [];

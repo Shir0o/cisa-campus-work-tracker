@@ -30,6 +30,7 @@ import {
   runAskReminders,
   runWeeklyReminders,
 } from "./reminders";
+import { firestoreCleanupDeps, runTestCleanup } from "./testCleanup";
 import { attendanceChangedIds, firestoreStageDeps, runStageAuto } from "./stageAuto";
 import { mergeRoleClaim, roleClaimFor } from "../../packages/core/src/roleClaim";
 import { expoPushDeviceId } from "../../packages/core/src/pushDeviceId";
@@ -262,6 +263,21 @@ function scheduledWeeklyRemindersFor(database: string) {
 
 export const scheduledWeeklyRemindersProd = scheduledWeeklyRemindersFor("prod");
 export const scheduledWeeklyRemindersQa = scheduledWeeklyRemindersFor("qa-db");
+
+/** Every night on campus time, clear what test accounts left behind (ADR 0056).
+ *  Prod only: the QA database is there to be filled with test data. */
+export const scheduledTestCleanupProd = onSchedule(
+  {
+    schedule: "30 3 * * *",
+    timeZone: "America/Los_Angeles",
+    region: "us-east1",
+    timeoutSeconds: 300,
+  },
+  async () => {
+    const result = await runTestCleanup(firestoreCleanupDeps(getFirestore("prod")));
+    console.log("[TestCleanup] prod run complete:", result);
+  },
+);
 
 // Stage auto-move (Dec 2026): a person moves forward through First Contact,
 // Second Contact, Regular and Bible Study (2+) on their own, and gets a Group

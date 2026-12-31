@@ -21,6 +21,7 @@ import {
   reviewedStackIds,
   type AroundTeamInput,
 } from "../../packages/core/src/aroundTeam";
+import { applyTestAccounts, isTestAccountUid } from "../../packages/core/src/testAccounts";
 import type { Firestore } from "firebase-admin/firestore";
 
 export interface ReminderDeps {
@@ -250,6 +251,9 @@ export function firestoreWeeklyDeps(db: Firestore): WeeklyReminderDeps {
         db.collectionGroup("threads").where("kind", "==", "nudge").get(),
       ]);
 
+      // The counts below leave out what a test account did (ADR 0056).
+      applyTestAccounts(usersSnap.docs.map((d) => ({ uid: d.id, testAccountSince: d.data().testAccountSince })));
+
       // Reach: anyone with a logged Interaction, or ever present at a Gathering.
       const reached = new Set<string>();
       for (const d of interactionsSnap.docs) {
@@ -283,7 +287,7 @@ export function firestoreWeeklyDeps(db: Firestore): WeeklyReminderDeps {
       const openAsksByContact = new Map<string, number>();
       for (const doc of nudgeSnap.docs) {
         const data = doc.data();
-        if (data.closedAt) continue;
+        if (data.closedAt || isTestAccountUid(data.from)) continue;
         const contactId = doc.ref.parent.parent?.id ?? "";
         openAsksByContact.set(contactId, (openAsksByContact.get(contactId) ?? 0) + 1);
       }

@@ -21,6 +21,7 @@ import { DAY_MS, daysSince, parseMs, toLocalDate, type Leader } from "./myday";
 import { dueInDays } from "./queue";
 import { firstName } from "./history";
 import { isTestAccount } from "./settings";
+import { withoutTestAuthors } from "./testAccounts";
 import type { AppUser, Contact, Event, PrayerRecord, PrayerRequest, Task } from "./types";
 
 /** A person is "gone quiet" once this many days have passed since a touch. */
@@ -78,7 +79,7 @@ export interface FtTodoSplit {
 export function ftTodos(tasks: Task[], uid: string, now: number = Date.now()): FtTodoSplit {
   const today: { t: Task; d: number }[] = [];
   const laterThisWeek: { t: Task; d: number }[] = [];
-  for (const t of tasks) {
+  for (const t of withoutTestAuthors(tasks, (x) => x.createdById, uid)) {
     if (t.assigneeId !== uid) continue;
     if (t.status === "completed" || t.status === "canceled") continue;
     const d = dueInDays(t.dueDate, now);

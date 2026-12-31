@@ -13,6 +13,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import {
   applyRoster,
+  applyTestAccounts,
   applyPartners,
   isAppOwner,
   canSimulateRole,
@@ -234,6 +235,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // lib functions know who is a full-timer (issue #549).
     return subscribeUsers((users) => {
       applyRoster(users.map((u) => ({ uid: u.uid, role: u.role, approved: u.approved })));
+      applyTestAccounts(users);
     });
   }, [user?.uid, isApproved]);
 
