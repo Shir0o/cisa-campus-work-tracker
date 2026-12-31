@@ -1,0 +1,35 @@
+title = "CISA Campus Work Tracker Secret Scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "leaked-reviewer-password"
+description = "Previously leaked App Store reviewer password must never be committed"
+regex = '''TestReviewer2026!'''
+
+[[rules]]
+id = "reviewer-account-hardcoded-password"
+description = "Hardcoded non-placeholder password near the reviewer account email"
+regex = '''(?is)reviewer-appstore@yourdomain\.com.{0,200}password\s*[:=]\s*['"][^'"]+['"]'''
+
+[[rules]]
+id = "checklist-plaintext-credentials"
+description = "Plaintext credentials or bypass codes in APP_STORE_RELEASE_CHECKLIST.md"
+regex = '''(?i)(?:Password|Static 2FA Bypass Code)\s*:\s*`?[^\s`\n]{4,}`?'''
+path = '''APP_STORE_RELEASE_CHECKLIST\.md'''
+
+  [[rules.allowlists]]
+  regexes = [
+    '''the reviewer''',
+    '''supplied in''',
+  ]
+
+[allowlist]
+description = "Allow gitleaks config patterns and emulator-only placeholder password"
+paths = [
+  '''^\.gitleaks\.toml$''',
+]
+regexes = [
+  '''password123''',
+]

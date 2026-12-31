@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.8](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.7...v1.20.8) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** pin ws and glob overrides to patched versions (closes [#2339](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2339)) ([#2341](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2341)) ([f7ad018](https://github.com/Shir0o/cisa-campus-work-tracker/commit/f7ad0186e543c05de15fb7a18520510cdc5340aa))
+
 ## [1.20.7](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.6...v1.20.7) (2026-12-31)
 
 
