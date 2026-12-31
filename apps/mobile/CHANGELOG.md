@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.8...v1.21.0) (2026-12-31)
+
+
+### Features
+
+* **accounts:** silence test accounts and clear what they leave nightly ([#2340](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2340)) ([e5a5c13](https://github.com/Shir0o/cisa-campus-work-tracker/commit/e5a5c137be9e9a63ff0fbc2368d92ee8524ded91))
+
 ## [1.20.8](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.7...v1.20.8) (2026-12-31)
 
 
