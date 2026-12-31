@@ -94,7 +94,7 @@ service cloud.firestore {
     // after a role check, so the users document is known to exist.
     function isTestAccount() {
       return !isSuperAdmin() && (
-        request.auth.uid == '3nXoV00ITOTPcg2Zxam85OmCD3Z2' ||
+        isOwner('3nXoV00ITOTPcg2Zxam85OmCD3Z2') ||
         getStoredUser().get('testAccountSince', null) != null
       );
     }
