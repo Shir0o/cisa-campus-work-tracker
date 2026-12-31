@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.21.0...v1.22.0) (2026-12-31)
+
+
+### Features
+
+* **security:** isolate reviewer accounts to qa-db and log access ([#2344](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2344)) ([b9ed36d](https://github.com/Shir0o/cisa-campus-work-tracker/commit/b9ed36d8f106f8a003f8ced945329871ba2e231a))
+
 ## [1.21.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.20.8...v1.21.0) (2026-12-31)
 
 
