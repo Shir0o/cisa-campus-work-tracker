@@ -40,23 +40,28 @@ export default function AccessLogsSection() {
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    const q = query(collection(db, 'accessLogs'), orderBy('createdAt', 'desc'), limit(150));
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        setLogs(
-          snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<AccessLogEntry, 'id'>),
-          })),
-        );
-        setLoading(false);
-      },
-      () => {
-        setLoading(false);
-      },
-    );
-    return unsub;
+    try {
+      const q = query(collection(db, 'accessLogs'), orderBy('createdAt', 'desc'), limit(150));
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          setLogs(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<AccessLogEntry, 'id'>),
+            })),
+          );
+          setLoading(false);
+        },
+        () => {
+          setLoading(false);
+        },
+      );
+      return unsub;
+    } catch {
+      setLoading(false);
+      return undefined;
+    }
   }, []);
 
   const accountOptions = useMemo(() => {
