@@ -10,4 +10,4 @@ export {
   isReviewerAccount,
   isTestOrReviewerAccount,
   type AccountIdentity,
-} from '@cisa/core';
+} from '../../packages/core/src/reviewerAccount';

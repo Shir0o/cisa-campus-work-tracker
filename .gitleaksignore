@@ -1,10 +1,11 @@
-# Pre-existing false positives (public Firebase client API keys, storage key names, UUIDs, and test fixtures)
+# Pre-existing false positives (public Firebase client API keys, storage key names, UUIDs, UIDs, and test fixtures)
 apps/mobile/google-services.json:gcp-api-key:64
 apps/mobile/eas.json:generic-api-key:62
 apps/mobile/eas.json:gcp-api-key:21
 apps/mobile/eas.json:gcp-api-key:33
 apps/mobile/eas.json:gcp-api-key:44
-apps/mobile/src/lib/AuthProvider.tsx:generic-api-key:45
+apps/mobile/src/lib/AuthProvider.tsx:generic-api-key:46
+firestore.rules:generic-api-key:22
 mcp/test/rest-store.test.ts:private-key:32
 packages/core/src/impersonate.ts:generic-api-key:4
 functions/__/firebase/init.json.ts:gcp-api-key:16
