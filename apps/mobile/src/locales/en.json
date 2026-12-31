@@ -131,7 +131,7 @@
     "data_push_tokens_label": "Push Notification Tokens:",
     "data_push_tokens_body": "Expo Push / Web Push tokens for delivery of reminders and updates.",
     "data_vault_label": "Full-timer Credential Vault:",
-    "data_vault_body": "Encrypted third-party login entries (label, username, password, URL, notes) for shared ministry accounts. Entries are encrypted in the browser with a key derived from a Full-timer passphrase the server never sees or stores, and only Full-timers can add, reveal, edit or delete them. An append-only audit log records vault actions. Entries are retained until deleted or rotated, or until a vault reset deletes every entry.",
+    "data_vault_body": "Encrypted third-party login entries (label, username, password, URL, notes) for shared ministry accounts. Entries are encrypted in the browser with a key derived from a Full-timer passphrase the server never sees or stores, and only Full-timers can add, reveal, edit or delete them. Entries are retained until deleted or rotated, or until a vault reset deletes every entry.",
     "usage_title": "3. How Data Is Used",
     "usage_body1": "Collected data is processed strictly for enterprise authentication, access control, audit logging, and core workflow operations within your workspace. We do not sell, track, or share your data with third-party advertisers.",
     "usage_body2": "Server-side AI processing (e.g. Smart Import, for Full-timers, and Quick add, for Full-timers and Trainees, parsing notes via the Google Gemini API) operates strictly for real-time extraction and is not used to train public machine learning models.",
