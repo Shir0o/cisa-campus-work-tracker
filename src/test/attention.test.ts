@@ -16,6 +16,7 @@ import {
 } from "../lib/attention";
 import { UserEntityState, __resetUserEntityStateCache } from "../lib/userEntityState";
 import type { Contact, Interaction } from "../types";
+import { REVIEWER_ACCOUNT_UID, applyTestAccounts } from "../../packages/core/src/testAccounts";
 import type { ThreadMessage, ThreadMessageWithContact } from "../lib/threads";
 
 describe("partitionAttentionStacks (#595)", () => {
@@ -379,6 +380,30 @@ describe("buildAttentionItems — the ties, not the role", () => {
 // surfaced it. The feeds treat a creator-less contact as team work: it becomes
 // a card for every Full-timer, and stays out of a Trainee's feed until someone
 // is put on them (#1024 phase 4 preserved).
+
+describe("buildAttentionItems — test accounts (ADR 0056)", () => {
+  const at = new Date().toISOString();
+  const contacts = [
+    { id: "c_mine", name: "Ben", stage: "Unassigned", createdBy: "ft1", createdAt: at },
+    { id: "c_test", name: "zzz", stage: "Unassigned", createdBy: "marked", createdAt: at },
+  ] as Contact[];
+  const interactions = [
+    { id: "i_test", contactId: "c_mine", userId: REVIEWER_ACCOUNT_UID, createdAt: at },
+    { id: "i_real", contactId: "c_mine", userId: "t1", createdAt: at },
+  ] as unknown as Interaction[];
+  const ids = (uid: string) =>
+    buildAttentionItems({ role: "admin", uid, contacts, interactions }).map((i) => i.id).sort();
+
+  it("makes no card from what the reviewer or a marked account did, for anyone but itself", () => {
+    applyTestAccounts([{ uid: "marked", testAccountSince: at }]);
+    try {
+      expect(ids("ft1")).toEqual(["interaction:i_real"]);
+      expect(ids("marked")).toContain("interaction:i_test");
+    } finally {
+      applyTestAccounts([]);
+    }
+  });
+});
 
 describe("buildAttentionItems — creator-less sign-up contacts (#1071)", () => {
   const signup = (over: Partial<Contact> = {}): Contact =>

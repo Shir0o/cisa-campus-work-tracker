@@ -215,8 +215,16 @@ _Avoid_: Tag, ping, callout
 An administrative action available to Full-timers in Settings that scrubs non-person test accounts (matching `reviewer*` or `cisa*` emails, or service/review account display names) and their associated traces (invitations, personal prayers, and interaction logs on contacts) across the system. It uses a two-phase dry-run scan and confirmation flow to prevent accidental data loss.
 _Avoid_: Reset database, wipe users, factory reset
 
+**Test account**:
+An account that is not a person: the **Reviewer Account**, or one a Full-timer has marked in Settings > Your team. Recognised only by that login or that mark, never by its name. What it does alerts nobody else, is left out of everyone else's cards, lists, counts and History, and is cleared by the **Nightly test clean-up**; the account itself still sees what it made (ADR 0056).
+_Avoid_: Demo user, bot, fake account
+
+**Nightly test clean-up**:
+The 3:30 AM job that removes what a **Test account** made, once it is a day old and only from after the account was marked: announcements, to-dos, history entries, people, interactions and messages. Anything a real person has since edited, answered or tied themselves to is left for a Full-timer. A copy of each removed item is kept for 30 days and can be put back. Distinct from **Test Account Purge**, which a Full-timer runs by hand and which deletes the accounts themselves.
+_Avoid_: Purge, wipe, reset
+
 **Reviewer Account**:
-A seeded, non-person account a store reviewer signs in with, because the app is access-gated and has no self-registration. One of the `reviewer*` accounts that Test Account Purge scrubs, and the reason that purge must not run between creating the account and a submission.
+A seeded, non-person account a store reviewer signs in with, because the app is access-gated and has no self-registration. It is the one **Test account** that is always recognised, and Test Account Purge never removes it.
 _Avoid_: Demo login, test user, guest account
 
 **Second factor (two-step verification)**:

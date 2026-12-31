@@ -11,6 +11,7 @@ Pure, platform-agnostic business logic, domain models, permission evaluation, ro
 - `canManageCollaborators`, `canRemoveContactMember`, `canReleaseContact`: Access control for collaborator management and self-release from queue (`permissions.ts`)
 - `canSimulateRole`, `getEffectiveRole`, `OWNER_EMAIL`: Role simulation permissions and effective role resolution for admin and app owner (`permissions.ts`)
 - `applyRoster`, `isFullTimer`, `isTrainee`, `fullTimerIds`, `traineeIds`: Team role state cache and staff tier lookups (`walking.ts`)
+- `applyTestAccounts`, `isTestAccountUid`, `isMarkedTestAccount`, `withoutTestAuthors`: Which accounts are Test accounts, and the one filter that keeps what they do out of everyone else's view (`testAccounts.ts`)
 - `buildAroundTeamCards`: Aggregates unreviewed team activity for Full-timer review (`aroundTeam.ts`)
 - `calculateAttentionFeed`: Derives action items waiting on the current user (`myday.ts`)
 - `computeDayGoalProgress`: Evaluates new connections against daily goal target (`goal.ts`)
@@ -27,7 +28,7 @@ Pure, platform-agnostic business logic, domain models, permission evaluation, ro
 - `carersAfterCollaboratorRemoval`: Removing a collaborator immediately purges their carer tie unless independently held (`carers.ts`).
 
 ## Side Effects
-- Updates module-scoped in-memory state caches (`FULL_TIMER_UIDS`, `TRAINEE_UIDS`, `CURRENT_PAIRINGS`, `CURRENT_DAY`) (`walking.ts`, `partners.ts`).
+- Updates module-scoped in-memory state caches (`FULL_TIMER_UIDS`, `TRAINEE_UIDS`, `CURRENT_PAIRINGS`, `CURRENT_DAY`, the marked Test accounts) (`walking.ts`, `partners.ts`, `testAccounts.ts`).
 - Delegated Firestore and Realtime Database operations executed through [data](./data/README.md) adapters.
 
 ## Verification

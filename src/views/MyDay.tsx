@@ -37,6 +37,7 @@ import { useAuth } from "../components/AuthProvider";
 import { contactVisibilityConstraints } from "../lib/contactQueries";
 import { visibleToOf } from "../lib/permissions";
 import { subscribeAssignedTasks } from "../../packages/core/src/data/todos";
+import { withoutTestAuthors } from "../../packages/core/src/testAccounts";
 import { useLayout } from "../App";
 import { Contact, PrayerRecord, Event, Stage, Interaction } from "../types";
 import { Skeleton } from "../components/ui/Skeleton";
@@ -755,7 +756,11 @@ export default function MyDay() {
   // On the horizon — two tiers. Team todos have a source (or were assigned by
   // someone else); personal tasks are your own, sourceless. Completed tasks can
   // be hidden from both tiers via the "Hide completed" toggle.
-  const activeTasks = useMemo(() => tasks.filter((t) => t.status !== "canceled"), [tasks]);
+  // A to-do a test account handed over is never listed (ADR 0056).
+  const activeTasks = useMemo(
+    () => withoutTestAuthors(tasks, (t) => t.createdById, uid).filter((t) => t.status !== "canceled"),
+    [tasks, uid],
+  );
   const completedCount = useMemo(
     () => activeTasks.filter((t) => t.status === "completed").length,
     [activeTasks],

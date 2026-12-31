@@ -376,6 +376,9 @@ export interface AppUser {
    *  change it (Firestore rules), and it is the one field the weekly cron
    *  never reads as a team arrangement. */
   weeklyRemindersOff?: boolean;
+  /** When a Full-timer marked this a test account (ADR 0056); absent on every
+   *  real person. What it does reaches nobody and is cleared nightly. */
+  testAccountSince?: unknown;
 }
 
 export interface Invitation {

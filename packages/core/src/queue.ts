@@ -15,6 +15,7 @@ import { firstName } from "./history";
 import type { Contact, Event, Interaction, PrayerRecord, Task } from "./types";
 import { inTheConversation, sameStream, type ThreadKind, type ThreadMessageWithContact } from "./threads";
 import { isOpenMentionFor } from "./mentions";
+import { withoutTestAuthors } from "./testAccounts";
 
 export type QueueKind = "due" | "msg" | "follow" | "quiet" | "pray";
 export type QueueTone = "due" | "ask" | "follow" | "pray" | "note";
@@ -207,7 +208,13 @@ export interface QueueInput {
 
 const isDone = (t: Task) => t.status === "completed" || t.status === "canceled";
 
-export function buildQueue(input: QueueInput, prefs: QueuePrefs = QUEUE_PREF_DEFAULTS): Queue {
+export function buildQueue(source: QueueInput, prefs: QueuePrefs = QUEUE_PREF_DEFAULTS): Queue {
+  // What a test account hands over or writes never becomes a card (ADR 0056).
+  const input: QueueInput = {
+    ...source,
+    tasks: withoutTestAuthors(source.tasks, (t) => t.createdById, source.uid),
+    threads: withoutTestAuthors(source.threads, (m) => m.from, source.uid),
+  };
   const now = input.now ?? Date.now();
   const byId = new Map(input.contacts.map((c) => [c.id, c] as const));
   const out: QueueCard[] = [];

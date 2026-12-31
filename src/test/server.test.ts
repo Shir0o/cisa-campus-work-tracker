@@ -5,6 +5,7 @@ import fs from "fs";
 import path from "path";
 import type { Express } from "express";
 import { visibleToOf } from "../lib/contactTies";
+import { REVIEWER_ACCOUNT_UID } from "../lib/reviewerAccount";
 
 // ── Hoisted test doubles (created before the vi.mock factories) ─────────────
 const {
@@ -726,6 +727,21 @@ describe("POST /api/signup-notify", () => {
     await request(app).post("/api/signup-notify").send({ contactId: "c-new" });
     const again = await request(app).post("/api/signup-notify").send({ contactId: "c-new" });
     expect(again.status).toBe(200);
+    expect(alerts()).toHaveLength(1);
+  });
+
+  it("stays quiet about someone the reviewer or a marked test account added (ADR 0056)", async () => {
+    seedDoc("users", "marked", { role: "admin", testAccountSince: "2027-01-05T00:00:00.000Z" });
+    for (const createdBy of [REVIEWER_ACCOUNT_UID, "marked"]) {
+      seedDoc("contacts", `c-${createdBy}`, recentSignup({ createdBy }));
+      const res = await request(app).post("/api/signup-notify").send({ contactId: `c-${createdBy}` });
+      expect(res.status).toBe(200);
+    }
+    expect(alerts()).toHaveLength(0);
+
+    seedDoc("users", "ana", { role: "admin" });
+    seedDoc("contacts", "c-ana", recentSignup({ createdBy: "ana" }));
+    await request(app).post("/api/signup-notify").send({ contactId: "c-ana" });
     expect(alerts()).toHaveLength(1);
   });
 

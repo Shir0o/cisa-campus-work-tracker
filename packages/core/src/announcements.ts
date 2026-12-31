@@ -4,6 +4,7 @@
 // own (cut-or-keep §20). Pure shaping shared by web and phone; the Firestore
 // reads and writes live in ./data/announcements.ts.
 import type { AppUser } from "./types";
+import { withoutTestAuthors } from "./testAccounts";
 
 /** Longest announcement the rules accept. */
 export const ANNOUNCEMENT_MAX_LENGTH = 2000;
@@ -85,9 +86,10 @@ const newestFirst = (x: Announcement, y: Announcement): number => {
 };
 
 /** The cards on someone's home: what they have not marked Got it, newest first.
- *  The poster's own announcement is theirs to track, not to acknowledge. */
+ *  The poster's own announcement is theirs to track, not to acknowledge, and a
+ *  test account's never reaches anyone (ADR 0056). */
 export function openAnnouncements(list: Announcement[], uid: string): Announcement[] {
-  return list.filter((a) => a.authorId !== uid && !a.gotIt[uid]).sort(newestFirst);
+  return withoutTestAuthors(list, (a) => a.authorId, uid).filter((a) => a.authorId !== uid && !a.gotIt[uid]).sort(newestFirst);
 }
 
 /** How long a poster keeps seeing their own announcement, and who has not got it. */

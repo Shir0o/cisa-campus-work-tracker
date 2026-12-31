@@ -11,6 +11,8 @@
 //
 // Self-contained on purpose — firebase-functions compiles this file directly.
 
+import { withoutTestAuthors } from "./testAccounts";
+
 /** The fields of a contact the derivation reads: who is tied to them. */
 export interface AroundTeamContact {
   id: string;
@@ -94,7 +96,11 @@ interface Item {
 
 /** The ids of the stacks on the reader's Around the team, Reviewed or not. */
 export function aroundTeamStackIds(input: AroundTeamInput): string[] {
-  const { uid, contacts, interactions, threads, personalContactIds = null } = input;
+  const { uid, personalContactIds = null } = input;
+  // What a test account did is nobody's to work through (ADR 0056).
+  const contacts = withoutTestAuthors(input.contacts, (c) => c.createdBy, uid);
+  const interactions = withoutTestAuthors(input.interactions, (i) => i.userId ?? i.createdById, uid);
+  const threads = withoutTestAuthors(input.threads, (m) => m.from, uid);
   const contactById = new Map<string, AroundTeamContact>();
   for (const c of contacts) contactById.set(c.id, c);
   const tied = (contactId: string | null) =>

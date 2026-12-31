@@ -338,6 +338,9 @@ export interface AppUser {
   /** Their own weekly-reminder switch (#1301). Absent means on; only they may
    *  change it (Firestore rules). */
   weeklyRemindersOff?: boolean;
+  /** When a Full-timer marked this a test account (ADR 0056); absent on every
+   *  real person. What it does reaches nobody and is cleared nightly. */
+  testAccountSince?: unknown;
 }
 
 export interface Invitation {
