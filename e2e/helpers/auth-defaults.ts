@@ -16,7 +16,7 @@ export const DEFAULT_CREDENTIALS: Record<Role, CredentialInfo> = {
   },
   reviewer: {
     email: 'reviewer-appstore@yourdomain.com',
-    password: 'TestReviewer2026!',
+    password: process.env.E2E_REVIEWER_PASSWORD || 'password123',
     role: 'admin',
     label: 'App Store Reviewer',
   },
