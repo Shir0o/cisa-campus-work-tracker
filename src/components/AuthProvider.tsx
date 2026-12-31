@@ -160,9 +160,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const unsubscribe = onAuthStateChanged(auth, async (authUser) => {
       if (authUser && isTestOrReviewerAccount(authUser)) {
-        setActiveFirestore('qa-db');
+        setActiveFirestore?.('qa-db');
       } else {
-        setActiveFirestore(defaultFirestoreDatabaseId);
+        setActiveFirestore?.(defaultFirestoreDatabaseId ?? 'prod');
       }
       setLoading(true);
       setUser(authUser);

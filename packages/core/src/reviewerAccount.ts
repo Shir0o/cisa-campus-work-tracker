@@ -1,19 +1,8 @@
-export const REVIEWER_ACCOUNT_EMAIL = 'reviewer-appstore@yourdomain.com';
-export const REVIEWER_ACCOUNT_UID = '3nXoV00ITOTPcg2Zxam85OmCD3Z2';
+import { isReviewerAccount } from './testAccounts';
 
 export interface AccountIdentity {
   email?: string | null;
   uid?: string | null;
-}
-
-/**
- * Checks whether an account is the pre-created App Store / Play Store reviewer.
- */
-export function isReviewerAccount(target: AccountIdentity | null | undefined): boolean {
-  if (!target) return false;
-  const email = (target.email || '').trim().toLowerCase();
-  if (email === REVIEWER_ACCOUNT_EMAIL) return true;
-  return (target.uid || '').trim() === REVIEWER_ACCOUNT_UID;
 }
 
 /**
