@@ -6,6 +6,7 @@ import { bucketFor, type DateBucket } from "../components/landing/dateBuckets";
 import { InboxState } from "./inboxState";
 import { parseMs } from "../components/landing/helpers";
 import { isOpenMentionFor } from "../../packages/core/src/mentions";
+import { withoutTestAuthors } from "../../packages/core/src/testAccounts";
 
 export function toIsoTimestamp(val: unknown): string {
   const ms = parseMs(val);
@@ -136,16 +137,12 @@ export function buildAttentionItems(params: {
   /** The reader's own "keeping them" set — the fourth, private tie (#813). */
   personalContactIds?: Set<string> | null;
 }): AttentionItem[] {
-  const {
-    role,
-    uid,
-    contacts = [],
-    interactions = [],
-    threads = [],
-    tasks = [],
-    notifications = [],
-    personalContactIds = null,
-  } = params;
+  const { role, uid, notifications = [], personalContactIds = null } = params;
+  // What a test account did reaches nobody's feed (ADR 0056).
+  const contacts = withoutTestAuthors(params.contacts ?? [], (c) => c.createdBy, uid);
+  const interactions = withoutTestAuthors(params.interactions ?? [], (i) => i.userId ?? i.createdById, uid);
+  const threads = withoutTestAuthors(params.threads ?? [], (m) => m.from, uid);
+  const tasks = withoutTestAuthors(params.tasks ?? [], (t) => t.createdById, uid);
   const items: AttentionItem[] = [];
 
   const isFullTimerView = role === "admin" || role === "owner" || role === "full_timer" || isFullTimer(uid);

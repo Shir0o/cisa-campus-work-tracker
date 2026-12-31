@@ -6,6 +6,7 @@ import {
 } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
 import { activitiesPageQuery, countActivities } from "../../packages/core/src/data/activities";
+import { withoutTestAuthors } from "../../packages/core/src/testAccounts";
 import { HISTORY_PAGE_SIZE, historyHasMore } from "../../packages/core/src/history";
 import { Activity, Contact, SystemActivity } from "../types";
 import { useAuth } from "../components/AuthProvider";
@@ -305,7 +306,8 @@ export const humanize = (a: Hist, translate: TranslateFn = english): Humanized =
 const firstName = (name: string) => (name || "Someone").split(" ")[0];
 
 export default function History() {
-  useAuth();
+  const auth = useAuth();
+  const uid = auth?.effectiveUserId || auth?.user?.uid;
   const { t, language } = useLanguage();
   const [activities, setActivities] = useState<Hist[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -406,14 +408,15 @@ export default function History() {
   // The traceback search — the one way into the record besides scrolling.
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return activities.filter((a) => {
+    // A test account's moments are not part of the team's record (ADR 0056).
+    return withoutTestAuthors(activities, (a) => a.userId, uid).filter((a) => {
       if (needle) {
         const hay = `${a.user} ${a.action} ${a.target} ${a.description || ""}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
     });
-  }, [activities, q]);
+  }, [activities, q, uid]);
 
   // One continuous stream, with a small marker wherever the day changes.
   const rows = useMemo(() => historyRows(filtered), [filtered]);

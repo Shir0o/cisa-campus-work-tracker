@@ -30,6 +30,7 @@ export * from './announcements';
 export * from './signup';
 export * from './feedback';
 export * from './settings';
+export * from './testAccounts';
 export * from './tags';
 export * from './search';
 export * from './contactDetail';

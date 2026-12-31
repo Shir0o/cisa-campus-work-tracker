@@ -1,6 +1,7 @@
 import type { Contact, Interaction } from "./types";
 import { isOpenMentionFor } from "./mentions";
 import { isFullTimer, isTrainee, fullTimerIds } from "./walking";
+import { withoutTestAuthors } from "./testAccounts";
 import { inTheConversation, type ThreadKind, type ThreadMessageWithContact } from "./threads";
 
 // Derives a full-timer's inbox feed: the whole team's activity the full-timer
@@ -38,7 +39,7 @@ const ms = (iso: string) => {
 
 export function inboxItemsFor(
   uid: string,
-  data: {
+  source: {
     contacts: Contact[];
     interactions: Interaction[];
     threads: ThreadMessageWithContact[];
@@ -46,6 +47,13 @@ export function inboxItemsFor(
 ): InboxItem[] {
   // Only full-timers get this oversight inbox.
   if (!isFullTimer(uid)) return [];
+
+  // What a test account did is nobody's to look at (ADR 0056).
+  const data = {
+    contacts: withoutTestAuthors(source.contacts, (c) => c.createdBy, uid),
+    interactions: withoutTestAuthors(source.interactions, (i) => i.userId ?? i.createdById, uid),
+    threads: withoutTestAuthors(source.threads, (m) => m.from, uid),
+  };
 
   const items: InboxItem[] = [];
 
@@ -150,12 +158,13 @@ export function inboxItemsFor(
 // mirroring inboxItemsFor so the trainee cockpit stays trivially testable.
 export function traineeWaitingItems(
   uid: string,
-  threads: ThreadMessageWithContact[],
+  allThreads: ThreadMessageWithContact[],
   allowedContactIds?: Set<string>,
 ): InboxItem[] {
   // A trainee's "what's waiting on you": nudges + questions from ANY full-timer
   // (no pairing — every full-timer stands over every trainee). Newest-first.
   if (!isTrainee(uid)) return [];
+  const threads = withoutTestAuthors(allThreads, (m) => m.from, uid);
   const fts = fullTimerIds();
 
   const items: InboxItem[] = [];

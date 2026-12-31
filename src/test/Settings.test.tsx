@@ -1123,6 +1123,31 @@ describe('Settings', () => {
       expect(screen.getAllByRole('button', { name: /Member options/i })).toHaveLength(1);
     });
 
+    it('marks a teammate as a test account only after asking, and never offers it for the reviewer', async () => {
+      setupManagerAuth();
+      setupManagerSnapshot();
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      render(<Settings />);
+
+      const choose = async () => {
+        fireEvent.click((await screen.findAllByRole('button', { name: /Member options/i }))[0]);
+        fireEvent.click(screen.getByRole('button', { name: /Mark as test account/i }));
+      };
+      await choose();
+      expect(ask).toHaveBeenCalledWith(expect.stringContaining('cleared every night'));
+      expect(updateDoc).not.toHaveBeenCalled();
+
+      ask.mockReturnValue(true);
+      await choose();
+      await waitFor(() =>
+        expect(updateDoc).toHaveBeenCalledWith(
+          expect.objectContaining({ path: expect.stringMatching(/^users\//) }),
+          expect.objectContaining({ testAccountSince: expect.anything() }),
+        ),
+      );
+      ask.mockRestore();
+    });
+
     it('closes member options menu when clicking outside', async () => {
       setupManagerAuth();
       setupManagerSnapshot();

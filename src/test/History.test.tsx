@@ -4,6 +4,7 @@ import { onSnapshot, limit, getCountFromServer } from 'firebase/firestore';
 import HistoryView from '../views/History';
 import { useAuth } from '../components/AuthProvider';
 import { useLayout } from '../App';
+import { REVIEWER_ACCOUNT_UID } from '../lib/reviewerAccount';
 import React from 'react';
 
 // Mock dependencies
@@ -152,6 +153,28 @@ describe('History View', () => {
       expect(screen.getByText('Looking back')).toBeInTheDocument();
       expect(screen.getByText(/started walking with Alice/i)).toBeInTheDocument();
     });
+  });
+
+  it('leaves out what a test account did (ADR 0056)', async () => {
+    const entry = (id: string, userId: string, description: string) => ({
+      id,
+      data: () => ({ ...mockActivities[0].data(), userId, description }),
+    });
+    vi.mocked(onSnapshot).mockImplementation((ref: any, callback: any) => {
+      const docs =
+        ref?.path === 'activities'
+          ? [entry('a1', 'mate', 'prayed with Alice'), entry('a2', REVIEWER_ACCOUNT_UID, 'typed random words')]
+          : ref?.path === 'contacts'
+            ? mockContacts
+            : [];
+      callback({ docs, size: docs.length });
+      return vi.fn();
+    });
+
+    render(<HistoryView />);
+
+    expect(await screen.findByText(/prayed with Alice/i)).toBeInTheDocument();
+    expect(screen.queryByText(/typed random words/i)).not.toBeInTheDocument();
   });
 
   it("keeps the desktop header's prose but no counts or stats card (cut-or-keep §7)", async () => {

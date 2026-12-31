@@ -44,6 +44,7 @@ import { currentHref } from "./lib/navTrail";
 import { UsageStats } from "./lib/usageStats";
 import { applyRoster } from "./lib/walking";
 import { applyTeams, subscribeUsers } from "./lib/teams";
+import { applyTestAccounts } from "../packages/core/src/testAccounts";
 import { applyPartners, subscribePartners } from "./lib/partners";
 import { wrapRoutesWithSentry } from "./lib/sentry";
 
@@ -768,6 +769,7 @@ function RosterSync() {
         (users) => {
           applyRoster(users.map(({ uid, role, approved }) => ({ uid, role, approved })));
           applyTeams(users.map(({ uid, team, displayName }) => ({ uid, team, displayName })));
+          applyTestAccounts(users);
         },
         (e) => console.error("roster subscription error", e),
       ),

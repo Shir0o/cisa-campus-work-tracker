@@ -20,6 +20,8 @@ Core Cloud Functions triggers, notification transport dispatchers, Expo receipt 
 - `roleClaimOnUserProd`: Firestore `onDocumentWritten` trigger on `prod` for `users/{uid}`; on a `role` or `approved` change it mints the `role` Auth custom claim that RTDB rules gate the live Board and meeting paths on (`index.ts`)
 - `roleClaimOnUserEmulator`: the same trigger on the emulator's `(default)` database (`index.ts`)
 - `pushTokenMigrationOnUserProd` / `pushTokenMigrationOnUserQa` / `pushTokenMigrationOnUserEmulator`: moves the legacy `users/{uid}.pushToken` field into a hashed `users/{uid}/pushDevices/{id}` doc and deletes the field (`index.ts`)
+- `scheduledTestCleanupProd`: Scheduled cron `30 3 * * *` executing `runTestCleanup` on `prod` (`index.ts`)
+- `planTestCleanup(input)` / `runTestCleanup(deps)` / `firestoreCleanupDeps(db)`: Nightly clean-up of what test accounts made (`testCleanup.ts`)
 - `runAskReminders(deps)` / `firestoreReminderDeps(db)`: Follow-up ask and @mention reminders (`reminders.ts`)
 - `runWeeklyReminders(deps)` / `firestoreWeeklyDeps(db)`: Weekly staff reminders on campus schedule (`reminders.ts`)
 
@@ -33,6 +35,7 @@ Core Cloud Functions triggers, notification transport dispatchers, Expo receipt 
 - Expo channel: Android pushes target the `default` notification channel with `high` priority; `DeviceNotRegistered` resolves as `gone` (`transports.ts`).
 - Web Push TTL: Web push sets TTL to 86,400 and urgency to `high`; HTTP 404 and 410 responses resolve as `gone` to trigger device removal (`transports.ts`).
 - Reminder schedule: Evaluates `settings/reminder_schedule` first on hourly tick and aborts early if the current campus weekday and hour do not match fullTimers or team plans (`reminders.ts`).
+- Test clean-up: only accounts recognised by `isMarkedTestAccount` (never by name), only items at least `CLEANUP_MIN_AGE_MS` old and made after the account was marked, never an item a real person has built on, and nothing at all when a run finds more than `CLEANUP_MAX_REMOVALS` (`testCleanup.ts`).
 - Public VAPID key: `VAPID_PUBLIC_KEY` must remain synchronized with `WEB_PUSH_PUBLIC_KEY` in web client (`src/lib/webPush.ts`) (`index.ts`).
 - Emulator isolation: Push events under emulator write to Firestore `pushSink` collection rather than contacting remote endpoints (`index.ts`).
 
@@ -45,6 +48,7 @@ Core Cloud Functions triggers, notification transport dispatchers, Expo receipt 
 - Deletes handled or expired ticket documents from `pushTickets` collection (`receipts.ts`).
 - Adds reminder notifications to `notifications` collection; updates `contacts/{contactId}/threads/{messageId}` with `remindedAt` timestamp (`reminders.ts`).
 - Reads users, contacts, interactions, events, threads, inboxState, userPreferences; writes to `notifications`; updates `users/{uid}` with `weeklyReminderAt` (`reminders.ts`).
+- Deletes test accounts' announcements, to-dos, history entries, people, interactions and messages; keeps a copy of each in `testCleanup` for 30 days (`testCleanup.ts`).
 
 ## Verification
 - Run: `npm --prefix firebase-functions test`

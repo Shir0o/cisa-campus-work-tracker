@@ -108,6 +108,7 @@ export function subscribeUsers(
       team?: string | null;
       displayName?: string | null;
       approved?: boolean;
+      testAccountSince?: unknown;
     }>,
   ) => void,
   onError?: (e: unknown) => void,
@@ -131,6 +132,7 @@ export function subscribeUsers(
               team?: string | null;
               displayName?: string | null;
               approved?: boolean;
+              testAccountSince?: unknown;
             }),
           })),
         );

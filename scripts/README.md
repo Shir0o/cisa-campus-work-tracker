@@ -14,6 +14,7 @@ Repository automation and developer tooling directory containing CI/CD verificat
 - Bundle Size Measurement: `runBundleMeasurement` (`measure-bundle.ts`), `measureMobileBundle`, `runCli` (`measure-mobile-bundle.ts`)
 - Performance Scorecard: `parseLighthouseManifest`, `evaluateQualityChecks`, `composeScorecardMarkdown`, `syncWithGitHubIssue` (`generate-scorecard.ts`)
 - Database Seeding: `seedEmulator` (`seed-emulator.ts`), `seed` (`seed-test-user-docs.ts`, `seed-qa.ts`, `seed-bible-study.ts`)
+- Nightly test clean-up: lists what the job removed in the last 30 days and, with `--commit`, puts it back (`restore-test-cleanup.ts`)
 - GitHub Issue Sync: `fetchGitHubIssues`, `syncIssuesToDocs` (`sync-github-issues.ts`)
 - [agent](./agent/README.md): Autonomous weekly maintenance runner for vector optimization and issue triage
 
