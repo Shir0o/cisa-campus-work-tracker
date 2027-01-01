@@ -9,7 +9,7 @@
  *  - A record that runs for years printed the same marker ("September 19") for
  *    two different years, and flipped its label order at the 7-day boundary.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { clockLabel, dayMark, historyMs, historyRows } from '../views/historyTime';
 
 const TIMESTAMP_SHAPE = {
@@ -57,7 +57,19 @@ describe('clockLabel', () => {
 });
 
 describe('dayMark', () => {
-  const now = new Date();
+  // These fixtures name October and September, and dayMark only drops the
+  // year for a date in the current year. A real clock turned this block red
+  // every January, once 2026 became last year and September of "this year"
+  // was still in the future (2027-01-01).
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 9, 25, 12, 0, 0));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const now = new Date(2026, 9, 25, 12, 0, 0);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9).toISOString();
 
   it('names today and yesterday', () => {

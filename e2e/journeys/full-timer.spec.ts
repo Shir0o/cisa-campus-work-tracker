@@ -1112,6 +1112,11 @@ test.describe('Full-timer journey — semester review insight chips (#2140)', ()
   const LATE = [at(MID + 15), at(MID + 22)];
   const CROWD = ['e2e-sem-s1', 'e2e-sem-s2', ...Array.from({ length: 18 }, (_, i) => `e2e-sem-guest-${i + 1}`)];
   const THIN = ['e2e-sem-s1', 'e2e-sem-s2'];
+  // The review compares "as of today". The seeds above land `at(days)` into
+  // the term, so on the term's first days they are still in the future and
+  // the review counts nothing (#2347 CI). Pin the page's today late in the
+  // term — past every seed, still in the same term.
+  const PINNED_TODAY = new Date(Date.parse(`${WINDOW.start}T00:00:00Z`) + 120 * 86400000);
 
   async function seedSemesterInsights() {
     if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
@@ -1177,6 +1182,7 @@ test.describe('Full-timer journey — semester review insight chips (#2140)', ()
   test('a Full-timer pins an insight and sees the live chip in that section\'s notes (#2140)', async ({ page }) => {
     await seedSemesterInsights();
     await signInAs(page, 'fulltimer');
+    await page.clock.setFixedTime(PINNED_TODAY);
     await page.goto('/semester-review');
     await waitForShell(page);
     await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
@@ -1285,6 +1291,9 @@ test.describe('Full-timer journey — semester review Club Rush (#2144)', () => 
   const RUSH_DAY = at(20);
   const NEXT_DAY = at(21);
   const LATER = at(24);
+  // See the insight chips describe: the review's "today" must be past the
+  // seeds, or it counts nothing on a term's first days.
+  const PINNED_TODAY = new Date(Date.parse(`${WINDOW.start}T00:00:00Z`) + 120 * 86400000);
 
   async function seedClubRush() {
     if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
@@ -1340,6 +1349,7 @@ test.describe('Full-timer journey — semester review Club Rush (#2144)', () => 
   test('a seeded Club Rush table shows its sign-ups, follow-through and who helped (#2144)', async ({ page }) => {
     await seedClubRush();
     await signInAs(page, 'fulltimer');
+    await page.clock.setFixedTime(PINNED_TODAY);
     await page.goto('/semester-review');
     await waitForShell(page);
     await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });
@@ -1550,6 +1560,9 @@ test.describe('Full-timer journey — semester review Community saints (#2149)',
     new Date(Date.parse(`${WINDOW.start}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
   const VISIT = at(30);
   const ANSWERED = at(40);
+  // See the insight chips describe: the review's "today" must be past the
+  // seeds, or it counts nothing on a term's first days.
+  const PINNED_TODAY = new Date(Date.parse(`${WINDOW.start}T00:00:00Z`) + 120 * 86400000);
 
   async function seedCommunitySaints() {
     if (getApps().length === 0) initializeApp({ projectId: 'sac-campus-hub' });
@@ -1605,6 +1618,7 @@ test.describe('Full-timer journey — semester review Community saints (#2149)',
   test('a seeded visit, the saints not visited and a prayer show in Community saints (#2149)', async ({ page }) => {
     await seedCommunitySaints();
     await signInAs(page, 'fulltimer');
+    await page.clock.setFixedTime(PINNED_TODAY);
     await page.goto('/semester-review');
     await waitForShell(page);
     await expect(page.getByRole('heading', { name: 'This semester in numbers' })).toBeVisible({ timeout: 15_000 });

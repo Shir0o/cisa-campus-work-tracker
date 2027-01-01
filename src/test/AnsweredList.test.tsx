@@ -419,6 +419,9 @@ describe('AnsweredList', () => {
   it('files an answer stored as a display date under Recent answers and counts it this year (#1766)', async () => {
     // The prayer controls write `answeredAt` as a display string ("Oct 18"), so
     // `new Date()` reads it as 2001 and the answer falls out of "this year".
+    // The display string is today's: a fixed month/day is only in "this year"
+    // when read after that day, and went red every January 1 (2027-01-01).
+    const todayLabel = new Date(NOW).toLocaleDateString('en', { month: 'short', day: 'numeric' });
     const stored = [
       {
         id: 'p-stored',
@@ -428,7 +431,7 @@ describe('AnsweredList', () => {
           date: daysAgo(20),
           status: 'answered',
           answer: 'She got the placement.',
-          answeredAt: 'Oct 18',
+          answeredAt: todayLabel,
         }),
       },
     ];
@@ -446,7 +449,7 @@ describe('AnsweredList', () => {
     const recent = screen.getByText('Recent answers').closest('section')!;
     expect(within(recent).getByText('She got the placement.')).toBeInTheDocument();
     expect(container.querySelector('.ans-count-n')?.textContent).toBe('1');
-    expect(screen.getByText(/answered Oct 18/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`answered ${todayLabel}`))).toBeInTheDocument();
     expect(screen.queryByText(/2001/)).not.toBeInTheDocument();
   });
 
