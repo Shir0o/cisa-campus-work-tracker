@@ -91,6 +91,21 @@ describe('sentry (web & pwa telemetry)', () => {
         expect(options.beforeBreadcrumb(keypressBreadcrumb, {})?.message).toBe(
           'keypress on input'
         );
+
+        const guestLinkBreadcrumb = {
+          category: 'navigation',
+          message: 'navigate jane@example.com',
+          data: {
+            url: 'https://example.com/guest-doc?key=secret#section',
+            from: '/docs?key=secret',
+            to: '/docs/guest?key=secret',
+          },
+        };
+        const scrubbedLink = options.beforeBreadcrumb(guestLinkBreadcrumb, {});
+        expect(scrubbedLink?.message).toBe('navigate [email]');
+        expect(scrubbedLink?.data?.url).toBe('https://example.com/guest-doc');
+        expect(scrubbedLink?.data?.from).toBe('/docs');
+        expect(scrubbedLink?.data?.to).toBe('/docs/guest');
       }
 
       // Test beforeSend user PII stripping
@@ -103,11 +118,25 @@ describe('sentry (web & pwa telemetry)', () => {
             ip_address: '1.2.3.4',
           },
           message: 'Could not save jane@example.com',
+          exception: {
+            values: [{ value: 'FirestoreError: jane@example.com denied' }],
+          },
+          extra: { contactEmail: 'jane@example.com', url: 'https://example.com/doc?key=abc' },
+          contexts: { guest: { invitee: 'jane@example.com', link: 'https://example.com/g?key=abc' } },
+          request: {
+            url: 'https://example.com/guest-doc?key=secret#frag',
+            headers: { cookie: 'session=abc', authorization: 'Bearer xyz', referer: 'jane@example.com' },
+          },
           breadcrumbs: [
             {
               category: 'http',
               message: 'POST /invitations/jane@example.com',
               data: { url: 'https://example.com/?email=jane@example.com' },
+            },
+            {
+              category: 'ui.click',
+              message: 'click on button[aria-label="jane@example.com"][title="Jane Doe"]',
+              data: { value: 'secret', text: 'jane@example.com', url: 'https://example.com/?key=abc' },
             },
           ],
         };
@@ -117,10 +146,21 @@ describe('sentry (web & pwa telemetry)', () => {
         expect(scrubbedEvent?.user?.username).toBeUndefined();
         expect(scrubbedEvent?.user?.ip_address).toBeUndefined();
         expect(scrubbedEvent?.message).toBe('Could not save [email]');
-        expect(scrubbedEvent?.breadcrumbs?.[0]?.message).toBe('POST /invitations/[email]');
-        expect(scrubbedEvent?.breadcrumbs?.[0]?.data?.url).toBe(
-          'https://example.com/?email=[email]'
+        expect(scrubbedEvent?.exception?.values?.[0]?.value).toBe(
+          'FirestoreError: [email] denied'
         );
+        expect(scrubbedEvent?.extra?.contactEmail).toBe('[email]');
+        expect(scrubbedEvent?.extra?.url).toBe('https://example.com/doc');
+        expect(scrubbedEvent?.contexts?.guest?.invitee).toBe('[email]');
+        expect(scrubbedEvent?.request?.url).toBe('https://example.com/guest-doc');
+        expect(scrubbedEvent?.request?.headers?.cookie).toBeUndefined();
+        expect(scrubbedEvent?.request?.headers?.authorization).toBeUndefined();
+        expect(scrubbedEvent?.request?.headers?.referer).toBe('[email]');
+        expect(scrubbedEvent?.breadcrumbs?.[0]?.message).toBe('POST /invitations/[email]');
+        expect(scrubbedEvent?.breadcrumbs?.[0]?.data?.url).toBe('https://example.com/');
+        expect(scrubbedEvent?.breadcrumbs?.[1]?.message).toBe('click on button');
+        expect(scrubbedEvent?.breadcrumbs?.[1]?.data?.value).toBeUndefined();
+        expect(scrubbedEvent?.breadcrumbs?.[1]?.data?.url).toBe('https://example.com/');
       }
     });
 

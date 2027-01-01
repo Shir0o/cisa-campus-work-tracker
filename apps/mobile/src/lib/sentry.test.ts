@@ -92,7 +92,29 @@ describe('sentry (mobile telemetry)', () => {
         expect(scrubbed?.data?.tag).toBe('kept');
       }
 
-      // Verify beforeSend user PII stripping
+      // Verify beforeBreadcrumb email/selector and URL scrubbing
+      if (options.beforeBreadcrumb) {
+        const uiBreadcrumb = {
+          category: 'ui.click',
+          message: 'click on button[aria-label="student@campus.edu"][title="Student Name"]',
+          data: { value: 'secret', url: 'https://example.com/doc?key=secret#frag' },
+        };
+        const scrubbedUi = options.beforeBreadcrumb(uiBreadcrumb);
+        expect(scrubbedUi?.message).toBe('click on button');
+        expect(scrubbedUi?.data?.value).toBeUndefined();
+        expect(scrubbedUi?.data?.url).toBe('https://example.com/doc');
+
+        const navBreadcrumb = {
+          category: 'navigation',
+          message: 'navigate student@campus.edu',
+          data: { to: '/docs?key=secret' },
+        };
+        const scrubbedNav = options.beforeBreadcrumb(navBreadcrumb);
+        expect(scrubbedNav?.message).toBe('navigate [email]');
+        expect(scrubbedNav?.data?.to).toBe('/docs');
+      }
+
+      // Verify beforeSend user PII stripping and payload scrubbing
       if (options.beforeSend) {
         const eventWithPii = {
           user: {
@@ -101,12 +123,38 @@ describe('sentry (mobile telemetry)', () => {
             username: 'student789',
             ip_address: '10.0.0.1',
           },
+          message: 'Could not save student@campus.edu',
+          exception: { values: [{ value: 'Error for student@campus.edu' }] },
+          extra: { email: 'student@campus.edu', url: 'https://example.com/doc?key=secret' },
+          contexts: { guest: { contact: 'student@campus.edu' } },
+          request: {
+            url: 'https://example.com/doc?key=secret#frag',
+            headers: { authorization: 'Bearer xyz', referer: 'student@campus.edu' },
+          },
+          breadcrumbs: [
+            {
+              category: 'ui.input',
+              message: 'input[aria-label="student@campus.edu"]',
+              data: { text: 'secret', url: 'https://example.com/?key=secret' },
+            },
+          ],
         };
         const scrubbedEvent = options.beforeSend(eventWithPii);
         expect(scrubbedEvent?.user?.id).toBe('mobile-uid-789');
         expect(scrubbedEvent?.user?.email).toBeUndefined();
         expect(scrubbedEvent?.user?.username).toBeUndefined();
         expect(scrubbedEvent?.user?.ip_address).toBeUndefined();
+        expect(scrubbedEvent?.message).toBe('Could not save [email]');
+        expect(scrubbedEvent?.exception?.values?.[0]?.value).toBe('Error for [email]');
+        expect(scrubbedEvent?.extra?.email).toBe('[email]');
+        expect(scrubbedEvent?.extra?.url).toBe('https://example.com/doc');
+        expect(scrubbedEvent?.contexts?.guest?.contact).toBe('[email]');
+        expect(scrubbedEvent?.request?.url).toBe('https://example.com/doc');
+        expect(scrubbedEvent?.request?.headers?.authorization).toBeUndefined();
+        expect(scrubbedEvent?.request?.headers?.referer).toBe('[email]');
+        expect(scrubbedEvent?.breadcrumbs?.[0]?.message).toBe('input');
+        expect(scrubbedEvent?.breadcrumbs?.[0]?.data?.text).toBeUndefined();
+        expect(scrubbedEvent?.breadcrumbs?.[0]?.data?.url).toBe('https://example.com/');
       }
     });
 
