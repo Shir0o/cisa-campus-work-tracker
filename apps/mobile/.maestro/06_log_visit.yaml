@@ -29,9 +29,23 @@ appId: com.cisa.campus
 - inputText: "Emerson"
 - tapOn: "Emerson Ahn"
 - evalScript: ${output.note = 'Core check visit ' + Date.now()}
+# Choosing the person swaps the search field for the conversation form while
+# the picker's keyboard is still dismissing. Let the sheet settle before
+# scrolling to the note field, or the tap lands on the reflowing layout and
+# the typed note never reaches the field (#2347). Do not hide the keyboard
+# here: when the picker's field is already gone, Maestro's hideKeyboard sends
+# BACK and leaves the app.
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "What they said, what you noticed, what's next."
+    direction: DOWN
 - tapOn: "What they said, what you noticed, what's next."
 - inputText: ${output.note}
+# An empty save still shows "It's written down." and leaves a blank row on the
+# person's page, so prove the note landed before tapping Save.
+- assertVisible: ".*${output.note}.*"
 - hideKeyboard
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Save it"
     direction: DOWN
