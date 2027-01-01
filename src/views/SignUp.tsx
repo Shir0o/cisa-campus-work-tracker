@@ -61,13 +61,21 @@ const emptyForm = {
 export type SignUpFormState = typeof emptyForm;
 
 const inputCls =
-  'w-full h-11 px-3.5 bg-surface-container rounded-xl border border-outline-variant focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors text-base md:text-sm text-on-surface placeholder:text-on-surface-variant/75';
+  'w-full h-11 px-3.5 bg-background rounded-sm border border-outline focus:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/10 transition-colors text-base md:text-sm text-on-surface placeholder:text-on-surface-variant/85';
 const textareaCls =
-  'w-full px-3.5 py-3 bg-surface-container rounded-xl border border-outline-variant focus:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors text-base md:text-sm text-on-surface placeholder:text-on-surface-variant/75 resize-none';
+  'w-full px-3.5 py-3 bg-background rounded-sm border border-outline focus:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/10 transition-colors text-base md:text-sm text-on-surface placeholder:text-on-surface-variant/85 resize-none';
 // Option pills: 44px on the phone branch (the form's own breakpoint is 720px),
 // the quieter 36px pill once the two-panel desktop layout takes over.
 const chipCls =
   'inline-flex items-center gap-1.5 min-h-11 md:min-h-9 px-3 py-1.5 rounded-full border text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer';
+const selectedChipCls = 'bg-primary text-on-primary border-primary font-medium';
+const chipState = (selected: boolean) =>
+  cn(
+    chipCls,
+    selected
+      ? selectedChipCls
+      : 'border-outline-variant text-on-surface-variant hover:border-outline hover:text-on-surface',
+  );
 
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/;
 const INVALID_EMAIL_MESSAGE = 'Enter a valid email address.';
@@ -308,12 +316,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
               key={g}
               onClick={() => set('gender', form.gender === g ? '' : g)}
               aria-pressed={form.gender === g}
-              className={cn(
-                chipCls,
-                form.gender === g
-                  ? 'bg-stage-accent-soft text-stage-accent border-stage-accent/40 font-medium'
-                  : 'border-outline-variant text-on-surface-variant hover:border-outline hover:text-on-surface',
-              )}
+              className={chipState(form.gender === g)}
             >
               {g}
             </button>
@@ -332,12 +335,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
               key={y}
               onClick={() => set('year', form.year === y ? '' : y)}
               aria-pressed={form.year === y}
-              className={cn(
-                chipCls,
-                form.year === y
-                  ? 'bg-stage-accent-soft text-stage-accent border-stage-accent/40 font-medium'
-                  : 'border-outline-variant text-on-surface-variant hover:border-outline hover:text-on-surface',
-              )}
+              className={chipState(form.year === y)}
             >
               {y}
             </button>
@@ -424,12 +422,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                 key={s.value}
                 onClick={() => set('spiritualBackground', active ? '' : s.value)}
                 aria-pressed={active}
-                className={cn(
-                  chipCls,
-                  active
-                    ? 'bg-stage-accent-soft text-stage-accent border-stage-accent/40 font-medium'
-                    : 'border-outline-variant text-on-surface-variant hover:border-outline hover:text-on-surface',
-                )}
+                className={chipState(active)}
               >
                 {s.label}
               </button>
@@ -451,12 +444,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                 key={i}
                 onClick={() => toggleInterest(i)}
                 aria-pressed={active}
-                className={cn(
-                  chipCls,
-                  active
-                    ? 'bg-stage-accent-soft text-stage-accent border-stage-accent/40 font-medium'
-                    : 'border-outline-variant text-on-surface-variant hover:border-outline hover:text-on-surface',
-                )}
+                className={chipState(active)}
               >
                 {active && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
                 {i}
@@ -543,7 +531,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
         <button
           type="button"
           onClick={resetForm}
-          className="px-5 h-11 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
+          className="px-5 h-11 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
         >
           Add another
         </button>
@@ -604,7 +592,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
 
   // ── COPPA neutral age gate (shown before any personal-information fields) ──
   const ageGate = (
-    <div className="signup-wrap min-h-screen bg-surface flex items-center justify-center px-4 py-10">
+    <div className="signup-wrap min-h-screen bg-background flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md">
         <div className="su-brand mb-6">
           <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center font-serif text-lg font-semibold text-on-primary shrink-0">
@@ -616,7 +604,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
           </div>
         </div>
 
-        <div className="bg-surface-container rounded-2xl border border-outline-variant p-6">
+        <div className="bg-surface-container rounded-xl border border-outline-variant p-6">
           <h1 className="font-serif text-2xl font-medium tracking-tight text-on-surface mb-1">
             {t('signup.age_gate_title')}
           </h1>
@@ -660,7 +648,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
               <button
                 type="button"
                 onClick={confirmAge}
-                className="mt-4 inline-flex items-center justify-center gap-2 w-full px-5 h-11 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
+                className="mt-4 inline-flex items-center justify-center gap-2 w-full px-5 h-11 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
               >
                 {t('signup.age_gate_continue')}
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -671,7 +659,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
           <button
             type="button"
             onClick={handleBack}
-            className="mt-3 w-full text-sm text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors px-3 py-2 rounded-lg cursor-pointer"
+            className="mt-3 w-full min-h-[44px] text-sm text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors px-3 py-2 rounded-lg cursor-pointer"
           >
             {t('signup.age_gate_back')}
           </button>
@@ -778,7 +766,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
               </button>
               <button
                 type="button"
-                className="sum-bar-pri inline-flex items-center gap-2 px-5 h-12 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors disabled:opacity-50 cursor-pointer"
+                className="sum-bar-pri inline-flex items-center gap-2 px-5 h-12 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors disabled:opacity-50 cursor-pointer"
                 onClick={submit}
                 disabled={loading || !isFormValid}
               >
@@ -916,7 +904,7 @@ export default function SignUp({ onBack: onBackProp, onSubmitted, isMobile: isMo
                   </button>
                   <button
                     type="button"
-                    className="inline-flex items-center gap-2 px-5 h-11 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 h-11 rounded-[14px] bg-primary text-on-primary text-sm font-medium hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors disabled:opacity-50 cursor-pointer"
                     onClick={submit}
                     disabled={loading || !isFormValid}
                   >

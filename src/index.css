@@ -3149,7 +3149,7 @@ body.bdoc-fs-on main { overflow: hidden; }
 .sidebar-season-dot.violet  { background: var(--violet); }
 
 /* Sign-up: wrapper so a staff strip can sit above the two-panel form */
-.signup-wrap { display: flex; flex-direction: column; min-height: 100%; }
+.signup-wrap { display: flex; flex-direction: column; min-height: 100vh; }
 .signup-wrap .signup { flex: 1; }
 
 /* Staff intake-setup strip (season override + club-rush toggle) */
