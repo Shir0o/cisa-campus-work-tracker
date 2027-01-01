@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.22.1](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.22.0...v1.22.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **privacy:** scrub Sentry exception, extra, context, and URL PII ([#2355](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2355)) ([8d2b115](https://github.com/Shir0o/cisa-campus-work-tracker/commit/8d2b11588a90f2d27c7bdabdf33ff30e0da8a392))
+* **ui:** align signup inputs, chips, and age gate with Ink tokens ([#2356](https://github.com/Shir0o/cisa-campus-work-tracker/issues/2356)) ([a545e50](https://github.com/Shir0o/cisa-campus-work-tracker/commit/a545e5082d7af7a9629bd86588807a23c71043a5))
+
 ## [1.22.0](https://github.com/Shir0o/cisa-campus-work-tracker/compare/v1.21.0...v1.22.0) (2026-12-31)
 
 
