@@ -51,6 +51,20 @@ vi.mock('../lib/announcements', () => ({
 
 vi.mock('../lib/data/board', () => ({ boardDocsQuery: vi.fn(() => ({})) }));
 
+// Every fixture below hangs off `todayISO()` and `at(days)` — `days` into the
+// current term's window. On the first days of a term (Jan 1, Aug 1) those days
+// are still ahead, the review counts nothing yet, and 14 tests went red on the
+// roll (2027-01-01). Pin "today" late in the real current term — day 120 is
+// past every fixture and still inside the window — so the fixtures stay in the
+// past all year without moving the term.
+vi.mock('../lib/board', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/board')>();
+  const now = new Date();
+  const start = now.getMonth() >= 7 ? Date.UTC(now.getFullYear(), 7, 1) : Date.UTC(now.getFullYear(), 0, 1);
+  const pinned = new Date(start + 120 * 86_400_000).toISOString().slice(0, 10);
+  return { ...actual, todayISO: () => pinned };
+});
+
 // The gospel-partner pairings the Trainees facts read (#2145). Swapped per
 // test; empty by default so the older tests see no pairs.
 let partnerPairings: { id: string; members: string[]; startDate: string }[] = [];
