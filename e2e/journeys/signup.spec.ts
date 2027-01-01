@@ -29,6 +29,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { signInAs } from '../helpers/auth';
 import { passAgeGate } from '../helpers/signup';
+import { openDirectoryPerson } from '../helpers/directory';
 
 const SIGNUP_TITLE = 'Sign-up form';
 const BASE_URL = 'http://localhost:3000';
@@ -180,7 +181,7 @@ test.describe('Sign-up journey — retired Outreach route and phone preservation
     const directory = page.getByRole('main');
     await expect(directory.getByText(unique).first()).toBeVisible({ timeout: 10_000 });
 
-    await directory.getByText(unique).first().click();
+    await openDirectoryPerson(page, unique);
     await page.getByRole('button', { name: `About ${unique}` }).first().click();
     await expect(page.getByText(/555\D?014\D?7788/).first()).toBeVisible({ timeout: 10_000 });
   });

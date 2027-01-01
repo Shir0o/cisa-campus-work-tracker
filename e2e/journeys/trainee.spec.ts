@@ -28,6 +28,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { signInAs } from '../helpers/auth';
+import { openDirectoryPerson } from '../helpers/directory';
 
 const CARE_CONTACT = 'Lila Chen'; // seeded in the trainee's care (co-creator)
 const UNTIED_CONTACT = 'Casey Untied'; // seeded Full-timer-only: outside scope
@@ -194,7 +195,7 @@ test.describe('Trainee journey on a mobile viewport (#1475)', () => {
     // Open the contact from the phone's People directory.
     await page.goto('/directory');
     await waitForShell(page);
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
 
     // The contact page is a route page in the shell's <main>, not a popup (#1560).
     const dialog = page.getByRole('main');

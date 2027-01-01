@@ -38,6 +38,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { signInAs } from '../helpers/auth';
 import { DEFAULT_CREDENTIALS } from '../helpers/auth-defaults';
+import { openDirectoryPerson } from '../helpers/directory';
 
 const EYE_BTN = 'See as their view';
 const CARE_CONTACT = 'Lila Chen'; // seeded in the trainee's care (co-creator)
@@ -198,14 +199,14 @@ test.describe('Impersonation journey (#1476)', () => {
     await clickNavLink(page, 'People');
     await expect(page).toHaveURL(/\/directory$/);
     await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('main').getByText(CARE_CONTACT)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('main').getByText(CARE_CONTACT, { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(UNTIED_CONTACT)).toHaveCount(0);
     await expect(page.getByText(VISIBLE_NOT_CARED)).toHaveCount(0);
 
     // Row 8: open a contact the trainee can see — no React #300 hook-order
     // crash. The contact page is a route page in the shell's <main>, not a
     // popup (#1560), so wait for its "About {name}" control.
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
     const contactPage = page.getByRole('main');
     await expect(
       contactPage.getByRole('button', { name: `About ${CARE_CONTACT}` }).first(),
@@ -278,8 +279,7 @@ test.describe('Impersonation journey (#1476)', () => {
     await impersonateTrainee(page);
     await clickNavLink(page, 'People');
     await expect(page).toHaveURL(/\/directory$/);
-    await expect(page.getByRole('main').getByText(CARE_CONTACT)).toBeVisible({ timeout: 10_000 });
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
 
     const contactPage = page.getByRole('main');
     await expect(contactPage.getByRole('button', { name: `About ${CARE_CONTACT}` }).first()).toBeVisible({
