@@ -18,6 +18,65 @@ export function shouldInitMobileSentry(dsn: string | undefined, isDev: boolean):
   return !isDev && !!dsn;
 }
 
+// Mirrors src/lib/sentry.ts scrubbers for cross-platform privacy parity.
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+
+const scrubEmails = (value: string): string => value.replace(EMAIL_PATTERN, '[email]');
+
+const scrubUiBreadcrumbMessage = (message: string): string =>
+  scrubEmails(
+    message
+      .replace(/\b(?:aria-label|title|alt)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s\]]+)/gi, '')
+      .replace(/\[[^\]]*\]/g, '')
+  );
+
+const stripQueryAndHash = (value: string): string => {
+  const index = value.search(/[?#]/);
+  return index === -1 ? value : value.slice(0, index);
+};
+
+const URL_KEYS = /^(?:url|uri|href|from|to|referrer|source|target)$/i;
+const SENSITIVE_HEADER_KEYS = /^(?:cookie|set-cookie|authorization)$/i;
+
+const scrubValue = (value: unknown, seen = new WeakSet<object>()): unknown => {
+  if (typeof value === 'string') return scrubEmails(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (seen.has(value)) return '[circular]';
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      value[i] = scrubValue(value[i], seen);
+    }
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    const entry = record[key];
+    record[key] =
+      typeof entry === 'string' && URL_KEYS.test(key)
+        ? scrubEmails(stripQueryAndHash(entry))
+        : scrubValue(entry, seen);
+  }
+  return record;
+};
+
+const scrubEventRequest = (request: {
+  url?: string;
+  headers?: Record<string, string>;
+}): void => {
+  if (typeof request.url === 'string') {
+    request.url = scrubEmails(stripQueryAndHash(request.url));
+  }
+  if (request.headers) {
+    for (const key of Object.keys(request.headers)) {
+      if (SENSITIVE_HEADER_KEYS.test(key)) {
+        delete request.headers[key];
+      }
+    }
+    scrubValue(request.headers);
+  }
+};
+
 export interface MobileSentryOptions {
   dsn: string;
   environment: string;
@@ -55,11 +114,21 @@ export function buildMobileSentryOptions(
     sendDefaultPii: false,
 
     beforeBreadcrumb(breadcrumb) {
-      if (breadcrumb.category === 'ui.click' || breadcrumb.category === 'ui.input') {
+      const isUiBreadcrumb =
+        typeof breadcrumb.category === 'string' && breadcrumb.category.startsWith('ui.');
+      if (isUiBreadcrumb) {
         if (breadcrumb.data) {
           delete breadcrumb.data.value;
           delete breadcrumb.data.text;
         }
+        if (typeof breadcrumb.message === 'string') {
+          breadcrumb.message = scrubUiBreadcrumbMessage(breadcrumb.message);
+        }
+      } else if (typeof breadcrumb.message === 'string') {
+        breadcrumb.message = scrubEmails(breadcrumb.message);
+      }
+      if (breadcrumb.data) {
+        scrubValue(breadcrumb.data);
       }
       return breadcrumb;
     },
@@ -69,6 +138,45 @@ export function buildMobileSentryOptions(
         delete event.user.email;
         delete event.user.username;
         delete event.user.ip_address;
+      }
+      if (typeof event.message === 'string') {
+        event.message = scrubEmails(event.message);
+      }
+      if (event.exception?.values) {
+        for (const exception of event.exception.values) {
+          if (typeof exception.value === 'string') {
+            exception.value = scrubEmails(exception.value);
+          }
+        }
+      }
+      if (event.extra) {
+        scrubValue(event.extra);
+      }
+      if (event.contexts) {
+        scrubValue(event.contexts);
+      }
+      if (event.request) {
+        scrubEventRequest(event.request);
+      }
+      if (Array.isArray(event.breadcrumbs)) {
+        for (const breadcrumb of event.breadcrumbs) {
+          const isUiBreadcrumb =
+            typeof breadcrumb.category === 'string' && breadcrumb.category.startsWith('ui.');
+          if (isUiBreadcrumb) {
+            if (breadcrumb.data) {
+              delete breadcrumb.data.value;
+              delete breadcrumb.data.text;
+            }
+            if (typeof breadcrumb.message === 'string') {
+              breadcrumb.message = scrubUiBreadcrumbMessage(breadcrumb.message);
+            }
+          } else if (typeof breadcrumb.message === 'string') {
+            breadcrumb.message = scrubEmails(breadcrumb.message);
+          }
+          if (breadcrumb.data) {
+            scrubValue(breadcrumb.data);
+          }
+        }
       }
       return event;
     },
