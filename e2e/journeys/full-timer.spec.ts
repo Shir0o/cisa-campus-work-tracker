@@ -52,6 +52,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { signInAs } from '../helpers/auth';
 import { passAgeGate } from '../helpers/signup';
+import { openDirectoryPerson } from '../helpers/directory';
 import { legacyVisitMirror } from '../../src/test/fixtures/visits';
 import { initializeApp, getApps } from 'firebase-admin';
 import { getAuth } from 'firebase-admin/auth';
@@ -175,7 +176,7 @@ test.describe('Full-timer journey (#1477)', () => {
     await signInAs(page, 'fulltimer');
     await page.goto('/directory');
     await waitForShell(page);
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
 
     const contactPage = page.getByRole('main');
     await expect(contactPage.getByRole('button', { name: `About ${CARE_CONTACT}` }).first()).toBeVisible({
@@ -225,7 +226,7 @@ test.describe('Full-timer journey (#1477)', () => {
     await signInAs(page, 'fulltimer');
     await page.goto('/directory');
     await waitForShell(page);
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
 
     const contactPage = page.getByRole('main');
     await expect(contactPage.getByRole('button', { name: `About ${CARE_CONTACT}` }).first()).toBeVisible({
@@ -295,7 +296,7 @@ test.describe('Full-timer journey (#1477)', () => {
     await signInAs(page, 'fulltimer');
     await page.goto('/directory');
     await waitForShell(page);
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
 
     const contactPage = page.getByRole('main');
     await expect(contactPage.getByRole('button', { name: `About ${CARE_CONTACT}` }).first()).toBeVisible({
@@ -343,7 +344,7 @@ test.describe('Full-timer journey (#1477)', () => {
     await page.goto('/directory');
     await waitForShell(page);
     // Two seeded copies of Sam (the combine pair), so two rows are expected.
-    await page.getByRole('main').getByText('Signup Sam').first().click();
+    await openDirectoryPerson(page, 'Signup Sam');
 
     const contactPage = page.getByRole('main');
     await expect(contactPage.getByRole('button', { name: /About Signup Sam/ }).first()).toBeVisible({
@@ -1004,7 +1005,7 @@ test.describe('Full-timer journey — Visits reads the interaction log', () => {
     await signInAs(page, 'fulltimer');
     await page.goto('/directory');
     await waitForShell(page);
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
     await expect(page.getByRole('main').getByText(legacyVisitMirror().content)).toBeVisible({ timeout: 10_000 });
   });
 
@@ -1012,7 +1013,7 @@ test.describe('Full-timer journey — Visits reads the interaction log', () => {
     await signInAs(page, 'fulltimer');
     await page.goto('/directory');
     await waitForShell(page);
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
     const contactPage = page.getByRole('main');
     await expect(contactPage.getByRole('button', { name: `About ${CARE_CONTACT}` }).first()).toBeVisible({
       timeout: 10_000,
@@ -1053,7 +1054,7 @@ test.describe('Full-timer journey — Visits reads the interaction log', () => {
 
     await page.goto('/directory');
     await waitForShell(page);
-    await page.getByRole('main').getByText(HELD_CONTACT).click();
+    await openDirectoryPerson(page, HELD_CONTACT);
     // The head's "Lately:" line quotes the newest entry too, so take the first match.
     await expect(page.getByRole('main').getByText(text).first()).toBeVisible({ timeout: 10_000 });
   });
@@ -1063,7 +1064,7 @@ test.describe('Full-timer journey — Visits reads the interaction log', () => {
     await signInAs(page, 'trainee');
     await page.goto('/directory');
     await waitForShell(page);
-    await page.getByRole('main').getByText(CARE_CONTACT).click();
+    await openDirectoryPerson(page, CARE_CONTACT);
     const contactPage = page.getByRole('main');
     await expect(contactPage.getByRole('button', { name: `About ${CARE_CONTACT}` }).first()).toBeVisible({
       timeout: 10_000,
